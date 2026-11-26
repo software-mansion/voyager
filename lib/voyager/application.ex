@@ -16,6 +16,7 @@ defmodule Voyager.Application do
       Voyager.Telemetry,
       {Phoenix.PubSub, name: Voyager.PubSub},
       {Task.Supervisor, name: Voyager.TaskSupervisor},
+      Voyager.MatchSpec.Bounded,
       Voyager.ProxyEpmd.TunnelRegistry,
       Voyager.NodeSession,
       Voyager.Services.Tracer.Supervisor,

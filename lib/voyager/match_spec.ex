@@ -31,17 +31,18 @@ defmodule Voyager.MatchSpec do
     * **No `!` operator**: `:ms_transform` folds constant operators, so `init ! {stop, stop}`
       in an Erlang fun would really send.
 
+  Parses run one at a time on the node, so the atom and memory limits hold for the node; a
+  caller waits for the parses queued before it.
+
   A `parse_fun/3` result always passes `check_shape/1`.
   """
 
+  alias Voyager.MatchSpec.Bounded
   alias Voyager.MatchSpec.ElixirParser
   alias Voyager.MatchSpec.ErlangParser
 
   @max_bytes 4_096
-  @atom_headroom 10_000
   @atom_tag :"$voyager_atom"
-  @max_parse_megabytes 8
-  @parse_timeout 2_000
   @max_variable 1_000
 
   @type t :: [{term(), [term()], [term()]}]
@@ -64,7 +65,7 @@ defmodule Voyager.MatchSpec do
   """
   @spec parse(String.t()) :: {:ok, term()} | {:error, reason()}
   def parse(source) when is_binary(source) do
-    with :ok <- check_input(source), do: bounded(fn -> ErlangParser.parse_term(source) end)
+    with :ok <- check_input(source), do: Bounded.run(fn -> ErlangParser.parse_term(source) end)
   end
 
   @doc """
@@ -89,7 +90,7 @@ defmodule Voyager.MatchSpec do
   def parse_fun(source, language, type)
       when is_binary(source) and language in [:erlang, :elixir] and type in [:table, :trace] do
     parser = if language == :erlang, do: ErlangParser, else: ElixirParser
-    with :ok <- check_input(source), do: bounded(fn -> parser.parse_fun(source, type) end)
+    with :ok <- check_input(source), do: Bounded.run(fn -> parser.parse_fun(source, type) end)
   end
 
   @doc "Checks the spec is a non-empty proper list of `{head, [guard], [body]}` clauses."
@@ -175,7 +176,8 @@ defmodule Voyager.MatchSpec do
   def format_error(:atom_table_full), do: "atom table exhausted"
 
   def format_error(:limit_exceeded),
-    do: "building it needs more than #{@max_parse_megabytes} MiB or #{@parse_timeout} ms"
+    do:
+      "building it needs more than #{Bounded.max_heap_megabytes()} MiB or #{Bounded.timeout()} ms"
 
   def format_error({:syntax, detail}), do: detail
   def format_error({:unsupported, detail}), do: detail
@@ -204,37 +206,8 @@ defmodule Voyager.MatchSpec do
     cond do
       byte_size(source) > @max_bytes -> {:error, :too_large}
       not String.valid?(source) -> {:error, {:syntax, "not valid UTF-8"}}
-      not atom_headroom?() -> {:error, :atom_table_full}
       true -> :ok
     end
-  end
-
-  defp bounded(parse) do
-    max_heap = %{
-      size: div(@max_parse_megabytes * 1_048_576, :erlang.system_info(:wordsize)),
-      kill: true,
-      error_logger: false,
-      # Binaries over 64 bytes live off-heap, so the size would not count them otherwise.
-      include_shared_binaries: true
-    }
-
-    {pid, ref} =
-      :erlang.spawn_opt(fn -> exit({:shutdown, parse.()}) end, [:monitor, max_heap_size: max_heap])
-
-    receive do
-      {:DOWN, ^ref, :process, ^pid, {:shutdown, result}} -> result
-      {:DOWN, ^ref, :process, ^pid, _killed} -> {:error, :limit_exceeded}
-    after
-      @parse_timeout ->
-        Process.demonitor(ref, [:flush])
-        Process.exit(pid, :kill)
-        {:error, :limit_exceeded}
-    end
-  end
-
-  # Parsing interns every atom the input names here, and a full atom table aborts the VM.
-  defp atom_headroom? do
-    :erlang.system_info(:atom_limit) - :erlang.system_info(:atom_count) > @atom_headroom
   end
 
   defp refused(term, refused) when is_tuple(term) and tuple_size(term) > 0 do
