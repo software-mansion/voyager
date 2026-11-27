@@ -143,7 +143,8 @@ defmodule Voyager.MatchSpec do
   end
 
   @doc """
-  Checks the term is at most `max_bytes` in the external term format. Agent also checks it so after encode.
+  Catches a spec the agent would refuse as too large. Use after `encode/1`: the agent measures
+  the spec before resolving its atoms.
   """
   @spec check_size(term(), pos_integer()) :: :ok | {:error, reason()}
   def check_size(term, max_bytes) when is_integer(max_bytes) and max_bytes > 0 do
