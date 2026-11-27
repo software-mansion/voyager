@@ -136,8 +136,10 @@ defmodule Voyager.MatchSpecTest do
 
       assert byte_size(at_cap) == 4_096
       assert {:ok, _spec} = MatchSpec.parse(at_cap)
-      assert MatchSpec.parse(at_cap <> " ") == {:error, :too_large}
-      assert MatchSpec.parse("'" <> String.duplicate("ż", 2_048) <> "'") == {:error, :too_large}
+      assert MatchSpec.parse(at_cap <> " ") == {:error, :input_too_large}
+
+      assert MatchSpec.parse("'" <> String.duplicate("ż", 2_048) <> "'") ==
+               {:error, :input_too_large}
     end
   end
 
@@ -903,7 +905,7 @@ defmodule Voyager.MatchSpecTest do
   describe "format_error/1" do
     test "describes every reason" do
       for {reason, message} <- [
-            {:too_large, "longer than 4096 bytes"},
+            {:input_too_large, "longer than 4096 bytes"},
             {:atom_table_full, "atom table exhausted"},
             {:limit_exceeded, "building it needs more than 8 MiB or 2000 ms"},
             {{:syntax, "syntax error before: ')'"}, "syntax error before: ')'"},

@@ -22,7 +22,7 @@ defmodule Voyager.MatchSpec do
 
   A few bytes of input can ask for a lot of memory, so both parsers enforce:
 
-    * **4096 bytes of UTF-8 input**: `{:error, :too_large}` above it.
+    * **4096 bytes of UTF-8 input**: `{:error, :input_too_large}` above it.
     * **10 000 free atoms**: `{:error, :atom_table_full}` below it.
     * **524 288 bits per binary segment** (size × unit), the agent's `MAX_MATCH_SPEC_BYTES`.
       Checked before parsing: one segment is a single allocation `max_heap_size` cannot
@@ -48,7 +48,7 @@ defmodule Voyager.MatchSpec do
   @type t :: [{term(), [term()], [term()]}]
   @type type :: :table | :trace
   @type reason ::
-          :too_large
+          :input_too_large
           | :atom_table_full
           | :limit_exceeded
           | {:syntax, String.t()}
@@ -172,7 +172,7 @@ defmodule Voyager.MatchSpec do
   def encode(term), do: term
 
   @spec format_error(reason()) :: String.t()
-  def format_error(:too_large), do: "longer than #{@max_bytes} bytes"
+  def format_error(:input_too_large), do: "longer than #{@max_bytes} bytes"
   def format_error(:atom_table_full), do: "atom table exhausted"
 
   def format_error(:limit_exceeded),
@@ -204,7 +204,7 @@ defmodule Voyager.MatchSpec do
 
   defp check_input(source) do
     cond do
-      byte_size(source) > @max_bytes -> {:error, :too_large}
+      byte_size(source) > @max_bytes -> {:error, :input_too_large}
       not String.valid?(source) -> {:error, {:syntax, "not valid UTF-8"}}
       true -> :ok
     end
