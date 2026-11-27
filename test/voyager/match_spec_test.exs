@@ -524,6 +524,19 @@ defmodule Voyager.MatchSpecTest do
       end
     end
 
+    test "refuses the forms that expand to this node's environment" do
+      for {source, form} <- [
+            {"fn x -> __ENV__ end", "__ENV__"},
+            {"fn x -> __ENV__.file end", "__ENV__"},
+            {"fn {x} when x == __MODULE__ -> x end", "__MODULE__"},
+            {"fn x -> __DIR__ end", "__DIR__"}
+          ] do
+        assert parse_elixir(source, :trace) ==
+                 {:error, {:unsupported, "`#{form}` is not supported"}},
+               source
+      end
+    end
+
     test "refuses what a match spec cannot hold" do
       for source <- [
             ~S|fn {x} when x > :erlang.halt() -> x end|,

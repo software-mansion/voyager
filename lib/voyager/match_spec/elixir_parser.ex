@@ -28,18 +28,24 @@ defmodule Voyager.MatchSpec.ElixirParser do
   # `env/0` limits local macros only: `import`/`require` add others, a remote call expands a
   # required module's (`Kernel.binding()`), and `%Name{}` calls `Name.__struct__/1`.
   defp check_forms(ast) do
-    case ast |> Macro.prewalker() |> Enum.find(&runs_code?/1) do
+    case ast |> Macro.prewalker() |> Enum.find(&refused_form?/1) do
       nil -> :ok
       form -> {:error, {:unsupported, "`#{Macro.to_string(form)}` is not supported"}}
     end
   end
 
-  defp runs_code?({form, _meta, args}) when form in [:import, :require, :%] and is_list(args),
+  defp refused_form?({form, _meta, args}) when form in [:import, :require, :%] and is_list(args),
+    do: true
+
+  # These expand to this node's compile env: `__ENV__` to a 4 KB map, `__DIR__` to its cwd.
+  defp refused_form?({form, _meta, _args}) when form in [:__ENV__, :__MODULE__, :__DIR__],
     do: true
 
   # `Mod.fun()` and `map.key` share this AST, so only the receiver tells them apart.
-  defp runs_code?({{:., _dot, [receiver, _name]}, _meta, _args}), do: may_have_macros?(receiver)
-  defp runs_code?(_ast), do: false
+  defp refused_form?({{:., _dot, [receiver, _name]}, _meta, _args}),
+    do: may_have_macros?(receiver)
+
+  defp refused_form?(_ast), do: false
 
   # A variable or an `a.b` result is only known at runtime; the walk checks the inner `a.b` itself.
   defp may_have_macros?(:erlang), do: false
