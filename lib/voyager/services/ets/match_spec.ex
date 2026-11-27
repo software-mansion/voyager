@@ -17,7 +17,7 @@ defmodule Voyager.Services.Ets.MatchSpec do
 
   A missing trailing `.` is added.
   """
-  @spec parse(String.t()) :: {:ok, term()} | {:error, error()}
+  @spec parse(String.t()) :: {:ok, MatchSpec.t()} | {:error, error()}
   def parse(string) when is_binary(string) do
     with {:ok, spec} <- MatchSpec.parse(string),
          :ok <- MatchSpec.check_shape(spec),
@@ -27,10 +27,7 @@ defmodule Voyager.Services.Ets.MatchSpec do
          :ok <- MatchSpec.check_size(encoded, Refusals.max_match_spec_bytes()) do
       {:ok, encoded}
     else
-      {:error, :invalid_shape} -> invalid("expected a list of one {head, guards, body} clause")
-      {:error, reason} -> invalid(MatchSpec.format_error(reason))
+      {:error, reason} -> {:error, {:invalid_match_spec, MatchSpec.format_error(reason)}}
     end
   end
-
-  defp invalid(detail), do: {:error, {:invalid_match_spec, detail}}
 end
