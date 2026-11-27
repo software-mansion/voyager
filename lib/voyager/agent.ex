@@ -6,12 +6,12 @@ defmodule Voyager.Agent do
   """
 
   alias Voyager.Erpc
-  alias Voyager.MatchSpec.Refusals, as: MatchSpecRefusals
+  alias Voyager.MatchSpec
   alias Voyager.NodeSession
   alias Voyager.Services.CodeInjector
   alias Voyager.Services.Tracer.Refusals
 
-  @agent_macros Refusals.agent_macros() ++ MatchSpecRefusals.agent_macros()
+  @agent_macros Refusals.agent_macros() ++ MatchSpec.agent_macros()
   @agent_source "voyager_agent.erl"
   @agent_path Path.expand("../../priv/#{@agent_source}", __DIR__)
   @external_resource @agent_path

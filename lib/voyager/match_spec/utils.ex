@@ -4,7 +4,7 @@ defmodule Voyager.MatchSpec.Utils do
   alias Voyager.MatchSpec
 
   # A segment bigger than the agent's match spec cap could never be sent.
-  @max_segment_bits Voyager.MatchSpec.Refusals.max_match_spec_bytes() * 8
+  @max_segment_bits MatchSpec.max_match_spec_bytes() * 8
 
   @doc "Turns a fun's clauses in Erlang abstract format into a match spec, as `fun2ms` does."
   @spec transform([tuple()], :table | :trace) ::

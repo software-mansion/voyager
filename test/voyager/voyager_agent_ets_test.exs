@@ -4,7 +4,6 @@ defmodule VoyagerAgentEtsTest do
   @compile {:no_warn_undefined, Voyager.Agent.module()}
 
   alias Voyager.MatchSpec
-  alias Voyager.MatchSpec.Refusals
   alias Voyager.Services.Ets.Search
   alias Voyager.Test.EtsTable
   alias Voyager.Test.VoyagerAgentFixture
@@ -380,7 +379,7 @@ defmodule VoyagerAgentEtsTest do
     test "raises badarg for a spec over the size cap" do
       name = EtsTable.unique_name()
       :ets.new(name, [:named_table, :public, :set])
-      spec = [{:_, [], [:binary.copy(<<0>>, Refusals.max_match_spec_bytes())]}]
+      spec = [{:_, [], [:binary.copy(<<0>>, MatchSpec.max_match_spec_bytes())]}]
 
       assert_raise ArgumentError, fn ->
         @agent_module.ets_select_spec(name, spec, 10, @budget, :undefined)

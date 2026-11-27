@@ -8,7 +8,6 @@ defmodule Voyager.Services.Ets.MatchSpec do
   """
 
   alias Voyager.MatchSpec
-  alias Voyager.MatchSpec.Refusals
 
   @type error :: {:invalid_match_spec, String.t()}
 
@@ -24,7 +23,7 @@ defmodule Voyager.Services.Ets.MatchSpec do
          :ok <- MatchSpec.check_clauses(spec, 1),
          :ok <- MatchSpec.check_compiles(spec, :table),
          encoded = MatchSpec.encode(spec),
-         :ok <- MatchSpec.check_size(encoded, Refusals.max_match_spec_bytes()) do
+         :ok <- MatchSpec.check_size(encoded) do
       {:ok, encoded}
     else
       {:error, reason} -> {:error, {:invalid_match_spec, MatchSpec.format_error(reason)}}

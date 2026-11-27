@@ -73,7 +73,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTable do
       Remote.reply(&fetch(&1, params, spec, continuation), frame)
     else
       {:error, {:invalid_match_spec, detail}} ->
-        {:reply, Response.error(Response.tool(), "Invalid match spec: #{detail}"), frame}
+        {:reply, Response.error(Response.tool(), invalid_match_spec(detail)), frame}
 
       {:error, :cursor_mismatch} ->
         {:reply, Response.error(Response.tool(), "Cursor does not match the query parameters"),
@@ -93,7 +93,9 @@ defmodule Voyager.MCP.Tools.EtsSearchTable do
   end
 
   defp format_chunk({:error, {:unknown_atom, _name} = reason}, _scope),
-    do: {:error, "Invalid match spec: " <> Voyager.MatchSpec.format_error(reason)}
+    do: {:error, invalid_match_spec(Voyager.MatchSpec.format_error(reason))}
 
   defp format_chunk(result, scope), do: EtsHelpers.format_chunk(result, scope)
+
+  defp invalid_match_spec(detail), do: "Invalid match spec: " <> detail
 end

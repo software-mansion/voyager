@@ -7,7 +7,7 @@ defmodule Voyager.MatchSpec do
            :ok <- MatchSpec.check_actions(spec, Tracer.Refusals.refused_actions()),
            :ok <- MatchSpec.check_compiles(spec, :trace),
            encoded = MatchSpec.encode(spec),
-           :ok <- MatchSpec.check_size(encoded, MatchSpec.Refusals.max_match_spec_bytes()) do
+           :ok <- MatchSpec.check_size(encoded) do
         {:ok, encoded}
       end
 
@@ -44,6 +44,7 @@ defmodule Voyager.MatchSpec do
   @max_bytes 4_096
   @atom_tag :"$voyager_atom"
   @max_variable 1_000
+  @max_match_spec_bytes 65_536
 
   @type t :: [{term(), [term()], [term()]}]
   @type type :: :table | :trace
@@ -142,12 +143,22 @@ defmodule Voyager.MatchSpec do
     end
   end
 
+  # `Voyager.Agent` hashes these into its module name at compile time, so never depend on it here.
+  @spec agent_macros() :: keyword()
+  def agent_macros, do: [MAX_MATCH_SPEC_BYTES: @max_match_spec_bytes]
+
+  @doc "The largest encoded match spec the agent takes."
+  @spec max_match_spec_bytes() :: pos_integer()
+  def max_match_spec_bytes, do: @max_match_spec_bytes
+
   @doc """
   Catches a spec the agent would refuse as too large. Use after `encode/1`: the agent measures
-  the spec before resolving its atoms.
+  the spec before resolving its atoms. `max_bytes` defaults to `max_match_spec_bytes/0`.
   """
+  @spec check_size(term()) :: :ok | {:error, reason()}
   @spec check_size(term(), pos_integer()) :: :ok | {:error, reason()}
-  def check_size(term, max_bytes) when is_integer(max_bytes) and max_bytes > 0 do
+  def check_size(term, max_bytes \\ @max_match_spec_bytes)
+      when is_integer(max_bytes) and max_bytes > 0 do
     if :erlang.external_size(term) <= max_bytes, do: :ok, else: {:error, {:too_large, max_bytes}}
   end
 

@@ -826,7 +826,7 @@ defmodule Voyager.MatchSpecTest do
     assert MatchSpec.check_clauses(spec, 10) == :ok
     assert MatchSpec.check_actions(spec, [:return_trace]) == :ok
     assert MatchSpec.check_compiles(spec, :trace) == :ok
-    assert MatchSpec.check_size(MatchSpec.encode(spec), 65_536) == :ok
+    assert MatchSpec.check_size(MatchSpec.encode(spec)) == :ok
   end
 
   describe "encode/1" do
