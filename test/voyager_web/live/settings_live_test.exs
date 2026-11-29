@@ -2,11 +2,15 @@ defmodule VoyagerWeb.SettingsLiveTest do
   use VoyagerWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
-  import Voyager.TestUtils, only: [reset_pid_format: 1, reset_term_syntax: 1]
+
+  import Voyager.TestUtils,
+    only: [reset_pid_format: 1, reset_term_syntax: 1, start_demo_node!: 0]
 
   alias Voyager.Fakes
+  alias Voyager.Services.DemoNode
   alias Voyager.Services.McpAgents
   alias Voyager.Services.TermSyntax
+  alias Voyager.Services.Tracer
   alias Voyager.Settings
 
   setup do
@@ -60,6 +64,73 @@ defmodule VoyagerWeb.SettingsLiveTest do
         |> live(~p"/settings")
 
       assert has_element?(view, ~s|a#settings-back[href="/"]|)
+    end
+  end
+
+  describe "demo node" do
+    test "links to the connect screen to start the demo", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings")
+      render_async(view)
+
+      assert has_element?(view, ~s|a#start-demo-setting[href="/?demo=start"]|)
+    end
+
+    test "disables the start button while a node is connected", %{conn: conn} do
+      Fakes.connect_node!(Fakes.node_session(node_name: "demo@localhost"))
+
+      {:ok, view, _html} = live(conn, ~p"/settings")
+
+      assert has_element?(view, "#demo-settings-blocked")
+      assert has_element?(view, "button#start-demo-setting[disabled]")
+      refute has_element?(view, "a#start-demo-setting")
+    end
+
+    test "offers a restart while the demo node runs, until it stops", %{conn: conn} do
+      start_demo_node!()
+      {:ok, _params} = DemoNode.start()
+
+      {:ok, view, _html} = live(conn, ~p"/settings")
+      render_async(view)
+
+      assert has_element?(view, "#demo-settings-running a#start-demo-setting")
+
+      send(view.pid, {:demo_stopped, :idle_timeout})
+
+      refute has_element?(view, "#demo-settings-running")
+      assert has_element?(view, ~s|a#start-demo-setting[href="/?demo=start"]|)
+    end
+
+    test "offers a restart once the demo node starts", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings")
+      render_async(view)
+
+      send(view.pid, :demo_started)
+
+      assert has_element?(view, "#demo-settings-running a#start-demo-setting")
+    end
+
+    test "hides the start button while the demo node does not answer", %{conn: conn} do
+      start_demo_node!()
+      :sys.suspend(DemoNode)
+
+      {:ok, view, _html} = live(conn, ~p"/settings")
+
+      refute has_element?(view, "#start-demo-setting")
+
+      :sys.resume(DemoNode)
+      render_async(view)
+
+      assert has_element?(view, ~s|a#start-demo-setting[href="/?demo=start"]|)
+    end
+
+    test "shows the demo node as connected without a start button", %{conn: conn} do
+      Fakes.connect_node!(Fakes.node_session(node_name: DemoNode.node_name()))
+
+      {:ok, view, _html} = live(conn, ~p"/settings")
+
+      assert has_element?(view, "#demo-settings-connected")
+      refute has_element?(view, "#demo-settings-blocked")
+      refute has_element?(view, "#start-demo-setting")
     end
   end
 
@@ -331,6 +402,90 @@ defmodule VoyagerWeb.SettingsLiveTest do
                "#mcp-locked",
                "The MCP server and its port are controlled by application config, so changes are disabled."
              )
+    end
+  end
+
+  describe "tracing settings" do
+    test "saves the trace storage limit", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings")
+
+      assert has_element?(view, "#trace_storage_limit_mb[value='100']")
+
+      view
+      |> form("#trace-storage-form", trace_storage: %{limit_mb: "250"})
+      |> render_submit()
+
+      _ = :sys.get_state(Tracer)
+      assert Tracer.storage_limit_mb() == 250
+      assert render(view) =~ "Storage limit saved"
+    end
+
+    test "saves the trace storage limit while the Tracer is busy", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings")
+      :ok = :sys.suspend(Tracer)
+      on_exit(fn -> :sys.resume(Tracer) end)
+
+      view
+      |> form("#trace-storage-form", trace_storage: %{limit_mb: "250"})
+      |> render_submit()
+
+      assert Tracer.storage_limit_mb() == 250
+      assert render(view) =~ "Storage limit saved"
+
+      :ok = :sys.resume(Tracer)
+      _ = :sys.get_state(Tracer)
+    end
+
+    test "focuses the storage limit only when the link asks for it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings?focus=trace_storage_limit_mb")
+      assert has_element?(view, "#trace_storage_limit_mb[phx-mounted]")
+
+      {:ok, view, _html} = live(conn, ~p"/settings")
+      refute has_element?(view, "#trace_storage_limit_mb[phx-mounted]")
+    end
+
+    test "keeps a limit under 1 MB on the field instead of saving it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings")
+
+      view
+      |> form("#trace-storage-form", trace_storage: %{limit_mb: "0"})
+      |> render_change()
+
+      assert has_element?(view, "#trace_storage_limit_mb.input-error")
+
+      view
+      |> form("#trace-storage-form", trace_storage: %{limit_mb: "0"})
+      |> render_submit()
+
+      assert has_element?(view, "#trace_storage_limit_mb.input-error")
+      assert Tracer.storage_limit_mb() == 100
+    end
+
+    test "disables the field when application config locks it after the page opened", %{
+      conn: conn
+    } do
+      {:ok, view, _html} = live(conn, ~p"/settings")
+
+      Application.put_env(:voyager, :trace_storage_limit_mb, 50)
+      on_exit(fn -> Application.delete_env(:voyager, :trace_storage_limit_mb) end)
+
+      view
+      |> form("#trace-storage-form", trace_storage: %{limit_mb: "250"})
+      |> render_submit()
+
+      assert render(view) =~ "Could not save the storage limit"
+      assert has_element?(view, "#trace-storage-locked")
+      assert has_element?(view, "#trace_storage_limit_mb[value='50'][disabled]")
+    end
+
+    test "disables the field when locked by application config", %{conn: conn} do
+      Application.put_env(:voyager, :trace_storage_limit_mb, 50)
+      on_exit(fn -> Application.delete_env(:voyager, :trace_storage_limit_mb) end)
+
+      {:ok, view, _html} = live(conn, ~p"/settings")
+
+      assert has_element?(view, "#trace-storage-locked")
+      assert has_element?(view, "#trace_storage_limit_mb[value='50'][disabled]")
     end
   end
 
