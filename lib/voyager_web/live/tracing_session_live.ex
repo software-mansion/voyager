@@ -60,7 +60,7 @@ defmodule VoyagerWeb.TracingSessionLive do
   @impl true
   def handle_params(%{"seq" => seq}, _uri, socket) do
     case parse_seq(seq) do
-      nil -> patch_event(socket, nil, replace: true)
+      nil -> patch_event(socket, nil)
       seq -> open_event(socket, seq)
     end
     |> noreply()
@@ -376,7 +376,7 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   def handle_event("close-event-panel", _params, socket) do
     socket
-    |> patch_event(nil, [])
+    |> patch_event(nil)
     |> noreply()
   end
 
@@ -406,7 +406,7 @@ defmodule VoyagerWeb.TracingSessionLive do
       ) do
     socket
     |> put_flash(:info, "That event is no longer in this session.")
-    |> patch_event(nil, replace: true)
+    |> patch_event(nil)
     |> noreply()
   end
 
@@ -577,11 +577,11 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   defp parse_seq(_seq), do: nil
 
-  defp select_event(%{assigns: %{event_seq: seq}} = socket, seq), do: patch_event(socket, nil, [])
-  defp select_event(%{assigns: %{event_seq: nil}} = socket, seq), do: patch_event(socket, seq, [])
-  defp select_event(socket, seq), do: patch_event(socket, seq, replace: true)
+  defp select_event(%{assigns: %{event_seq: seq}} = socket, seq), do: patch_event(socket, nil)
+  defp select_event(socket, seq), do: patch_event(socket, seq)
 
-  defp patch_event(socket, seq, opts) do
+  # Replaces, so going back leaves the session instead of stepping through opened panels.
+  defp patch_event(socket, seq) do
     url = socket.assigns.current_url
 
     to =
@@ -589,7 +589,7 @@ defmodule VoyagerWeb.TracingSessionLive do
         do: URL.put_query_param(url, "seq", Integer.to_string(seq)),
         else: URL.drop_query_param(url, "seq")
 
-    push_patch(socket, [to: to] ++ opts)
+    push_patch(socket, to: to, replace: true)
   end
 
   defp open_event(%{assigns: %{event_seq: seq}} = socket, seq), do: socket

@@ -9,6 +9,9 @@ const sel = {
   rows: '#session-log-rows tr[id^="entry-"]',
   liveBadge: '#session-log .badge-success',
   indicator: '#tracing-indicator',
+  back: '#session-header-back',
+  traceTimes: '#session-log-rows td[id$="-time"][phx-click]',
+  eventPanelClose: '#event-panel-close',
   search: '#log-search',
   setParameters: '#session-set-parameters',
   configModal: '#config-modal',
@@ -153,5 +156,44 @@ test.describe('TracingSessionLive', () => {
 
     await page.keyboard.press('/');
     await expect(page.locator(sel.search)).toHaveValue('/');
+  });
+
+  test('goes back to the page before, past every opened event', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_session [false]');
+    const processesUrl = `/node/${encodeURIComponent(NODE_NAME)}/processes`;
+    const sessionUrl = `/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`;
+    await page.goto(processesUrl);
+    await waitForLiveView(page);
+    await page.locator(sel.indicator).click();
+    await expect(page).toHaveURL(sessionUrl);
+
+    const times = page.locator(sel.traceTimes);
+    await expect(async () => {
+      expect(await times.count()).toBeGreaterThan(2);
+    }).toPass();
+    await page.locator(sel.stop).click();
+    await page.locator(sel.confirmStop).click();
+    await expect(page.locator(sel.resume)).toBeVisible();
+    await expect(page.locator(sel.rows, { hasText: 'Stopped' })).toBeVisible();
+
+    await times.last().click();
+    await expect(page).toHaveURL(/seq=/);
+    const opened = page.url();
+    await times.first().click();
+    await expect(page).not.toHaveURL(opened);
+    await expect(page).toHaveURL(/seq=/);
+    await times.first().click();
+    await expect(page).toHaveURL(sessionUrl);
+    await times.first().click();
+    await expect(page).toHaveURL(/seq=/);
+    await page.locator(sel.eventPanelClose).click();
+    await expect(page).toHaveURL(sessionUrl);
+    await times.first().click();
+    await expect(page).toHaveURL(/seq=/);
+
+    await page.locator(sel.back).click();
+    await expect(page).toHaveURL(processesUrl);
   });
 });
