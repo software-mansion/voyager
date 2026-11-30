@@ -74,7 +74,8 @@ defmodule Voyager.MatchSpec do
   [`ms_transform`](https://www.erlang.org/doc/apps/stdlib/ms_transform.html).
 
   An `:elixir` function is compiled to its Erlang form without being evaluated, then translated
-  like an Erlang one, with trace actions called as in Erlang (`return_trace()`). Expanding
+  like an Erlang one. Calls outside `Kernel` are Erlang BIFs and trace actions, with Erlang
+  argument order: `map_get(:key, map)`, `element(1, tuple)`, `return_trace()`. Expanding
   other code would run it on this node, so the only macros are `and`, `or`, `in`, `..`,
   `is_nil/1` and `is_struct/1,2`.
   `import`, `require`, `%Name{}` (match `%{__struct__: Name}` instead) and calls to any module
@@ -116,7 +117,9 @@ defmodule Voyager.MatchSpec do
 
   @doc """
   Refuses actions which are in `refused` at any depth of the guards or body.
-  Heads are patterns, never actions, so they are not walked. Use after `check_shape/1`.
+  Heads are patterns, never actions, so they are not walked. Any tuple that starts with a
+  refused atom counts, so `message({:display, a})` is refused too, as the agent does. Use after
+  `check_shape/1`.
   """
   @spec check_actions(t(), [atom()]) :: :ok | {:error, reason()}
   def check_actions(spec, refused) when is_list(refused) do
