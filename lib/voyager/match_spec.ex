@@ -164,8 +164,8 @@ defmodule Voyager.MatchSpec do
 
   @doc """
   Replaces every atom with `{:"$voyager_atom", name}`, which the agent resolves against the
-  atoms its node already has. Only `_`, `$_`, `$$`, `$0` to `$1000`, `__struct__` and `$*` stay
-  atoms, so sending the spec creates at most those there.
+  atoms its node already has. Only `_`, `$_`, `$$`, `$0` to `$1000` and `$*` stay atoms, so
+  sending the spec creates at most those there.
   """
   @spec encode(term()) :: term()
   def encode(atom) when is_atom(atom) do
@@ -203,7 +203,8 @@ defmodule Voyager.MatchSpec do
 
   # ERTS also reads `$1001` and up as variables; tagged, the agent keeps them only if the node
   # has them, so the atoms a spec can create on a node are this fixed set.
-  defp plain?(atom) when atom in [:_, :"$_", :"$$", :__struct__, :"$*"], do: true
+  # `bindings()` compiles to `$*`, which a node has only once it has loaded `ms_transform`.
+  defp plain?(atom) when atom in [:_, :"$_", :"$$", :"$*"], do: true
 
   defp plain?(atom) do
     with "$" <> digits <- Atom.to_string(atom),
