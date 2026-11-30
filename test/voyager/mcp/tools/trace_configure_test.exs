@@ -165,7 +165,7 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
   end
 
   defp accept(content),
-    do: %{"action" => "accept", "content" => Map.merge(%{"max_seconds" => 60}, content)}
+    do: %{"action" => "accept", "content" => Map.merge(%{"max_time_ms" => 60_000}, content)}
 
   defp pid, do: Voyager.Pid.format(self(), :distribution)
 end

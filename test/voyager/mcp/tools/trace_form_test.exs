@@ -30,7 +30,7 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
 
   test "applies a changed time limit and a cleared process list" do
     current = config(%{processes: :existing, max_time_ms: 2_500})
-    changed = %{TraceForm.defaults(current) | "max_seconds" => 5}
+    changed = %{TraceForm.defaults(current) | "max_time_ms" => 5_000}
     assert {:ok, %{"max_time_ms" => 5_000}} = TraceForm.config_attrs(changed, current)
 
     current = config(%{processes: :pids, pids: ["<0.1.0>"]})

@@ -18,7 +18,7 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
   than all of them. `save` keeps every event in Voyager's history; an unsaved
   session keeps only its newest #{Voyager.Services.Tracer.kept_traces()} and is replaced by the next one (the form says
   when that discards events). Set at least one limit: `max_events`,
-  `max_seconds` (1 to 3600) or `max_rate` (events per second); the session
+  `max_time_ms` (1 to #{Voyager.Services.Tracer.Config.max_time_ms()}) or `max_rate` (events per second); the session
   stops at the first one reached. Calls, returns and
   exceptions each count as one event, so with `return_trace` a call takes
   two. `pids` restricts tracing to those processes ("<0.123.0>, <0.456.0>");
@@ -41,11 +41,12 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
   alias Voyager.MCP.Tools.TraceReport
   alias Voyager.NodeSession
   alias Voyager.Services.Tracer
+  alias Voyager.Services.Tracer.Config
   alias Voyager.Services.UsedRequestStates
 
   @form "session"
   @default_max_events 100
-  @default_max_seconds 60
+  @default_max_time_ms 60_000
   # Signed by anubis with a TTL, so an expired or forged answer is refused before `execute/2`.
   @form_state :create_trace_session
 
@@ -60,11 +61,11 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
       default: @default_max_events,
       description: "Default #{@default_max_events}."
 
-    field :max_seconds, :integer,
+    field :max_time_ms, :integer,
       min: 1,
-      max: TraceForm.max_seconds(),
-      default: @default_max_seconds,
-      description: "Default #{@default_max_seconds}."
+      max: Config.max_time_ms(),
+      default: @default_max_time_ms,
+      description: "Default #{@default_max_time_ms}."
 
     field :max_rate, :integer, min: 1, description: "Events per second."
 
@@ -117,7 +118,7 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
         {:error, Remote.not_connected()}
 
       match?(%{status: :running}, Tracer.active()) ->
-        {:error, "A tracing session is already running, call `trace_watch` or `trace_stop` first"}
+        {:error, TraceReport.start_error(:busy)}
 
       not TraceForm.forms?(frame) ->
         {:error, TraceForm.no_forms()}
@@ -140,7 +141,7 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
   defp defaults(params) do
     params
     |> Map.take(
-      ~w(function return_trace max_events max_seconds max_rate pids new_processes_only scope save)a
+      ~w(function return_trace max_events max_time_ms max_rate pids new_processes_only scope save)a
     )
     |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
   end

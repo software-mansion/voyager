@@ -64,7 +64,7 @@ defmodule Voyager.MCP.Tools.TraceStart do
   defp find(id) do
     case Tracer.session(id) do
       {:ok, session, _where} -> {:ok, session}
-      {:error, :not_found} -> {:error, "No tracing session #{id}"}
+      {:error, :not_found} -> {:error, TraceReport.not_found(id)}
     end
   end
 

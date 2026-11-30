@@ -70,7 +70,7 @@ defmodule Voyager.MCP.Tools.TraceHistory do
            {:ok, report} <- read(session, params) do
         Response.json(Response.tool(), report)
       else
-        {:error, :not_found} -> Response.error(Response.tool(), "No tracing session #{id}")
+        {:error, :not_found} -> Response.error(Response.tool(), TraceReport.not_found(id))
       end
 
     {:reply, reply, frame}

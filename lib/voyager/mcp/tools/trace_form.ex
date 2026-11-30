@@ -6,15 +6,11 @@ defmodule Voyager.MCP.Tools.TraceForm do
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
 
-  @max_seconds 3_600
   @function_format ~s(`function` must look like "MyApp.Repo.insert/2", "MyApp.Repo" or ":lists.map/2")
   @pids_format ~s(`pids` must be pids separated by commas, like "<0.123.0>, <0.456.0>", or empty for all processes)
 
   @elixir_mfa ~r/^((?:[A-Z]\w*\.)*[A-Z]\w*)(?:\.([a-z_]\w*[?!]?))?(?:\/(\d{1,3}|_))?$/
   @erlang_mfa ~r/^:?([a-z]\w*)(?:[:.]([a-z_]\w*))?(?:\/(\d{1,3}|_))?$/
-
-  @spec max_seconds() :: pos_integer()
-  def max_seconds, do: @max_seconds
 
   @spec no_forms() :: String.t()
   def no_forms,
@@ -70,10 +66,10 @@ defmodule Voyager.MCP.Tools.TraceForm do
         }),
       "max_events" =>
         limit(defaults["max_events"], "Stop after this many events (calls, returns, exceptions)"),
-      "max_seconds" =>
-        defaults["max_seconds"]
-        |> limit("Stop after this many seconds")
-        |> Map.put("maximum", @max_seconds),
+      "max_time_ms" =>
+        defaults["max_time_ms"]
+        |> limit("Stop after this many milliseconds")
+        |> Map.put("maximum", Config.max_time_ms()),
       "max_rate" => limit(defaults["max_rate"], "Stop above this many events per second"),
       "pids" =>
         property("string", defaults["pids"], %{
@@ -119,7 +115,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
       "capture_args" => config.capture == :args,
       "return_trace" => config.return_trace,
       "max_events" => config.max_events,
-      "max_seconds" => config.max_time_ms && to_seconds(config.max_time_ms),
+      "max_time_ms" => config.max_time_ms,
       "max_rate" => config.max_rate,
       "pids" => if(config.processes == :pids, do: Enum.join(config.pids, ", ")),
       "new_processes_only" => config.processes == :new,
@@ -144,8 +140,8 @@ defmodule Voyager.MCP.Tools.TraceForm do
 
   @doc """
   The validated `Config` attrs of an accepted form. What the form cannot show (`budget`,
-  `:existing` processes, a `max_time_ms` in part seconds) keeps `current`'s value while its field
-  is left as `defaults/1` prefilled it.
+  `:existing` processes) keeps `current`'s value while its field is left as `defaults/1`
+  prefilled it.
   """
   @spec config_attrs(term(), Config.t()) ::
           {:ok, map()} | {:error, String.t() | Ecto.Changeset.t()}
@@ -166,7 +162,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "scope" => content["scope"] || "global",
           "max_events" => content["max_events"],
           "max_rate" => content["max_rate"],
-          "max_time_ms" => max_time_ms(content["max_seconds"], current.max_time_ms)
+          "max_time_ms" => content["max_time_ms"]
         })
 
       with {:ok, _config} <-
@@ -195,24 +191,6 @@ defmodule Voyager.MCP.Tools.TraceForm do
 
   defp property(type, default, fields),
     do: Map.merge(fields, %{"type" => type, "default" => default})
-
-  defp to_ms(seconds) when is_integer(seconds), do: seconds * 1_000
-
-  defp to_ms(seconds) when is_binary(seconds) do
-    case Integer.parse(seconds) do
-      {seconds, ""} -> seconds * 1_000
-      _invalid -> seconds
-    end
-  end
-
-  defp to_ms(other), do: other
-
-  defp to_seconds(ms), do: div(ms + 999, 1_000)
-
-  defp max_time_ms(seconds, current_ms) do
-    ms = to_ms(seconds)
-    if current_ms && ms == to_seconds(current_ms) * 1_000, do: current_ms, else: ms
-  end
 
   defp processes(text, new_only?, current) when is_binary(text) do
     pids = text |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))

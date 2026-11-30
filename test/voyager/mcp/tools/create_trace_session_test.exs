@@ -141,8 +141,8 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
       for content <- [
             %{"function" => ":trace.function/4"},
             %{"function" => "Enum.map/2"},
-            %{"function" => "Date", "max_seconds" => 3_601},
-            %{"function" => "Date", "max_events" => nil, "max_seconds" => nil},
+            %{"function" => "Date", "max_time_ms" => 3_600_001},
+            %{"function" => "Date", "max_events" => nil, "max_time_ms" => nil},
             %{"function" => "nope nope"}
           ] do
         %{} |> execute(answered(accept(content))) |> assert_error()
@@ -211,8 +211,8 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
       assert %{id: ^id} = Tracer.active()
     end
 
-    test "reads max_seconds sent as a string", %{pid: pid} do
-      content = %{"function" => "Date", "pids" => pid, "max_seconds" => "60"}
+    test "reads max_time_ms sent as a string", %{pid: pid} do
+      content = %{"function" => "Date", "pids" => pid, "max_time_ms" => "60000"}
       %{"status" => "running"} = %{} |> execute(answered(accept(content))) |> run()
 
       assert %{max_time_ms: 60_000} = Tracer.active().config
@@ -313,7 +313,7 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
   defp accept(content),
     do: %{
       "action" => "accept",
-      "content" => Map.merge(%{"max_events" => 100, "max_seconds" => 60}, content)
+      "content" => Map.merge(%{"max_events" => 100, "max_time_ms" => 60_000}, content)
     }
 
   defp run(result) do

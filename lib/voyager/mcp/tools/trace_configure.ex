@@ -26,9 +26,8 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
   alias Voyager.Services.UsedRequestStates
 
   @form "session"
-  # Signed by anubis with a TTL, so an expired or forged answer is refused before `execute/2`.
   @form_state :trace_configure
-  @prefilled ~w(function return_trace max_events max_seconds max_rate pids new_processes_only scope)a
+  @prefilled ~w(function return_trace max_events max_time_ms max_rate pids new_processes_only scope)a
 
   schema do
     field :session_id, :integer,
@@ -40,7 +39,7 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
     field :function, :string, description: ~s(Function to trace, e.g. "MyApp.Repo.insert/2".)
     field :return_trace, :boolean, description: "Also trace return values."
     field :max_events, :integer, min: 1
-    field :max_seconds, :integer, min: 1, max: TraceForm.max_seconds()
+    field :max_time_ms, :integer, min: 1, max: Config.max_time_ms()
     field :max_rate, :integer, min: 1, description: "Events per second."
 
     field :pids, :string, description: ~s(Comma-separated pids such as "<0.123.0>".)
@@ -103,7 +102,7 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
         {:ok, session}
 
       {:error, :not_found} ->
-        {:error, "No tracing session #{id}"}
+        {:error, TraceReport.not_found(id)}
     end
   end
 

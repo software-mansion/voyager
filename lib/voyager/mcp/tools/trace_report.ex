@@ -33,6 +33,9 @@ defmodule Voyager.MCP.Tools.TraceReport do
   @spec closed() :: String.t()
   def closed, do: @closed
 
+  @spec not_found(integer()) :: String.t()
+  def not_found(id), do: "No tracing session #{id}"
+
   @doc "What a refused start means and what to do instead."
   @spec start_error(term()) :: String.t()
   def start_error(:busy),
