@@ -25,7 +25,7 @@ defmodule Voyager.Services.Tracer.Refusals do
     ]
   end
 
-  @doc "Trace match spec actions the agent refuses."
+  @doc "Trace match spec actions the agent refuses; with `return_trace` it refuses `message` too."
   @spec refused_actions() :: [atom()]
   def refused_actions, do: @refused_actions
 

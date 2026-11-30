@@ -14,7 +14,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTable do
     `element`, `binary_part`, `byte_size`). Other functions are refused before the search runs.
   - Atoms the node does not have are refused, body constants included.
   - OTP strings (such as paths in `code_server` tables) are Erlang charlists (list of integers).
-    To match a charlist prefix, use a list pattern like `[47, 104, 111 | '$rest']`.
+    To match a charlist prefix, use a list pattern like `[47, 104, 111 | '_']`.
   - Elixir strings are binaries: `<<"abc">>`. Non-ASCII text needs its encoding:
     `<<"zażółć"/utf8>>`.
   - Full syntax: https://www.erlang.org/doc/apps/erts/match_spec.html

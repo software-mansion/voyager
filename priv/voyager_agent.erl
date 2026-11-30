@@ -608,6 +608,7 @@ do_select(_Table, Spec, _Limit, Budget, Cont) ->
                     ets:repair_continuation(Cont, Spec)),
                 Budget).
 
+%% `?MAX_MATCH_SPEC_BYTES' comes from `Voyager.MatchSpec.agent_macros/0'.
 valid_spec([{_Head, Guards, Body}] = Spec) when is_list(Guards), is_list(Body) ->
     erlang:external_size(Spec) =< ?MAX_MATCH_SPEC_BYTES;
 valid_spec(_) ->
@@ -833,8 +834,7 @@ traceable(Module, Processes) ->
             ok
     end.
 
-%% The refusal macros come from `Voyager.Services.Tracer.Refusals.agent_macros/0'
-%% and `Voyager.MatchSpec.agent_macros/0'.
+%% The refusal macros come from `Voyager.Services.Tracer.Refusals.agent_macros/0'.
 refused(Module, Pids) when is_list(Pids) ->
     Module =:= ?MODULE orelse lists:member(Module, ?TRACE_ALWAYS_REFUSED);
 refused(Module, _ProcessSet) ->

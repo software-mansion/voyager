@@ -1,6 +1,7 @@
 defmodule Voyager.MatchSpec do
   @moduledoc """
-  Reads a match spec, without evaluating anything, and checks it in steps the caller composes:
+  Reads a match spec without running it (`:ms_transform` folds constant operators, nothing
+  else) and checks it in steps the caller composes:
 
       with {:ok, spec} <- MatchSpec.parse_fun(input, :elixir, :trace),
            :ok <- MatchSpec.check_clauses(spec, 10),
@@ -11,10 +12,16 @@ defmodule Voyager.MatchSpec do
         {:ok, encoded}
       end
 
+  The checks after `check_shape/1` assume a spec that passes it, as a `parse_fun/3` result
+  always does; a `parse/1` result needs `check_shape/1` first.
+
   What a spec may hold is OTP's to say:
   [Match Specifications in Erlang](https://www.erlang.org/doc/apps/erts/match_spec.html) for a
   term, [`ms_transform`](https://www.erlang.org/doc/apps/stdlib/ms_transform.html) for a
-  function. Limits and refused actions are the caller's to pass.
+  function. The clause count and refused actions are the caller's to pass.
+
+  In Erlang text `"abc"` is a list, and a binary of non-ASCII text needs its encoding,
+  `<<"zażółć"/utf8>>`: without it each character is cut to one byte.
 
   `parse/1` and `parse_fun/3` create the atoms on this node.
 
@@ -24,17 +31,13 @@ defmodule Voyager.MatchSpec do
 
     * **4096 bytes of UTF-8 input**: `{:error, :input_too_large}` above it.
     * **10 000 free atoms**: `{:error, :atom_table_full}` below it.
-    * **524 288 bits per binary segment** (size × unit), the agent's `MAX_MATCH_SPEC_BYTES`.
-      Checked before parsing: one segment is a single allocation `max_heap_size` cannot
-      interrupt.
+    * **524 288 bits per binary segment** (size × unit, the agent's 64 KiB spec cap), with a
+      literal size: `{:error, {:syntax, message}}` otherwise.
     * **8 MiB and 2 seconds per parse**: `{:error, :limit_exceeded}` past either.
-    * **No `!` operator**: `:ms_transform` folds constant operators, so `init ! {stop, stop}`
-      in an Erlang fun would really send.
+    * **No `!` operator** in an Erlang fun: `{:error, {:syntax, message}}`.
 
   Parses run one at a time on the node, so the atom and memory limits hold for the node; a
   caller waits for the parses queued before it.
-
-  A `parse_fun/3` result always passes `check_shape/1`.
   """
 
   alias Voyager.MatchSpec.Bounded
@@ -75,15 +78,10 @@ defmodule Voyager.MatchSpec do
 
   An `:elixir` function is compiled to its Erlang form without being evaluated, then translated
   like an Erlang one. Calls outside `Kernel` are Erlang BIFs and trace actions, with Erlang
-  argument order: `map_get(:key, map)`, `element(1, tuple)`, `return_trace()`. Expanding
-  other code would run it on this node, so the only macros are `and`, `or`, `in`, `..`,
-  `is_nil/1` and `is_struct/1,2`.
-  `import`, `require`, `%Name{}` (match `%{__struct__: Name}` instead) and calls to any module
-  but `:erlang` are `{:unsupported, message}`.
-
-  `"abc"` is a binary in Elixir and a list in Erlang.
-  An Erlang binary of non-ASCII text needs its encoding,
-  `<<"zażółć"/utf8>>`: without it each character is cut to one byte.
+  argument order: `map_get(:key, map)`, `element(1, tuple)`, `return_trace()`. The only
+  macros are `and`, `or`, `in`, `..`, `is_nil/1` and `is_struct/1,2`. `import`, `require`,
+  `__ENV__`, `__MODULE__`, `__DIR__`, `%Name{}` (match `%{__struct__: Name}` instead) and calls
+  to any module but `:erlang` are `{:unsupported, message}`.
 
   `bindings()` compiles to `'$*'`, which ERTS returns as that atom; only `'$$'` in a term is
   the list of bound variables.
@@ -107,9 +105,6 @@ defmodule Voyager.MatchSpec do
 
   def check_shape(_spec), do: {:error, :invalid_shape}
 
-  @doc """
-  Checks the spec has at most `max` clauses. Use after `check_shape/1`.
-  """
   @spec check_clauses(t(), pos_integer()) :: :ok | {:error, reason()}
   def check_clauses(spec, max) when is_integer(max) and max > 0 do
     if length(spec) <= max, do: :ok, else: {:error, {:too_many_clauses, max}}
@@ -118,8 +113,7 @@ defmodule Voyager.MatchSpec do
   @doc """
   Refuses actions which are in `refused` at any depth of the guards or body.
   Heads are patterns, never actions, so they are not walked. Any tuple that starts with a
-  refused atom counts, so `message({:display, a})` is refused too, as the agent does. Use after
-  `check_shape/1`.
+  refused atom counts, so `message({:display, a})` is refused too, as the agent does.
   """
   @spec check_actions(t(), [atom()]) :: :ok | {:error, reason()}
   def check_actions(spec, refused) when is_list(refused) do
@@ -132,8 +126,7 @@ defmodule Voyager.MatchSpec do
   @doc """
   Compiles the spec with `:erlang.match_spec_test/3` for `type`, catching unknown guard
   functions, unbound variables and actions the type does not allow (`message` in a `:table`
-  spec). A `false` guard is put first, so the body never runs on this node. Use after
-  `check_shape/1`.
+  spec).
   """
   @spec check_compiles(t(), type()) :: :ok | {:error, reason()}
   def check_compiles(spec, type) when type in [:table, :trace] do
@@ -156,7 +149,7 @@ defmodule Voyager.MatchSpec do
 
   @doc """
   Catches a spec the agent would refuse as too large. Use after `encode/1`: the agent measures
-  the spec before resolving its atoms. `max_bytes` defaults to `max_match_spec_bytes/0`.
+  the spec before resolving its atoms.
   """
   @spec check_size(term()) :: :ok | {:error, reason()}
   @spec check_size(term(), pos_integer()) :: :ok | {:error, reason()}
@@ -209,9 +202,8 @@ defmodule Voyager.MatchSpec do
   def format_error({:compile, errors}), do: Enum.join(errors, " ")
   def format_error({:unknown_atom, name}), do: "atom '#{name}' does not exist on the node"
 
-  # ERTS also reads `$1001` and up as variables; tagged, the agent keeps them only if the node
-  # has them, so the atoms a spec can create on a node are this fixed set.
-  # `bindings()` compiles to `$*`, which a node has only once it has loaded `ms_transform`.
+  # ERTS also reads `$1001` and up as variables; tagged, they work only where the node has them.
+  # A node has `$*` only once it has loaded `ms_transform`, so a tagged one would be refused.
   defp plain?(atom) when atom in [:_, :"$_", :"$$", :"$*"], do: true
 
   defp plain?(atom) do

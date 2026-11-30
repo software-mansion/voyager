@@ -14,9 +14,8 @@ defmodule Voyager.MatchSpec.Utils do
   end
 
   @doc """
-  Refuses a binary segment in Erlang abstract format whose size is not an integer literal or
-  whose size × unit is over 524288 bits. One segment is one allocation, made before
-  `max_heap_size` can stop the process, so this runs before anything is built.
+  Runs on Erlang abstract format, before anything is built: one segment is one allocation,
+  made before `max_heap_size` can stop the process.
   """
   @spec check_segments(term()) :: :ok | {:error, MatchSpec.reason()}
   def check_segments(abstract) do

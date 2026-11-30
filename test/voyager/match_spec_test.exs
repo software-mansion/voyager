@@ -776,7 +776,6 @@ defmodule Voyager.MatchSpecTest do
     end
 
     test "compiles a body without running it" do
-      # Run by match_spec_test/3, `{enable_trace, send}` segfaults the VM.
       assert MatchSpec.check_compiles([{:_, [], [{:enable_trace, :send}]}], :trace) == :ok
     end
 

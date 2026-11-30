@@ -1,5 +1,7 @@
 defmodule Voyager.MatchSpec.Bounded do
-  @moduledoc false
+  @moduledoc """
+  Runs parsing in its own process, capped at `max_heap_megabytes/0` and `timeout/0`, one parse at a time.
+  """
 
   use GenServer
 
@@ -10,10 +12,6 @@ defmodule Voyager.MatchSpec.Bounded do
   @spec start_link(term()) :: GenServer.on_start()
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
-  @doc """
-  Runs `parse` in a process capped at 8 MiB and 2 seconds, one call at a time on the node, so
-  the caps and the atom headroom hold for the node. A caller waits for the calls queued before it.
-  """
   @spec run((-> result)) :: result | {:error, :atom_table_full | :limit_exceeded}
         when result: term()
   def run(parse), do: GenServer.call(__MODULE__, {:run, parse}, :infinity)

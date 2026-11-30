@@ -10,11 +10,7 @@ defmodule Voyager.Services.Ets.MatchSpec do
 
   @type error :: {:invalid_match_spec, String.t()}
 
-  @doc """
-  Turns `"[{{'$1', active}, [], ['$1']}]"` into the encoded term the agent selects with.
-
-  A missing trailing `.` is added.
-  """
+  @doc "Turns `\"[{{'$1', active}, [], ['$1']}]\"` into the encoded term the agent selects with."
   @spec parse(String.t()) :: {:ok, MatchSpec.t()} | {:error, error()}
   def parse(string) when is_binary(string) do
     with {:ok, spec} <- MatchSpec.parse(string),
