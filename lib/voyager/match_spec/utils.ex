@@ -19,12 +19,10 @@ defmodule Voyager.MatchSpec.Utils do
   """
   @spec check_segments(term()) :: :ok | {:error, MatchSpec.reason()}
   def check_segments(abstract) do
-    if oversized_segment?(abstract),
-      do:
-        {:error,
-         {:syntax,
-          "binary segments must have an integer size of at most #{@max_segment_bits} bits"}},
-      else: :ok
+    case segment_error(abstract) do
+      nil -> :ok
+      message -> {:error, {:syntax, message}}
+    end
   end
 
   @spec format_error_info({term(), module(), term()}) :: String.t()
@@ -47,21 +45,21 @@ defmodule Voyager.MatchSpec.Utils do
     _kind, _reason -> {:error, {:unsupported, "the fun cannot be turned into a match spec"}}
   end
 
-  defp oversized_segment?({:bin_element, _anno, value, size, types}),
-    do: not small_segment?(size, types) or oversized_segment?(value)
+  defp segment_error({:bin_element, _anno, value, size, types}),
+    do: size_error(size, types) || segment_error(value)
 
-  defp oversized_segment?(tuple) when is_tuple(tuple),
-    do: tuple |> Tuple.to_list() |> oversized_segment?()
+  defp segment_error(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> segment_error()
+  defp segment_error(list) when is_list(list), do: Enum.find_value(list, &segment_error/1)
+  defp segment_error(_term), do: nil
 
-  defp oversized_segment?(list) when is_list(list), do: Enum.any?(list, &oversized_segment?/1)
-  defp oversized_segment?(_term), do: false
+  defp size_error(:default, _types), do: nil
 
-  defp small_segment?(:default, _types), do: true
+  defp size_error({kind, _anno, size}, types) when kind in [:integer, :char] do
+    if size * unit(types) > @max_segment_bits,
+      do: "binary segments must be at most #{@max_segment_bits} bits"
+  end
 
-  defp small_segment?({kind, _anno, size}, types) when kind in [:integer, :char],
-    do: size * unit(types) <= @max_segment_bits
-
-  defp small_segment?(_size, _types), do: false
+  defp size_error(_size, _types), do: "binary segment sizes must be integer literals"
 
   defp unit(:default), do: 1
 

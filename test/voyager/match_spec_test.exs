@@ -120,8 +120,7 @@ defmodule Voyager.MatchSpecTest do
 
     test "refuses a segment too big before building it" do
       assert MatchSpec.parse("<<0:99999999999999>>") ==
-               {:error,
-                {:syntax, "binary segments must have an integer size of at most 524288 bits"}}
+               {:error, {:syntax, "binary segments must be at most 524288 bits"}}
     end
 
     test "returns an error when the term outgrows the parsing process" do
@@ -249,8 +248,7 @@ defmodule Voyager.MatchSpecTest do
             elixir: "fn {x} when x == <<0::99999999999999>> -> x end"
           ] do
         assert MatchSpec.parse_fun(source, language, :table) ==
-                 {:error,
-                  {:syntax, "binary segments must have an integer size of at most 524288 bits"}},
+                 {:error, {:syntax, "binary segments must be at most 524288 bits"}},
                source
       end
     end

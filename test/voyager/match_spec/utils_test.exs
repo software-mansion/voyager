@@ -3,7 +3,7 @@ defmodule Voyager.MatchSpec.UtilsTest do
 
   alias Voyager.MatchSpec.Utils
 
-  @too_big {:error, {:syntax, "binary segments must have an integer size of at most 524288 bits"}}
+  @too_big {:error, {:syntax, "binary segments must be at most 524288 bits"}}
 
   defp segment(value, size \\ :default, types \\ :default),
     do: {:bin_element, 1, value, size, types}
@@ -48,7 +48,8 @@ defmodule Voyager.MatchSpec.UtilsTest do
             {:op, 1, :-, int(1)},
             {:float, 1, 8.0}
           ] do
-        assert Utils.check_segments({:bin, 1, [segment(int(0), size)]}) == @too_big,
+        assert Utils.check_segments({:bin, 1, [segment(int(0), size)]}) ==
+                 {:error, {:syntax, "binary segment sizes must be integer literals"}},
                inspect(size)
       end
     end

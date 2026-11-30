@@ -61,7 +61,7 @@ defmodule Voyager.Services.Ets.MatchSpecTest do
       for {input, detail} <- [
             {<<255>>, "not valid UTF-8"},
             {"[{'$1', [], [<<0:99999999999999>>]}]",
-             "binary segments must have an integer size of at most 524288 bits"}
+             "binary segments must be at most 524288 bits"}
           ] do
         assert MatchSpec.parse(input) == {:error, {:invalid_match_spec, detail}}, input
       end
