@@ -630,6 +630,28 @@ defmodule Voyager.MatchSpecTest do
       end
     end
 
+    test "calls the guard BIFs Kernel lacks in a guard as in a body, with Erlang argument order" do
+      for {elixir, erlang} <- [
+            {"map_get(:k, x)", {:map_get, :k, :"$1"}},
+            {":erlang.map_get(:k, x)", {:map_get, :k, :"$1"}},
+            {"element(1, x)", {:element, 1, :"$1"}},
+            {"size(x)", {:size, :"$1"}},
+            {"float(x)", {:float, :"$1"}},
+            {"binary_part(x, {0, 1})", {:binary_part, :"$1", {{0, 1}}}}
+          ] do
+        assert parse_elixir("fn {x} when #{elixir} == 1 -> #{elixir} end", :table) ==
+                 {:ok, [{{:"$1"}, [{:==, erlang, 1}], [erlang]}]},
+               elixir
+      end
+    end
+
+    test "reads map.key in a guard but not in a body" do
+      assert parse_elixir("fn {x} when x.k == 1 -> x end", :table) ==
+               {:ok, [{{:"$1"}, [{:==, {:map_get, :k, :"$1"}, 1}], [:"$1"]}]}
+
+      assert {:error, {:unsupported, _message}} = parse_elixir("fn {x} -> x.k end", :table)
+    end
+
     test "keeps trace actions in a body and refuses them in a guard" do
       assert parse_elixir("fn [a] -> return_trace(); message(caller()); display(a) end", :trace) ==
                {:ok, [{[:"$1"], [], [{:return_trace}, {:message, {:caller}}, {:display, :"$1"}]}]}

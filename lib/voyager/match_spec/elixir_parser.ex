@@ -7,6 +7,14 @@ defmodule Voyager.MatchSpec.ElixirParser do
   # Expanding a macro runs its code on this node, so only these Kernel ones are in scope.
   @macros Enum.sort(and: 2, in: 2, is_nil: 1, is_struct: 1, is_struct: 2, or: 2, ..: 2)
   @bitwise Bitwise.__info__(:functions)
+  # Elixir refuses an unknown local call in a guard, so the guard BIFs Kernel lacks are imported.
+  # Elixir looks imports up with `:ordsets`, so each list is sorted.
+  @guard_bifs Enum.sort(
+                for {name, arity} <- :erlang.module_info(:exports),
+                    :erl_internal.guard_bif(name, arity),
+                    not function_exported?(Kernel, name, arity),
+                    do: {name, arity}
+              )
 
   @spec parse_fun(String.t(), :table | :trace) ::
           {:ok, MatchSpec.t()} | {:error, MatchSpec.reason()}
@@ -81,7 +89,7 @@ defmodule Voyager.MatchSpec.ElixirParser do
       env
       | requires: [Kernel],
         macros: [{Kernel, @macros}],
-        functions: [{Bitwise, @bitwise} | env.functions],
+        functions: [{:erlang, @guard_bifs}, {Bitwise, @bitwise} | env.functions],
         # Never called, only non-nil: with `function: nil` Elixir refuses an unknown call such as
         # `return_trace()`; with one set it stays the local call `:ms_transform` reads as an action.
         function: {:placeholder, 0}

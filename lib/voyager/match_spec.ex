@@ -78,10 +78,12 @@ defmodule Voyager.MatchSpec do
 
   An `:elixir` function is compiled to its Erlang form without being evaluated, then translated
   like an Erlang one. Calls outside `Kernel` are Erlang BIFs and trace actions, with Erlang
-  argument order: `map_get(:key, map)`, `element(1, tuple)`, `return_trace()`. The only
-  macros are `and`, `or`, `in`, `..`, `is_nil/1` and `is_struct/1,2`. `import`, `require`,
-  `__ENV__`, `__MODULE__`, `__DIR__`, `%Name{}` (match `%{__struct__: Name}` instead) and calls
-  to any module but `:erlang` are `{:unsupported, message}`.
+  argument order: `map_get(:key, map)`, `element(1, tuple)`, `return_trace()`. `map.key` works
+  only in a guard; in a body write `map_get(:key, map)`. The only macros are `and`, `or`,
+  `in`, `..`, `is_nil/1` and `is_struct/1,2`. 
+
+  `import`, `require`, `__ENV__`, `__MODULE__`, `__DIR__`, `%Name{}` (match `%{__struct__: Name}` instead) 
+  and calls to any module but `:erlang` are `{:unsupported, message}`.
 
   `bindings()` compiles to `'$*'`, which ERTS returns as that atom; only `'$$'` in a term is
   the list of bound variables.
