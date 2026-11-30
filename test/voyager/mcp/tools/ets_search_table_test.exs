@@ -86,6 +86,22 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
       assert page2["cursor"] == nil
     end
 
+    test "resumes from the cursor of a spec near the input cap" do
+      guard = Enum.reduce(2..149, "{'==','$1',a1}", &"{'orelse',#{&2},{'==','$1',a#{&1}}}")
+      match_spec = "[{{'$1','_'}, [#{guard}], ['$_']}]"
+      assert byte_size(match_spec) in 4_000..4_096
+
+      stub_intern()
+      stub_select([{:a1, 30}], continuation: :page_two)
+      page1 = run(%{"table" => "code", "match_spec" => match_spec})
+
+      stub_intern()
+      stub_select([{:a2, 25}], cont: :page_two)
+      page2 = run(%{"table" => "code", "match_spec" => match_spec, "cursor" => page1["cursor"]})
+
+      assert page2["records"] == [["a2", 25]]
+    end
+
     test "resumes when the match spec differs only in formatting" do
       stub_intern()
       stub_select([{:alice, 30}], continuation: :page_two)
