@@ -242,6 +242,34 @@ defmodule Voyager.Services.TracerTest do
     assert_receive {:session_entries, %{id: ^id, storage_limit: 50_000_000}, []}
   end
 
+  test "takes the previous saved session's last writes from the active session's share" do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    assert {:ok, previous} = Tracer.create(:ui, save: true)
+    on_exit(fn -> :sys.resume(Writer) end)
+    :sys.suspend(Writer)
+
+    entry = %{
+      seq: 0,
+      kind: :trace,
+      at: 1,
+      type: :call,
+      pid: self(),
+      process: nil,
+      mfa: {Date, :leap_year?, 1}
+    }
+
+    Writer.append(previous, [entry])
+    assert {:ok, %{id: id, storage_limit: 1_000_000}} = Tracer.create(:mcp, save: true)
+
+    :sys.resume(Writer)
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+
+    share = Tracer.storage_limit(id)
+    assert share < 1_000_000
+    assert %{id: ^id, storage_limit: ^share} = Tracer.active()
+  end
+
   test "stops a saved run once a lowered storage limit leaves it no room" do
     assert {:ok, _session} = Tracer.create(:mcp, save: true)
     assert {:ok, _session} = configure()
@@ -260,6 +288,17 @@ defmodule Voyager.Services.TracerTest do
     {:ok, _} = Voyager.Settings.put(:trace_storage_limit_mb, 0)
     assert {:ok, _session} = configure()
     assert {:ok, %{status: :running}} = Tracer.start(:ui)
+  end
+
+  test "refuses to create and start a saved session while saved ones use all the storage" do
+    {:ok, _} = Voyager.Settings.put(:trace_storage_limit_mb, 0)
+    rows = Repo.aggregate(TraceSession, :count)
+    attrs = %{module: "Elixir.Date", processes: "all", max_events: 1_000}
+
+    assert {:error, :storage_limit} =
+             Tracer.create_and_start(Node.self(), attrs, :mcp, save: true)
+
+    assert Repo.aggregate(TraceSession, :count) == rows
   end
 
   test "keeps an unsaved session out of the database" do
@@ -708,6 +747,21 @@ defmodule Voyager.Services.TracerTest do
     end
   end
 
+  test "summary/1 reads the active saved session from memory" do
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    at = System.os_time(:microsecond)
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: at}
+    send(Tracer, {:voyager_trace_events, tracer, [event], 0})
+    _ = :sys.get_state(Tracer)
+    Writer.flush()
+    Repo.delete_all(TraceEvent)
+
+    assert {:ok, %{session: %{calls: 1}, last_run: %{calls: 1}}} = Tracer.summary(id)
+    assert {:error, :not_found} = Tracer.summary(-1)
+  end
+
   test "overview/1 normalizes remote clock skew into Voyager's live window" do
     assert {:ok, %{id: id}} = Tracer.create(:ui)
     assert {:ok, _session} = configure()
@@ -746,6 +800,62 @@ defmodule Voyager.Services.TracerTest do
 
     assert %{run: %{clock_offset_us: offset_us}} = :sys.get_state(Tracer)
     assert (offset_us - skew_us) in 0..20_000
+  end
+
+  test "start, stop and configure refuse a session that is not the expected one" do
+    assert {:ok, %{id: id} = session} = configure()
+
+    assert {:error, :changed} = Tracer.start(:ui, id + 1)
+
+    assert {:error, :changed} =
+             Tracer.configure(node(), Map.from_struct(session.config), :ui, id + 1)
+
+    assert {:ok, _session} = Tracer.start(:ui, id)
+    assert {:error, :changed} = Tracer.stop(:ui, id + 1)
+    assert %{status: :running} = Tracer.active()
+    assert :ok = Tracer.stop(:ui, id)
+  end
+
+  test "stops a tracer that reports to it without being its session's, as after a start timeout" do
+    {:ok, config} =
+      %{module: "Elixir.Date", function: "leap_year?", processes: :all, max_time_ms: 60_000}
+      |> Config.changeset()
+      |> Ecto.Changeset.apply_action(:validate)
+
+    {spec, limits} = Config.to_agent(config, [])
+
+    {:ok, {:ok, orphan, _now_us}} =
+      Voyager.Agent.call(node(), :trace_start, [Process.whereis(Tracer), spec, limits], 5_000)
+
+    ref = Process.monitor(orphan)
+
+    assert_receive {:DOWN, ^ref, :process, ^orphan, :normal}, 1_000
+    assert %{status: :idle} = Tracer.active()
+  end
+
+  test "ignores a tracer report from the node that carries no pid" do
+    assert {:ok, %{id: id}} = Tracer.create(:ui)
+    tracer = Process.whereis(Tracer)
+
+    send(tracer, {:voyager_trace_started, :foo})
+
+    assert %{id: ^id} = Tracer.active()
+    assert Process.whereis(Tracer) == tracer
+  end
+
+  test "configuring a stopped session sets it back to idle, leaving the stop to its run" do
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure(%{max_events: 1})
+    assert {:ok, _session} = Tracer.start(:ui)
+    Date.leap_year?(~D[2024-01-01])
+    assert_receive {:session_entries, %{id: ^id, status: :stopped}, _entries}
+
+    assert {:ok, %{status: :idle, stop_reason: nil, stopped_at: %DateTime{}}} =
+             configure(%{max_events: 2})
+
+    Writer.flush()
+    assert %{status: :idle, stop_reason: nil} = TraceSessionQueries.get(id)
+    assert {:ok, [%{reason: :event_limit, stopped_at: %DateTime{}}]} = Tracer.runs(id)
   end
 
   test "lists a session's runs the same from memory and from the database" do

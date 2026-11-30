@@ -5,6 +5,7 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
   import Voyager.TestUtils, only: [reset_term_syntax: 1]
 
   alias Voyager.MCP.Tools.TraceHistory
+  alias Voyager.MCP.Tools.TraceReport
   alias Voyager.Services.TermSyntax
 
   test "lists the active session first, then the saved ones, each once" do
@@ -65,9 +66,10 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     trace_calls(1)
 
     assert %{"events" => events, "next_since" => 6, "more" => false} =
-             history(%{"session_id" => id, "since" => 3})
+             page = history(%{"session_id" => id, "since" => 3})
 
     assert Enum.map(events, & &1["kind"]) == ["return", "call", "return"]
+    refute Map.has_key?(page, "summary")
     assert %{"events" => [], "next_since" => 6} = history(%{"session_id" => id, "since" => 6})
   end
 
@@ -147,12 +149,14 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     assert %{"searched" => _, "more" => false} = report
 
     assert %{"events" => [newest, older], "next_before" => before, "more" => true} =
-             history(%{"session_id" => id, "query" => "leap_year", "limit" => 2})
+             first = history(%{"session_id" => id, "query" => "leap_year", "limit" => 2})
 
     assert newest["seq"] > older["seq"]
     assert before == older["seq"]
+    assert %{"summary" => %{"calls" => 3}} = first
 
     assert %{"events" => [next, _], "more" => true} =
+             page =
              history(%{
                "session_id" => id,
                "query" => "leap_year",
@@ -161,6 +165,7 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
              })
 
     assert next["seq"] < before
+    refute Map.has_key?(page, "summary")
   end
 
   test "warns about the payloads an earlier run captured, whatever the current config" do
@@ -203,6 +208,20 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
   test "refuses an unknown session" do
     assert {:reply, response, _frame} = execute(%{"session_id" => 424_242})
     assert error!({:reply, response, %Frame{}}) =~ "No tracing session"
+  end
+
+  test "refuses ids and seqs past 64 bits before they reach the database" do
+    too_big = TraceReport.max_integer() + 1
+
+    for args <- [
+          %{"session_id" => too_big},
+          %{"session_id" => -too_big},
+          %{"session_id" => 1, "since" => too_big},
+          %{"session_id" => 1, "query" => "x", "before" => too_big},
+          %{"before_id" => too_big}
+        ] do
+      assert {:error, _errors} = TraceHistory.mcp_schema(args)
+    end
   end
 
   defp history(args), do: args |> execute() |> json!()

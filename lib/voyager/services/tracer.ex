@@ -45,6 +45,8 @@ defmodule Voyager.Services.Tracer do
   alias Voyager.Services.Tracer.Writer
   alias Voyager.Settings
 
+  require Logger
+
   @topic "tracing"
   @session_topic "tracing:session"
   @max_mailbox 1_000
@@ -95,16 +97,23 @@ defmodule Voyager.Services.Tracer do
     do: GenServer.call(__MODULE__, {:create, origin, Keyword.get(opts, :save, false)})
 
   @doc """
-  Replaces the active session with a new, unsaved one tracing `node` with `attrs`, started.
-  On any failure the previous session stays active. Returns `{:error, :busy}` while one runs.
+  Replaces the active session with a new one tracing `node` with `attrs`, started; unsaved
+  unless `save: true`. On any failure the previous session stays active.
+  Returns `{:error, :busy}` while one runs.
   """
-  @spec create_and_start(node(), map(), origin()) ::
+  @spec create_and_start(node(), map(), origin(), save: boolean()) ::
           {:ok, Session.t()} | {:error, :busy | Ecto.Changeset.t() | term()}
-  def create_and_start(node, attrs, origin) when origin in [:ui, :mcp] do
+  def create_and_start(node, attrs, origin, opts \\ []) when origin in [:ui, :mcp] do
     with {:ok, config} <- attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
          {:ok, pids} <- resolve_pids(node, config) do
       args = Config.to_agent(config, pids)
-      GenServer.call(__MODULE__, {:create_and_start, origin, node, config, args}, @call_timeout)
+      save = Keyword.get(opts, :save, false)
+
+      GenServer.call(
+        __MODULE__,
+        {:create_and_start, origin, save, node, config, args},
+        @call_timeout
+      )
     else
       {:error, %Ecto.Changeset{}} = error -> error
       {:error, reason} -> start_failed(reason, origin)
@@ -135,9 +144,9 @@ defmodule Voyager.Services.Tracer do
   def close, do: GenServer.call(__MODULE__, :close)
 
   @doc """
-  Sets the active session to trace `node` with `attrs` (see `Config`).
-  Selected pids are resolved on `node` in the caller. Returns `{:error, :busy}` while it runs,
-  and `{:error, :changed}` when `id` is given and is not the active session.
+  Sets the active session to trace `node` with `attrs` (see `Config`); a stopped session goes
+  back to `:idle`. Selected pids are resolved on `node` in the caller. Returns `{:error, :busy}`
+  while it runs, and `{:error, :changed}` when `id` is given and is not the active session.
   """
   @spec configure(node(), map(), origin(), integer() | nil) ::
           {:ok, Session.t()}
@@ -176,15 +185,19 @@ defmodule Voyager.Services.Tracer do
 
   @doc """
   Asks the remote tracer to stop; a `:stopped` entry with reason `:stopped` follows.
-  Stops any session, whoever started it.
+  Stops any session, whoever started it, unless `id` is given and is not the active session:
+  that returns `{:error, :changed}`.
   """
-  @spec stop(origin()) :: :ok
-  def stop(origin) when origin in [:ui, :mcp] do
-    with {:ok, node, tracer} <- GenServer.call(__MODULE__, {:stop, origin}) do
-      stop_tracer(node, tracer)
-    end
+  @spec stop(origin(), integer() | nil) :: :ok | {:error, :changed}
+  def stop(origin, id \\ nil) when origin in [:ui, :mcp] do
+    case GenServer.call(__MODULE__, {:stop, origin, id}) do
+      {:ok, node, tracer} ->
+        stop_tracer(node, tracer)
+        :ok
 
-    :ok
+      reply ->
+        reply
+    end
   end
 
   @doc """
@@ -315,7 +328,8 @@ defmodule Voyager.Services.Tracer do
 
   @doc """
   The `Summary` of every trace event of session `id`, including those evicted from memory,
-  and of those since its last start.
+  and of those since its last start. Kept up to date in memory for the active session; another
+  saved session is summarized from the database in the caller, a scan of all its events.
   """
   @spec summary(integer()) ::
           {:ok, %{session: Summary.t(), last_run: Summary.t()}} | {:error, :not_found}
@@ -364,21 +378,22 @@ defmodule Voyager.Services.Tracer do
     |> activate()
   end
 
-  def handle_call({:create_and_start, origin, node, config, {spec, limits}}, _from, state) do
-    session = %{new_session(origin, false) | node: node, config: config}
+  def handle_call({:create_and_start, origin, save, node, config, {spec, limits}}, _from, state) do
+    session = %{new_session(origin, save) | node: node, config: config}
 
-    case start_tracer(session, spec, limits) do
-      {:ok, tracer, clock_offset_us} ->
-        broadcast({:session_activated, session})
+    with :ok <- check_storage(session),
+         {:ok, tracer, clock_offset_us} <- start_tracer(session, spec, limits) do
+      broadcast({:session_activated, session})
 
-        state =
-          %__MODULE__{session: session}
-          |> append([Entry.configured(origin, node, config, nil)])
-          |> begin_run(tracer, origin, clock_offset_us)
+      state =
+        %__MODULE__{session: session}
+        |> append([Entry.configured(origin, node, config, nil)])
+        |> begin_run(tracer, origin, clock_offset_us)
 
-        {:reply, {:ok, state.session}, state}
-
+      {:reply, {:ok, state.session}, state}
+    else
       {:error, reason} ->
+        if save, do: delete_unstarted(session.id)
         {:reply, start_failed(reason, origin), state}
     end
   end
@@ -432,10 +447,12 @@ defmodule Voyager.Services.Tracer do
       when is_integer(id) and id != active,
       do: {:reply, {:error, :changed}, state}
 
-  def handle_call({:configure, node, config, origin, _id}, _from, state) do
+  def handle_call({:configure, node, config, origin, _id}, _from, %{session: session} = state) do
+    idle = %{session | node: node, config: config, status: :idle, stop_reason: nil}
+
     state =
-      %{state | session: %{state.session | node: node, config: config}}
-      |> append([Entry.configured(origin, node, config, state.session.config)])
+      %{state | session: idle}
+      |> append([Entry.configured(origin, node, config, session.config)])
 
     {:reply, {:ok, state.session}, state}
   end
@@ -462,11 +479,22 @@ defmodule Voyager.Services.Tracer do
     do: {:reply, {:error, :changed}, state}
 
   # The session ends on the tracer's done message or its DOWN, never on this reply.
-  def handle_call({:stop, origin}, _from, %{session: %{status: :running} = session} = state) do
+  def handle_call(
+        {:stop, origin, id},
+        _from,
+        %{session: %{status: :running, id: active} = session} = state
+      )
+      when is_nil(id) or id == active do
     {:reply, {:ok, session.node, session.tracer}, put_stop_request(state, :stopped, origin)}
   end
 
-  def handle_call({:stop, _origin}, _from, state), do: {:reply, :ok, state}
+  def handle_call({:stop, _origin, id}, _from, %{session: %{id: id}} = state),
+    do: {:reply, :ok, state}
+
+  def handle_call({:stop, _origin, id}, _from, state) when is_integer(id),
+    do: {:reply, {:error, :changed}, state}
+
+  def handle_call({:stop, _origin, _id}, _from, state), do: {:reply, :ok, state}
 
   def handle_call(:active, _from, state), do: {:reply, state.session, state}
 
@@ -514,7 +542,7 @@ defmodule Voyager.Services.Tracer do
 
   def handle_call({:overview, _id}, _from, state), do: {:reply, {:saved, nil}, state}
 
-  def handle_call({:summary, id}, _from, %{session: %{id: id, save: false}} = state),
+  def handle_call({:summary, id}, _from, %{session: %{id: id}} = state),
     do:
       {:reply, {:ok, %{session: state.log.summary, last_run: state.log.last_run_summary}}, state}
 
@@ -576,8 +604,21 @@ defmodule Voyager.Services.Tracer do
     {:noreply, stop_over_limit(%{state | session: session})}
   end
 
+  def handle_info({:trace_written, _other, _bytes}, state),
+    do: {:noreply, refresh_storage_limit(state)}
+
   def handle_info({:trace_write_failed, id, _reason}, %{session: %{id: id}} = state),
     do: {:noreply, request_stop(state, :write_failed)}
+
+  def handle_info({:voyager_trace_started, tracer}, %{session: %{tracer: tracer}} = state),
+    do: {:noreply, state}
+
+  # A start that timed out here still runs once a suspended node answers, so nothing owns it.
+  def handle_info({:voyager_trace_started, tracer}, state) when is_pid(tracer) do
+    Logger.warning("Stopping tracer #{inspect(tracer)} on #{node(tracer)}, whose start timed out")
+    stop_tracer_async(node(tracer), tracer)
+    {:noreply, state}
+  end
 
   def handle_info(_stale, state), do: {:noreply, state}
 
@@ -604,6 +645,9 @@ defmodule Voyager.Services.Tracer do
 
   defp stop_tracer(node, tracer),
     do: Agent.call(node, :trace_stop, [tracer], Agent.default_timeout())
+
+  defp stop_tracer_async(node, tracer),
+    do: Task.Supervisor.start_child(Voyager.TaskSupervisor, fn -> stop_tracer(node, tracer) end)
 
   defp validate_entries_opt!(:order, order) when order in [:asc, :desc], do: :ok
   defp validate_entries_opt!(:limit, limit) when is_integer(limit) and limit >= 1, do: :ok
@@ -794,11 +838,13 @@ defmodule Voyager.Services.Tracer do
 
   defp check_storage(_session), do: :ok
 
-  defp request_stop(%{session: session, run: %Run{stop_request: nil}} = state, reason) do
-    Task.Supervisor.start_child(Voyager.TaskSupervisor, fn ->
-      stop_tracer(session.node, session.tracer)
-    end)
+  defp delete_unstarted(id) do
+    with {:error, reason} <- TraceSessionActions.delete(id),
+         do: Logger.error("Deleting unstarted trace session #{id} failed: #{inspect(reason)}")
+  end
 
+  defp request_stop(%{session: session, run: %Run{stop_request: nil}} = state, reason) do
+    stop_tracer_async(session.node, session.tracer)
     put_stop_request(state, reason, nil)
   end
 
