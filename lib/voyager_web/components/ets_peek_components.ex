@@ -225,7 +225,7 @@ defmodule VoyagerWeb.Components.EtsPeekComponents do
         Voyager's MCP server is off. Turn it on in
         <.link
           id="ets-search-hint-settings"
-          href={~p"/settings#mcp-server"}
+          href={~p"/settings?focus=mcp_enabled#mcp-server"}
           class="text-primary font-medium underline-offset-2 hover:underline"
         >Settings</.link>
         to search records by key prefix, value or match spec with an AI agent.

@@ -414,6 +414,12 @@ defmodule VoyagerWeb.EtsTableLiveTest do
     send(view.pid, {:mcp_agents, %McpAgents{server: %{alive?: false, url: nil}}})
 
     assert has_element?(view, "#ets-search-hint-mcp-off")
+
+    assert has_element?(
+             view,
+             "#ets-search-hint-settings[href='/settings?focus=mcp_enabled#mcp-server']"
+           )
+
     assert has_element?(view, "#ets-search-prompt-copy")
 
     send(view.pid, {:mcp_agents, %McpAgents{server: %{alive?: true, url: @mcp_url}}})

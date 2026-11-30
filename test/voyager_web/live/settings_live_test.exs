@@ -214,6 +214,14 @@ defmodule VoyagerWeb.SettingsLiveTest do
       assert render(view) =~ "Running at http://127.0.0.1:#{port}/mcp"
     end
 
+    test "focuses the toggle only when the link asks for it", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings?focus=mcp_enabled")
+      assert has_element?(view, "#mcp-toggle[phx-mounted]")
+
+      {:ok, view, _html} = live(conn, ~p"/settings")
+      refute has_element?(view, "#mcp-toggle[phx-mounted]")
+    end
+
     test "re-renders the toggle when starting the server fails", %{conn: conn, mcp_port: port} do
       {:ok, view, _html} = live(conn, ~p"/settings")
 

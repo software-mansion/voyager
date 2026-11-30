@@ -37,7 +37,7 @@ defmodule VoyagerWeb.SettingsLive do
     |> assign(:terms_of_service_url, Application.get_env(:voyager, :terms_of_service_url))
     |> assign(:pid_format, Pid.get_setting())
     |> assign(:term_syntax, TermSyntax.get_setting())
-    |> assign(:focus_storage_limit?, params["focus"] == "trace_storage_limit_mb")
+    |> assign(:focus, params["focus"])
     |> ok()
   end
 
@@ -76,7 +76,12 @@ defmodule VoyagerWeb.SettingsLive do
         </div>
         <div class="flex flex-col gap-6 lg:max-2xl:row-span-2">
           <DemoSettings.demo_settings session={@session} running?={@demo_running?} />
-          <.live_component module={McpSettings} id="mcp-server" agents={@mcp_agents} />
+          <.live_component
+            module={McpSettings}
+            id="mcp-server"
+            agents={@mcp_agents}
+            focus?={@focus == "mcp_enabled"}
+          />
         </div>
         <div class="flex flex-col gap-6">
           <.live_component
@@ -87,7 +92,7 @@ defmodule VoyagerWeb.SettingsLive do
           <.live_component
             module={TracingSettings}
             id="tracing-settings"
-            focus?={@focus_storage_limit?}
+            focus?={@focus == "trace_storage_limit_mb"}
           />
           <.live_component
             module={TelemetrySettings}
