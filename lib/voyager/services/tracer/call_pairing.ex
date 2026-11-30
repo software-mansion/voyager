@@ -50,6 +50,11 @@ defmodule Voyager.Services.Tracer.CallPairing do
   """
   @spec partner(Entry.t(), Enumerable.t(candidate)) :: candidate | nil
         when candidate: %{required(:type) => atom(), optional(atom()) => term()}
+  # `pair/2` times every outcome it matches.
+  def partner(%{type: type} = outcome, _candidates)
+      when type != :call and not is_map_key(outcome, :duration_us),
+      do: nil
+
   def partner(event, candidates) do
     candidates
     |> Enum.reduce_while(1, fn candidate, open ->

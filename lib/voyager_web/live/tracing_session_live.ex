@@ -168,7 +168,6 @@ defmodule VoyagerWeb.TracingSessionLive do
       <TraceLogComponents.event_panel
         seq={@event_seq}
         call={@call}
-        trace_session={@trace_session}
         node={@session.node}
         current_url={@current_url}
         term_states={@term_states}
@@ -594,10 +593,14 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   defp open_event(%{assigns: %{event_seq: seq}} = socket, seq), do: socket
 
-  defp open_event(socket, seq) do
-    socket
-    |> assign_call(seq, AsyncResult.loading())
-    |> look_up_call()
+  defp open_event(%{assigns: %{call: call}} = socket, seq) do
+    if Enum.any?(call_events(call), &(&1.seq == seq)) do
+      assign_call(socket, seq, call)
+    else
+      socket
+      |> assign_call(seq, AsyncResult.loading())
+      |> look_up_call()
+    end
   end
 
   defp look_up_call(socket) do
@@ -607,30 +610,34 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   defp put_call(socket, call) do
     %{event_seq: seq, call: shown} = socket.assigns
-
-    socket
-    |> put_terms(shown.result[:call_event], call.call_event)
-    |> put_terms(shown.result[:outcome], call.outcome)
-    |> assign_call(seq, AsyncResult.ok(shown, call))
+    assign_call(socket, seq, AsyncResult.ok(shown, call))
   end
 
   defp assign_call(socket, seq, call) do
     socket
+    |> put_terms(call_terms(socket.assigns[:call]), call_terms(call))
     |> assign(:event_seq, seq)
     |> assign(:call, call)
     |> assign(:selection, selection(seq, call))
   end
 
-  # A refresh that found the outcome keeps the arguments' open branches.
-  defp put_terms(socket, event, event), do: socket
+  # The terms that stay shown keep their open branches.
+  defp put_terms(socket, shown, terms) do
+    dropped = for {id, _label, _term} <- shown -- terms, do: id
+    socket = TermTreeHook.drop_terms(socket, dropped)
 
-  defp put_terms(socket, _shown, event) do
-    event
-    |> TraceLogComponents.panel_terms()
-    |> Enum.reduce(socket, fn {id, _label, term}, acc ->
+    Enum.reduce(terms -- shown, socket, fn {id, _label, term}, acc ->
       TermTreeHook.put_term(acc, id, term, depth: @term_open_depth, open_all: true)
     end)
   end
+
+  defp call_terms(call),
+    do: call |> call_events() |> Enum.flat_map(&TraceLogComponents.panel_terms/1)
+
+  defp call_events(%AsyncResult{result: %{call_event: call_event, outcome: outcome}}),
+    do: Enum.reject([call_event, outcome], &is_nil/1)
+
+  defp call_events(_no_call), do: []
 
   # Only the lookup's replay can tell this call's outcome from a nested call's with the same timing.
   defp refresh_call(
@@ -657,8 +664,8 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   defp selection(nil, _call), do: nil
 
-  defp selection(seq, %AsyncResult{result: result}) do
-    partner = result && Enum.find([result.call_event, result.outcome], &(&1 && &1.seq != seq))
+  defp selection(seq, call) do
+    partner = Enum.find(call_events(call), &(&1.seq != seq))
     %{selected: Log.entry_dom_id(%{seq: seq}), partner: partner && Log.entry_dom_id(partner)}
   end
 

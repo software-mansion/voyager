@@ -10,6 +10,7 @@ defmodule Voyager.Queries.TraceEntries do
   alias Voyager.Schemas.TraceEvent
   alias Voyager.Schemas.TraceSessionEvent
   alias Voyager.Services.TermSyntax
+  alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.CallPairing
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Overview
@@ -67,25 +68,33 @@ defmodule Voyager.Queries.TraceEntries do
     %{entries: window(matches, session_id, opts), total: total}
   end
 
-  @doc "The `CallPairing.find_call/2` of the session's trace event `seq`; nil when it has none."
-  @spec find_call(integer(), non_neg_integer()) :: CallPairing.call() | nil
+  @doc "The call of the session's trace event `seq`; nil when it has none."
+  @spec find_call(integer(), non_neg_integer()) :: Tracer.call() | nil
   def find_call(session_id, seq) do
     with %TraceEvent{} = row <- Repo.get_by(TraceEvent, session_id: session_id, seq: seq) do
       entry = to_entry(row)
+      config = config_at(session_id, seq)
 
       # Only the partner is read with its terms: the replay goes by the types of the rows before it.
       side =
-        case partner(row, entry) do
+        case partner(row, entry, config) do
           nil -> []
           %{seq: partner} -> window(TraceEvent, session_id, since: partner, before: partner + 1)
         end
 
-      CallPairing.find_call(entry, side)
+      entry
+      |> CallPairing.find_call(side)
+      |> Map.put(:config, config)
     end
   end
 
+  defp config_at(session_id, seq),
+    do: session_id |> configured(before: seq, limit: 1) |> Enum.find_value(& &1.config)
+
+  defp partner(_row, _entry, %{return_trace: false}), do: nil
+
   # Sibling calls put an outcome any number of rows away, so the replay streams up to it.
-  defp partner(row, entry) do
+  defp partner(row, entry, _config) do
     {:ok, partner} =
       Repo.transact(fn -> {:ok, CallPairing.partner(entry, Repo.stream(candidates(row)))} end)
 
@@ -300,10 +309,10 @@ defmodule Voyager.Queries.TraceEntries do
     |> Enum.take(Keyword.fetch!(opts, :limit))
   end
 
-  defp configured(session_id) do
+  defp configured(session_id, opts \\ []) do
     TraceSessionEvent
     |> where(kind: :configured)
-    |> window(session_id, [])
+    |> window(session_id, opts)
   end
 
   defp put_previous(entries, newest_first) do

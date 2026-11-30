@@ -105,6 +105,11 @@ defmodule Voyager.Services.Tracer.CallPairingTest do
     end
   end
 
+  test "partner/2 reads no candidates of an outcome that pairing left untimed" do
+    candidates = Stream.map([:unread], fn _candidate -> flunk("read a candidate") end)
+    assert CallPairing.partner(event(:return, 25), candidates) == nil
+  end
+
   test "does not reset at exactly the cap" do
     calls = for at <- 1..10_000, do: event(:call, at)
     {_events, pairing} = CallPairing.pair(%CallPairing{}, calls)

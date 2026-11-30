@@ -223,7 +223,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
               </th>
             </tr>
           </thead>
-          <tbody id="session-log-rows" phx-update="stream">
+          <tbody id="session-log-rows" phx-update="stream" phx-hook=".RowSelection">
             <.log_row
               :for={{dom_id, entry} <- @rows}
               id={dom_id}
@@ -238,6 +238,19 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
             />
           </tbody>
         </table>
+        <script :type={Phoenix.LiveView.ColocatedHook} name=".RowSelection">
+          export default {
+            mounted() {
+              // LiveView runs phx-click on window, so a click that ends a text selection stops here.
+              this.el.addEventListener("click", (e) => {
+                const cell = e.target.closest("td[phx-click]")
+                const selection = window.getSelection()
+                if (cell && e.detail > 0 && !selection.isCollapsed && selection.containsNode(cell, true))
+                  e.stopPropagation()
+              })
+            }
+          }
+        </script>
         <p
           :if={@search && @search.total == 0}
           id="log-no-matches"
@@ -286,20 +299,12 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   """
   attr :seq, :integer, default: nil, doc: "the selected event's seq; closed when nil"
   attr :call, AsyncResult, required: true
-
-  attr :trace_session, AsyncResult,
-    required: true,
-    doc: "one that traces returns notes a call without an outcome"
-
   attr :node, :atom, default: nil, doc: "the connected node; only its pids link to their page"
   attr :current_url, :string, required: true
   attr :term_states, :map, required: true, doc: "`VoyagerWeb.Hooks.TermTreeHook`'s states"
   attr :on_close, :string, required: true
 
   def event_panel(assigns) do
-    return_trace? =
-      match?(%AsyncResult{result: %Session{config: %{return_trace: true}}}, assigns.trace_session)
-
     # A lookup still out has a nil result, which reads as neither half.
     call_event = assigns.call.result[:call_event]
     outcome = assigns.call.result[:outcome]
@@ -313,7 +318,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     assigns =
       assigns
       |> assign(:open?, assigns.seq != nil)
-      |> assign(:return_trace?, return_trace?)
+      |> assign(:return_trace?, match?(%{config: %{return_trace: true}}, assigns.call.result))
       |> assign(:call_event, call_event)
       |> assign(:outcome, outcome)
       |> assign(:event, event)
@@ -410,9 +415,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   end
 
   @doc "The `{inspector_id, label, term}` of each term `event_panel/1` shows of `event`."
-  @spec panel_terms(map() | nil) :: [{String.t(), String.t() | nil, term()}]
-  def panel_terms(nil), do: []
-
+  @spec panel_terms(map()) :: [{String.t(), String.t() | nil, term()}]
   def panel_terms(%{type: :call} = call),
     do: for({label, arg} <- labelled_terms(call), do: {"event-panel-arg-#{label}", label, arg})
 

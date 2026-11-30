@@ -4,6 +4,7 @@ defmodule Voyager.Services.Tracer.MemoryLog do
   them and of its last run, and per-second trace counts of the last minute.
   """
 
+  alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.CallPairing
   alias Voyager.Services.Tracer.Entry
   alias Voyager.Services.Tracer.Overview
@@ -69,20 +70,24 @@ defmodule Voyager.Services.Tracer.MemoryLog do
     %{entries: page, truncated?: length(page) < Range.size(covered)}
   end
 
-  @doc "The `CallPairing.find_call/2` of kept trace event `seq` among `traces`, newest first; nil when not kept."
-  @spec find_call([Entry.t()], non_neg_integer()) :: CallPairing.call() | nil
-  def find_call(traces, seq) do
-    case Enum.split_while(traces, &(&1.seq != seq)) do
-      {newer, [%{kind: :trace, type: :call} = call | _older]} ->
-        CallPairing.find_call(call, Enum.reverse(newer))
+  @doc "The call of kept trace event `seq`; nil when not kept."
+  @spec find_call(t(), non_neg_integer()) :: Tracer.call() | nil
+  def find_call(%__MODULE__{} = log, seq) do
+    case Enum.split_while(log.traces, &(&1.seq != seq)) do
+      {newer, [%{kind: :trace} = event | older]} ->
+        side = if event.type == :call, do: Enum.reverse(newer), else: older
 
-      {_newer, [%{kind: :trace} = outcome | older]} ->
-        CallPairing.find_call(outcome, older)
+        event
+        |> CallPairing.find_call(side)
+        |> Map.put(:config, config_at(log, seq))
 
       _not_kept ->
         nil
     end
   end
+
+  defp config_at(log, seq),
+    do: Enum.find_value(log.controls, &(&1.kind == :configured and &1.seq < seq and &1.config))
 
   defp summarize_last_run(summary, entries) do
     Enum.reduce(entries, summary, fn

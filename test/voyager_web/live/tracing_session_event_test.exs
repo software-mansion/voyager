@@ -50,6 +50,46 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     assert has_element?(view, "#log-selection[data-selected='entry-3'][data-partner='entry-2']")
   end
 
+  test "keeps the shown call as it is when its other row is clicked", %{conn: conn} do
+    %{id: id} = start!(%{capture: :args, return_trace: true})
+    call_traced!(1, 2)
+    view = open(conn, id)
+
+    view |> element("#entry-2-time") |> render_click()
+    render_async(view)
+    assert has_element?(view, "#event-panel-arg-1-0")
+    view |> element("#event-panel-arg-1-root-toggle") |> render_click()
+
+    :sys.suspend(Tracer)
+    view |> element("#entry-3-time") |> render_click()
+    refute has_element?(view, "#event-panel-loading")
+    :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#log-selection[data-selected='entry-3'][data-partner='entry-2']")
+    assert has_element?(view, "#event-panel-value", "true")
+    assert has_element?(view, "#event-panel-arg-1-root-toggle")
+    refute has_element?(view, "#event-panel-arg-1-0")
+  end
+
+  test "keeps no state of terms that left the panel", %{conn: conn} do
+    %{id: id} = start!(%{return_trace: true})
+    trace!(%{type: :call, at: 10, args: [1, 2, 3], mfa: {Date, :new, 3}})
+    trace!(%{type: :call, at: 12, args: [~D[2024-01-01]]})
+    view = open(conn, id)
+
+    view |> element("#entry-2-time") |> render_click()
+    render_async(view)
+    assert term_ids(view) == ["event-panel-arg-1", "event-panel-arg-2", "event-panel-arg-3"]
+
+    view |> element("#entry-3-time") |> render_click()
+    render_async(view)
+    assert term_ids(view) == ["event-panel-arg-1"]
+
+    view |> element("#event-panel-close") |> render_click()
+    assert term_ids(view) == []
+  end
+
   test "opens the event named in the URL and closes from the panel", %{conn: conn} do
     %{id: id} = start!(%{return_trace: true})
     call_traced!(1, 2)
@@ -118,6 +158,34 @@ defmodule VoyagerWeb.TracingSessionEventTest do
 
     assert has_element?(view, "#event-panel-mfa", "Date.leap_year?/1")
     assert has_element?(view, "#event-panel-value", "true")
+  end
+
+  test "misses no outcome of a call made before the session traced returns", %{conn: conn} do
+    %{id: id} = start!()
+    call_traced!(1, 1)
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, _session, [%{kind: :stopped}]}
+    {:ok, _session} = configure(%{return_trace: true})
+
+    {:ok, view, _html} = live(conn, ~p"/node/#{node_name()}/tracing/#{id}?seq=2")
+    render_async(view)
+
+    assert has_element?(view, "#event-panel-mfa", "Date.leap_year?/1")
+    refute has_element?(view, "#event-panel-no-outcome")
+  end
+
+  test "misses the outcome of a call made before the session stopped tracing returns",
+       %{conn: conn} do
+    %{id: id} = start!(%{return_trace: true})
+    trace!(%{type: :call, at: 10})
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, _session, [%{kind: :stopped}]}
+    {:ok, _session} = configure(%{return_trace: false})
+
+    {:ok, view, _html} = live(conn, ~p"/node/#{node_name()}/tracing/#{id}?seq=2")
+    render_async(view)
+
+    assert has_element?(view, "#event-panel-no-outcome")
   end
 
   test "opens no details from a control row", %{conn: conn} do
@@ -228,8 +296,8 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     trace_lookups()
     :sys.suspend(Tracer)
     view |> element("#entry-2-time") |> render_click()
-    # Answers the lookup's request with traces that it cannot walk, so it raises.
-    GenServer.reply(lookup_from(), {:ok, :not_traces})
+    # Answers the lookup's request with a log that it cannot walk, so it raises.
+    GenServer.reply(lookup_from(), {:ok, :not_a_log})
     render_async(view)
     :sys.resume(Tracer)
 
@@ -251,7 +319,7 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     trace_lookups()
     :sys.suspend(Tracer)
     :sys.resume(view.pid)
-    GenServer.reply(lookup_from(), {:ok, :not_traces})
+    GenServer.reply(lookup_from(), {:ok, :not_a_log})
     render_async(view)
     :sys.resume(Tracer)
 
@@ -286,9 +354,12 @@ defmodule VoyagerWeb.TracingSessionEventTest do
 
   # The lookup's `from`, once its request reaches the suspended Tracer's mailbox.
   defp lookup_from do
-    assert_receive {:trace, _tracer, :receive, {:"$gen_call", from, {:kept_traces, _id}}}, 1_000
+    assert_receive {:trace, _tracer, :receive, {:"$gen_call", from, {:memory_log, _id}}}, 1_000
     from
   end
+
+  defp term_ids(view),
+    do: :sys.get_state(view.pid).socket.assigns.term_states |> Map.keys() |> Enum.sort()
 
   defp trace!(fields) do
     send(Tracer, {:voyager_trace_events, Tracer.active().tracer, [Map.merge(@event, fields)], 0})

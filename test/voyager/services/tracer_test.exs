@@ -469,10 +469,26 @@ defmodule Voyager.Services.TracerTest do
           )
 
         assert ret.duration_us == 15
-        assert Tracer.find_call(id, call.seq) == {:ok, %{call_event: call, outcome: ret}}
-        assert Tracer.find_call(id, ret.seq) == {:ok, %{call_event: call, outcome: ret}}
+        assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, call.seq)
+        assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, ret.seq)
         assert Tracer.find_call(id, 0) == {:error, :not_found}
         assert Tracer.find_call(id, ret.seq + 100) == {:error, :not_found}
+      end
+
+      test "finds a call with the config that traced it", %{save: save} do
+        event = %{pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, type: :call, at: 10}
+        {id, [untimed]} = traced(save, [event])
+        assert :ok = Tracer.stop(:ui)
+        assert_receive {:session_entries, _session, [%{kind: :stopped}]}
+        {:ok, _session} = configure(%{return_trace: true})
+        {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+        send(Tracer, {:voyager_trace_events, tracer, [event], 0})
+        _ = :sys.get_state(Tracer)
+        Writer.flush()
+        [_untimed, timed] = traces(id)
+
+        assert {:ok, %{config: %{return_trace: false}}} = Tracer.find_call(id, untimed.seq)
+        assert {:ok, %{config: %{return_trace: true}}} = Tracer.find_call(id, timed.seq)
       end
     end
   end
@@ -508,8 +524,8 @@ defmodule Voyager.Services.TracerTest do
     {:ok, %{entries: [outcome]}} = Tracer.entries(id, limit: 1)
 
     assert outcome.duration_us == 2 * depth - 1
-    assert Tracer.find_call(id, outer.seq) == {:ok, %{call_event: outer, outcome: outcome}}
-    assert Tracer.find_call(id, outcome.seq) == {:ok, %{call_event: outer, outcome: outcome}}
+    assert {:ok, %{call_event: ^outer, outcome: ^outcome}} = Tracer.find_call(id, outer.seq)
+    assert {:ok, %{call_event: ^outer, outcome: ^outcome}} = Tracer.find_call(id, outcome.seq)
   end
 
   test "does not find a call evicted from memory, or of a missing or closed session" do

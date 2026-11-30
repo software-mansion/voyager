@@ -196,4 +196,36 @@ test.describe('TracingSessionLive', () => {
     await page.locator(sel.back).click();
     await expect(page).toHaveURL(processesUrl);
   });
+
+  test('selects text in a row without opening its event', async ({ page }) => {
+    const id = rpc('mock_app_ctl trace_session [false]');
+    const sessionUrl = `/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`;
+    await page.goto(sessionUrl);
+    await waitForLiveView(page);
+
+    const term = page.locator(`${sel.rows} [id$="-term"]`).first();
+    await expect(term).toBeVisible();
+    await page.locator(sel.stop).click();
+    await page.locator(sel.confirmStop).click();
+    await expect(page.locator(sel.resume)).toBeVisible();
+    await expect(page.locator(sel.rows, { hasText: 'Stopped' })).toBeVisible();
+
+    const box = (await term.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, y, { steps: 5 });
+    await page.mouse.up();
+    expect(
+      await page.evaluate(() => window.getSelection()!.toString())
+    ).not.toBe('');
+
+    // The server answers in order, so a click from the drag would be in the URL by now.
+    await page.locator(sel.search).fill('lookup');
+    await expect(page.locator('#log-footer')).toContainText('matches in');
+    await expect(page).toHaveURL(sessionUrl);
+
+    await term.click();
+    await expect(page).toHaveURL(/seq=/);
+  });
 });
