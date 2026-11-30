@@ -3,8 +3,7 @@ defmodule Voyager.Services.Ets.MatchSpec do
   Parses the source match spec `ets_search_table` sends, with `Voyager.MatchSpec`.
 
   The spec must be one `{head, guards, body}` clause, because the agent's `ets_select_spec/5`
-  takes one, compile for a table, and fit the agent's size cap. It comes back encoded, so the
-  search creates no atoms on the node; an atom the node lacks is `{:unknown_atom, name}` there.
+  takes one, compile for a table, and fit the agent's size cap.
   """
 
   alias Voyager.MatchSpec

@@ -839,8 +839,8 @@ defmodule Voyager.MatchSpecTest do
              ]
     end
 
-    test "leaves match variables as they are" do
-      for variable <- [:_, :"$_", :"$$", :"$0", :"$1", :"$123", :"$1000"] do
+    test "leaves match variables, __struct__ and $* as they are" do
+      for variable <- [:_, :"$_", :"$$", :"$0", :"$1", :"$123", :"$1000", :__struct__, :"$*"] do
         spec = [{%{variable => variable}, [], [variable]}]
 
         assert MatchSpec.encode(spec) == spec
@@ -861,20 +861,20 @@ defmodule Voyager.MatchSpecTest do
       set = %{__struct__: MapSet, map: %{x: []}}
 
       assert MatchSpec.encode(stream) == %{
-               tag(:__struct__) => tag(File.Stream),
+               :__struct__ => tag(File.Stream),
                tag(:path) => "missing",
                tag(:raw) => tag(true)
              }
 
       assert MatchSpec.encode(range) == %{
-               tag(:__struct__) => tag(Range),
+               :__struct__ => tag(Range),
                tag(:first) => 1,
                tag(:last) => 3,
                tag(:step) => 1
              }
 
       assert MatchSpec.encode(set) == %{
-               tag(:__struct__) => tag(MapSet),
+               :__struct__ => tag(MapSet),
                tag(:map) => %{tag(:x) => []}
              }
     end

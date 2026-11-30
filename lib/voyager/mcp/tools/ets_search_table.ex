@@ -12,7 +12,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTable do
   - Match variables must be single-quoted atoms: `'$1'`, `'$2'`, `'_'`, `'$_'`.
   - Guards only support Erlang guard BIFs (e.g. `=:=`, `>`, `<`, `is_list`, `is_binary`,
     `element`, `binary_part`, `byte_size`). Other functions are refused before the search runs.
-  - Atoms the node does not have are refused: no row can hold them.
+  - Atoms the node does not have are refused, body constants included.
   - OTP strings (such as paths in `code_server` tables) are Erlang charlists (list of integers).
     To match a charlist prefix, use a list pattern like `[47, 104, 111 | '$rest']`.
   - Elixir strings are binaries: `<<"abc">>`. Non-ASCII text needs its encoding:
