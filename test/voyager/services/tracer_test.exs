@@ -242,6 +242,34 @@ defmodule Voyager.Services.TracerTest do
     assert_receive {:session_entries, %{id: ^id, storage_limit: 50_000_000}, []}
   end
 
+  test "takes the previous saved session's last writes from the active session's share" do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    assert {:ok, previous} = Tracer.create(:ui, save: true)
+    on_exit(fn -> :sys.resume(Writer) end)
+    :sys.suspend(Writer)
+
+    entry = %{
+      seq: 0,
+      kind: :trace,
+      at: 1,
+      type: :call,
+      pid: self(),
+      process: nil,
+      mfa: {Date, :leap_year?, 1}
+    }
+
+    Writer.append(previous, [entry])
+    assert {:ok, %{id: id, storage_limit: 1_000_000}} = Tracer.create(:mcp, save: true)
+
+    :sys.resume(Writer)
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+
+    share = Tracer.storage_limit(id)
+    assert share < 1_000_000
+    assert %{id: ^id, storage_limit: ^share} = Tracer.active()
+  end
+
   test "stops a saved run once a lowered storage limit leaves it no room" do
     assert {:ok, _session} = Tracer.create(:mcp, save: true)
     assert {:ok, _session} = configure()

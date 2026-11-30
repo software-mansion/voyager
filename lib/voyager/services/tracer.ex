@@ -604,6 +604,9 @@ defmodule Voyager.Services.Tracer do
     {:noreply, stop_over_limit(%{state | session: session})}
   end
 
+  def handle_info({:trace_written, _other, _bytes}, state),
+    do: {:noreply, refresh_storage_limit(state)}
+
   def handle_info({:trace_write_failed, id, _reason}, %{session: %{id: id}} = state),
     do: {:noreply, request_stop(state, :write_failed)}
 
