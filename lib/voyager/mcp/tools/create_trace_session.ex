@@ -17,9 +17,9 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
   `new_processes_only` traces only processes spawned after the start, far cheaper
   than all of them. `save` keeps every event in Voyager's history; an unsaved
   session keeps only its newest #{Voyager.Services.Tracer.kept_traces()} and is replaced by the next one (the form says
-  when that discards events). Set at least one limit: `max_events` (1 to 10000),
-  `max_seconds` (1 to 3600) or `max_rate` (events per second, 1 to
-  1000); the session stops at the first one reached. Calls, returns and
+  when that discards events). Set at least one limit: `max_events`,
+  `max_seconds` (1 to 3600) or `max_rate` (events per second); the session
+  stops at the first one reached. Calls, returns and
   exceptions each count as one event, so with `return_trace` a call takes
   two. `pids` restricts tracing to those processes ("<0.123.0>, <0.456.0>");
   empty traces all of them.
@@ -57,7 +57,6 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
 
     field :max_events, :integer,
       min: 1,
-      max: TraceForm.max_events(),
       default: @default_max_events,
       description: "Default #{@default_max_events}."
 
@@ -67,10 +66,7 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
       default: @default_max_seconds,
       description: "Default #{@default_max_seconds}."
 
-    field :max_rate, :integer,
-      min: 1,
-      max: TraceForm.max_rate(),
-      description: "Events per second."
+    field :max_rate, :integer, min: 1, description: "Events per second."
 
     field :pids, :string,
       description: ~s(Comma-separated pids such as "<0.123.0>"; empty traces all processes.)

@@ -141,9 +141,7 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
       for content <- [
             %{"function" => ":trace.function/4"},
             %{"function" => "Enum.map/2"},
-            %{"function" => "Date", "max_events" => 10_001},
             %{"function" => "Date", "max_seconds" => 3_601},
-            %{"function" => "Date", "max_rate" => 1_001},
             %{"function" => "Date", "max_events" => nil, "max_seconds" => nil},
             %{"function" => "nope nope"}
           ] do

@@ -6,23 +6,15 @@ defmodule Voyager.MCP.Tools.TraceForm do
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
 
-  @max_events 10_000
   @max_seconds 3_600
-  @max_rate 1_000
   @function_format ~s(`function` must look like "MyApp.Repo.insert/2", "MyApp.Repo" or ":lists.map/2")
   @pids_format ~s(`pids` must be pids separated by commas, like "<0.123.0>, <0.456.0>", or empty for all processes)
 
   @elixir_mfa ~r/^((?:[A-Z]\w*\.)*[A-Z]\w*)(?:\.([a-z_]\w*[?!]?))?(?:\/(\d{1,3}|_))?$/
   @erlang_mfa ~r/^:?([a-z]\w*)(?:[:.]([a-z_]\w*))?(?:\/(\d{1,3}|_))?$/
 
-  @spec max_events() :: pos_integer()
-  def max_events, do: @max_events
-
   @spec max_seconds() :: pos_integer()
   def max_seconds, do: @max_seconds
-
-  @spec max_rate() :: pos_integer()
-  def max_rate, do: @max_rate
 
   @spec no_forms() :: String.t()
   def no_forms,
@@ -77,15 +69,12 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "description" => "Return values are sent to the AI"
         }),
       "max_events" =>
-        limit(
-          defaults["max_events"],
-          @max_events,
-          "Stop after this many events (calls, returns, exceptions)"
-        ),
+        limit(defaults["max_events"], "Stop after this many events (calls, returns, exceptions)"),
       "max_seconds" =>
-        limit(defaults["max_seconds"], @max_seconds, "Stop after this many seconds"),
-      "max_rate" =>
-        limit(defaults["max_rate"], @max_rate, "Stop above this many events per second"),
+        defaults["max_seconds"]
+        |> limit("Stop after this many seconds")
+        |> Map.put("maximum", @max_seconds),
+      "max_rate" => limit(defaults["max_rate"], "Stop above this many events per second"),
       "pids" =>
         property("string", defaults["pids"], %{
           "title" => "Processes",
@@ -129,9 +118,9 @@ defmodule Voyager.MCP.Tools.TraceForm do
       "function" => function_name(config),
       "capture_args" => config.capture == :args,
       "return_trace" => config.return_trace,
-      "max_events" => config.max_events && min(config.max_events, @max_events),
+      "max_events" => config.max_events,
       "max_seconds" => config.max_time_ms && to_seconds(config.max_time_ms),
-      "max_rate" => config.max_rate && min(config.max_rate, @max_rate),
+      "max_rate" => config.max_rate,
       "pids" => if(config.processes == :pids, do: Enum.join(config.pids, ", ")),
       "new_processes_only" => config.processes == :new,
       "scope" => Atom.to_string(config.scope)
@@ -154,9 +143,9 @@ defmodule Voyager.MCP.Tools.TraceForm do
   end
 
   @doc """
-  The `Config` attrs of an accepted form, validated with the form's caps. What the form cannot
-  show (`budget`, `:existing` processes, a `max_time_ms` in part seconds) keeps `current`'s value
-  while its field is left as `defaults/1` prefilled it.
+  The validated `Config` attrs of an accepted form. What the form cannot show (`budget`,
+  `:existing` processes, a `max_time_ms` in part seconds) keeps `current`'s value while its field
+  is left as `defaults/1` prefilled it.
   """
   @spec config_attrs(term(), Config.t()) ::
           {:ok, map()} | {:error, String.t() | Ecto.Changeset.t()}
@@ -180,7 +169,9 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "max_time_ms" => max_time_ms(content["max_seconds"], current.max_time_ms)
         })
 
-      with {:ok, _config} <- validate(attrs), do: {:ok, attrs}
+      with {:ok, _config} <-
+             attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
+           do: {:ok, attrs}
     end
   end
 
@@ -197,16 +188,8 @@ defmodule Voyager.MCP.Tools.TraceForm do
     |> Enum.map_join("; ", fn {field, messages} -> "#{field} #{Enum.join(messages, ", ")}" end)
   end
 
-  defp validate(attrs) do
-    attrs
-    |> Config.changeset()
-    |> Ecto.Changeset.validate_number(:max_events, less_than_or_equal_to: @max_events)
-    |> Ecto.Changeset.validate_number(:max_rate, less_than_or_equal_to: @max_rate)
-    |> Ecto.Changeset.apply_action(:validate)
-  end
-
-  defp limit(default, max, title),
-    do: property("integer", default, %{"title" => title, "minimum" => 1, "maximum" => max})
+  defp limit(default, title),
+    do: property("integer", default, %{"title" => title, "minimum" => 1})
 
   defp property(type, nil, fields), do: Map.put(fields, "type", type)
 

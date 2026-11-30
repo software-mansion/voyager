@@ -39,13 +39,9 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
 
     field :function, :string, description: ~s(Function to trace, e.g. "MyApp.Repo.insert/2".)
     field :return_trace, :boolean, description: "Also trace return values."
-    field :max_events, :integer, min: 1, max: TraceForm.max_events()
+    field :max_events, :integer, min: 1
     field :max_seconds, :integer, min: 1, max: TraceForm.max_seconds()
-
-    field :max_rate, :integer,
-      min: 1,
-      max: TraceForm.max_rate(),
-      description: "Events per second."
+    field :max_rate, :integer, min: 1, description: "Events per second."
 
     field :pids, :string, description: ~s(Comma-separated pids such as "<0.123.0>".)
 

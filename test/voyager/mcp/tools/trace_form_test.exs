@@ -6,7 +6,7 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
 
   test "an unchanged form keeps the config, including what the form cannot show" do
     for attrs <- [
-          %{processes: :existing, budget: 20_000, max_time_ms: 2_500},
+          %{processes: :existing, budget: 20_000, max_time_ms: 2_500, max_events: 50_000},
           %{
             processes: :pids,
             pids: ["<0.1.0>", "<0.2.0>"],
@@ -26,16 +26,6 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
 
       assert apply_attrs(accepted) == current
     end
-  end
-
-  test "prefills limits above the form's caps at the caps" do
-    current = config(%{max_events: 50_000, max_rate: 5_000})
-    defaults = TraceForm.defaults(current)
-
-    assert %{"max_events" => 10_000, "max_rate" => 1_000} = defaults
-
-    assert {:ok, %{"max_events" => 10_000, "max_rate" => 1_000}} =
-             TraceForm.config_attrs(defaults, current)
   end
 
   test "applies a changed time limit and a cleared process list" do
