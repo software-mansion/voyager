@@ -56,7 +56,7 @@ defmodule Voyager.MatchSpec do
           | {:unsupported, String.t()}
           | :invalid_shape
           | {:too_many_clauses, pos_integer()}
-          | {:too_large, pos_integer()}
+          | {:encoded_too_large, pos_integer()}
           | {:refused_action, atom()}
           | {:compile, [String.t()]}
           | {:unknown_atom, String.t()}
@@ -159,7 +159,9 @@ defmodule Voyager.MatchSpec do
   @spec check_size(term(), pos_integer()) :: :ok | {:error, reason()}
   def check_size(term, max_bytes \\ @max_match_spec_bytes)
       when is_integer(max_bytes) and max_bytes > 0 do
-    if :erlang.external_size(term) <= max_bytes, do: :ok, else: {:error, {:too_large, max_bytes}}
+    if :erlang.external_size(term) <= max_bytes,
+      do: :ok,
+      else: {:error, {:encoded_too_large, max_bytes}}
   end
 
   @doc """
@@ -196,7 +198,10 @@ defmodule Voyager.MatchSpec do
   def format_error(:invalid_shape), do: "expected a list of {head, guards, body} clauses"
   def format_error({:too_many_clauses, 1}), do: "expected one {head, guards, body} clause"
   def format_error({:too_many_clauses, max}), do: "expected at most #{max} clauses"
-  def format_error({:too_large, max_bytes}), do: "encodes to more than #{max_bytes} bytes"
+
+  def format_error({:encoded_too_large, max_bytes}),
+    do: "the expanded, encoded spec is over #{max_bytes} bytes"
+
   def format_error({:refused_action, action}), do: "the #{action} action is not allowed"
   def format_error({:compile, errors}), do: Enum.join(errors, " ")
   def format_error({:unknown_atom, name}), do: "atom '#{name}' does not exist on the node"

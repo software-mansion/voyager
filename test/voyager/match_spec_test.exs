@@ -809,11 +809,11 @@ defmodule Voyager.MatchSpecTest do
       size = :erlang.external_size(encoded)
 
       assert MatchSpec.check_size(encoded, size) == :ok
-      assert MatchSpec.check_size(encoded, size - 1) == {:error, {:too_large, size - 1}}
+      assert MatchSpec.check_size(encoded, size - 1) == {:error, {:encoded_too_large, size - 1}}
     end
 
     test "measures a term that is not a spec" do
-      assert MatchSpec.check_size(:ok, 1) == {:error, {:too_large, 1}}
+      assert MatchSpec.check_size(:ok, 1) == {:error, {:encoded_too_large, 1}}
     end
   end
 
@@ -913,7 +913,7 @@ defmodule Voyager.MatchSpecTest do
             {:invalid_shape, "expected a list of {head, guards, body} clauses"},
             {{:too_many_clauses, 1}, "expected one {head, guards, body} clause"},
             {{:too_many_clauses, 10}, "expected at most 10 clauses"},
-            {{:too_large, 65_536}, "encodes to more than 65536 bytes"},
+            {{:encoded_too_large, 65_536}, "the expanded, encoded spec is over 65536 bytes"},
             {{:refused_action, :return_trace}, "the return_trace action is not allowed"},
             {{:compile, ["Variable $7 is unbound.", "Bad."]}, "Variable $7 is unbound. Bad."},
             {{:unknown_atom, "nope"}, "atom 'nope' does not exist on the node"}

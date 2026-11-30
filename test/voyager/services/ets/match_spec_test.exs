@@ -77,7 +77,7 @@ defmodule Voyager.Services.Ets.MatchSpecTest do
 
     test "rejects a spec that encodes to more than the agent takes" do
       assert MatchSpec.parse("[{'_', [], [<<0:524288>>]}]") ==
-               {:error, {:invalid_match_spec, "encodes to more than 65536 bytes"}}
+               {:error, {:invalid_match_spec, "the expanded, encoded spec is over 65536 bytes"}}
     end
   end
 
