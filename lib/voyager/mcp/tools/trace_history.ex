@@ -7,17 +7,17 @@ defmodule Voyager.MCP.Tools.TraceHistory do
   With `session_id`, returns that session's status, its runs (a run's `config` lists only
   the settings that differ from the session's current ones, `previous_config` those it
   changed since the run before, as they were then), its summary (and, after several runs,
-  `last_run_summary`) and a page of its events, oldest first, from `since` (a `seq`, 0 by
-  default). Pass the returned `next_since` to read the next page; `more` says the page was
-  full. This works on a running session too, to follow it in batches and `trace_stop` it
+  `last_run_summary`) when `since` is 0, and a page of its events, oldest first, from `since`
+  (a `seq`, 0 by default). Pass the returned `next_since` to read the next page; `more` says
+  the page was full. This works on a running session too, to follow it in batches and `trace_stop` it
   early. An unsaved session keeps only its newest events, and `truncated` marks a page
   missing evicted ones; its summary still counts every event. Terms are written in `syntax` (`elixir` or `erlang`),
   as Voyager shows them.
 
   With `session_id` and `query`, returns the trace events containing `query` as written in
   `syntax` (in the pid, process, function, arguments or value, ignoring case) instead,
-  newest first, with `total_matches`. Pass the returned `next_before` as `before` for older
-  matches. Prefer this over paging to find a value. An unsaved session searches only its
+  newest first, with `total_matches`, and the summaries only without `before`. Pass the
+  returned `next_before` as `before` for older matches. Prefer this over paging to find a value. An unsaved session searches only its
   newest events.
   """
 

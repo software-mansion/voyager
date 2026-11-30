@@ -719,6 +719,21 @@ defmodule Voyager.Services.TracerTest do
     end
   end
 
+  test "summary/1 reads the active saved session from memory" do
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    at = System.os_time(:microsecond)
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: at}
+    send(Tracer, {:voyager_trace_events, tracer, [event], 0})
+    _ = :sys.get_state(Tracer)
+    Writer.flush()
+    Repo.delete_all(TraceEvent)
+
+    assert {:ok, %{session: %{calls: 1}, last_run: %{calls: 1}}} = Tracer.summary(id)
+    assert {:error, :not_found} = Tracer.summary(-1)
+  end
+
   test "overview/1 normalizes remote clock skew into Voyager's live window" do
     assert {:ok, %{id: id}} = Tracer.create(:ui)
     assert {:ok, _session} = configure()

@@ -99,23 +99,29 @@ defmodule Voyager.MCP.Tools.TraceReport do
   end
 
   @doc """
-  The session, its runs and summaries and the `Tracer.entries/2` page `entries_opts` selects,
-  oldest first; by default its newest entries. Terms are written in `syntax`, the one search
-  matches. Fails once the session is gone.
+  The session, its runs and the `Tracer.entries/2` page `entries_opts` selects, oldest first;
+  by default its newest entries. Summaries only on a first page (no `since` past 0), as they
+  scan the whole session. Terms are written in `syntax`, the one search matches. Fails once the
+  session is gone.
   """
   @spec report(Session.t(), keyword()) :: {:ok, map()} | {:error, :not_found}
   def report(session, entries_opts \\ [limit: @sample]) do
+    first_page? = Keyword.get(entries_opts, :since, 0) == 0
+
     with {:ok, page} <- Tracer.entries(session.id, entries_opts),
-         {:ok, report} <- build(session, Enum.sort_by(page.entries, & &1.seq)) do
+         {:ok, report} <- build(session, Enum.sort_by(page.entries, & &1.seq), first_page?) do
       {:ok, put_present(report, :truncated, page.truncated?)}
     end
   end
 
-  @doc "`report/2` with the trace events matching `query` (see `Tracer.search/3`), newest first."
+  @doc """
+  `report/2` with the trace events matching `query` (see `Tracer.search/3`), newest first;
+  summaries only without `before`.
+  """
   @spec search(Session.t(), String.t(), keyword()) :: {:ok, map()} | {:error, :not_found}
   def search(session, query, opts) do
     with {:ok, found} <- Tracer.search(session.id, query, opts),
-         {:ok, report} <- build(session, found.entries) do
+         {:ok, report} <- build(session, found.entries, is_nil(opts[:before])) do
       report
       |> put_present(:total_matches, found.total)
       |> put_present(:searched, not session.save && @searched_unsaved)
@@ -143,8 +149,8 @@ defmodule Voyager.MCP.Tools.TraceReport do
   end
 
   # Read after the entries, summary and runs, so a run that ended meanwhile is not reported as running.
-  defp build(session, entries) do
-    with {:ok, summaries} <- Tracer.summary(session.id),
+  defp build(session, entries, summary?) do
+    with {:ok, summaries} <- summaries(session.id, summary?),
          {:ok, runs} <- Tracer.runs(session.id) do
       session = latest(session)
       syntax = TermSyntax.current()
@@ -156,15 +162,21 @@ defmodule Voyager.MCP.Tools.TraceReport do
         |> Map.merge(%{
           syntax: syntax,
           runs: Enum.map(runs, &run(&1, session.config, syntax)),
-          summary: summary(summaries.session, syntax),
           events: events
         })
-        |> put_present(:last_run_summary, length(runs) > 1 && summary(summaries.last_run, syntax))
+        |> put_present(:summary, summaries && summary(summaries.session, syntax))
+        |> put_present(
+          :last_run_summary,
+          summaries && length(runs) > 1 && summary(summaries.last_run, syntax)
+        )
         |> put_present(:untrusted, Enum.any?(events, &payload?/1) && @untrusted)
 
       {:ok, report}
     end
   end
+
+  defp summaries(id, true), do: Tracer.summary(id)
+  defp summaries(_id, false), do: {:ok, nil}
 
   defp latest(%{id: id} = session) do
     case Tracer.active() do

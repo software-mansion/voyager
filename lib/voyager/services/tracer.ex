@@ -328,7 +328,8 @@ defmodule Voyager.Services.Tracer do
 
   @doc """
   The `Summary` of every trace event of session `id`, including those evicted from memory,
-  and of those since its last start.
+  and of those since its last start. Kept up to date in memory for the active session; another
+  saved session is summarized from the database in the caller, a scan of all its events.
   """
   @spec summary(integer()) ::
           {:ok, %{session: Summary.t(), last_run: Summary.t()}} | {:error, :not_found}
@@ -541,7 +542,7 @@ defmodule Voyager.Services.Tracer do
 
   def handle_call({:overview, _id}, _from, state), do: {:reply, {:saved, nil}, state}
 
-  def handle_call({:summary, id}, _from, %{session: %{id: id, save: false}} = state),
+  def handle_call({:summary, id}, _from, %{session: %{id: id}} = state),
     do:
       {:reply, {:ok, %{session: state.log.summary, last_run: state.log.last_run_summary}}, state}
 
