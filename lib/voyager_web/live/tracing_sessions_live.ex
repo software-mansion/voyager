@@ -40,9 +40,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
       |> assign(:node_counts, %{})
       |> assign(:total_history, 0)
       |> assign(:shown_history_count, 0)
-      |> assign(:history_empty?, true)
       |> assign(:has_more?, false)
-      |> assign(:oldest_id, nil)
       |> assign(:history_by_id, %{})
       |> assign(:extra_selected, nil)
       |> assign(:selected_id, nil)
@@ -99,6 +97,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
         selected_item: selected,
         selected_active?: selected_active?,
         busy?: match?(%Session{status: :running}, assigns.active_session),
+        history_empty?: map_size(assigns.history_by_id) == 0,
         displayed_count: displayed_count(assigns),
         hidden_count: hidden_count(assigns),
         runtime_seconds: item_runtime_seconds(selected, assigns.now)
@@ -317,11 +316,11 @@ defmodule VoyagerWeb.TracingSessionsLive do
     do: {:noreply, socket}
 
   def handle_event("show-older", _params, socket) do
-    %{node_filter: node_filter, active_session: active, oldest_id: oldest_id} = socket.assigns
+    %{node_filter: node_filter, active_session: active, history_by_id: by_id} = socket.assigns
 
     page =
       TraceSessionQueries.page(
-        before_id: oldest_id,
+        before_id: by_id |> Map.keys() |> Enum.min(fn -> nil end),
         limit: @page_size,
         node: query_node(node_filter),
         exclude_id: active && active.id
@@ -332,7 +331,6 @@ defmodule VoyagerWeb.TracingSessionsLive do
     socket
     |> update(:history_by_id, &Map.merge(&1, new_map))
     |> assign(:has_more?, page.has_more?)
-    |> assign(:oldest_id, List.last(page.rows, %{id: oldest_id}).id)
     |> stream(:history, page.rows)
     |> noreply()
   end
@@ -700,7 +698,6 @@ defmodule VoyagerWeb.TracingSessionsLive do
       socket =
         socket
         |> assign(:history_by_id, by_id)
-        |> assign(:oldest_id, by_id |> Map.keys() |> Enum.min())
         |> refresh_history_counts()
 
       socket =
@@ -728,9 +725,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
     socket
     |> refresh_history_counts()
-    |> assign(:history_empty?, page.rows == [])
     |> assign(:has_more?, page.has_more?)
-    |> assign(:oldest_id, List.last(page.rows, %{id: nil}).id)
     |> assign(:history_by_id, Map.new(page.rows, &{&1.id, &1}))
     |> assign(:now, DateTime.utc_now())
     |> select.()
