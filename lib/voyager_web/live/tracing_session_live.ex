@@ -17,6 +17,7 @@ defmodule VoyagerWeb.TracingSessionLive do
   alias VoyagerWeb.TracingSessionLive.ConfigModal
   alias VoyagerWeb.TracingSessionLive.Log
   alias VoyagerWeb.TracingSessionLive.Stats
+  alias VoyagerWeb.TracingSessionLive.Suggestions
 
   @actions [:stop, :start, :load, :unload, :delete]
 
@@ -39,6 +40,7 @@ defmodule VoyagerWeb.TracingSessionLive do
         |> TracingStatusHook.defer_puts()
         |> Log.init()
         |> Stats.init()
+        |> Suggestions.init()
         |> subscribe_and_load()
         |> ok()
 
@@ -132,11 +134,14 @@ defmodule VoyagerWeb.TracingSessionLive do
       <ConfigModal.config_modal
         :if={@config_form}
         form={@config_form}
+        suggestions={@suggestions}
         error={@config_error}
         pending?={@pending != nil}
         on_change="validate-config"
         on_submit="save-config"
         on_cancel="cancel-config"
+        on_pick="pick-suggestion"
+        on_remove_process="remove-process"
       />
     </div>
     """
@@ -237,6 +242,7 @@ defmodule VoyagerWeb.TracingSessionLive do
 
     socket
     |> assign(config_form: form, config_error: nil)
+    |> Suggestions.open(form)
     |> noreply()
   end
 
@@ -248,13 +254,41 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   def handle_event(
         "validate-config",
-        %{"config" => attrs},
+        %{"config" => attrs} = params,
         %{assigns: %{config_form: %Phoenix.HTML.Form{} = form}} = socket
       ) do
-    changeset = config_changeset(form, attrs)
+    changed = to_form(config_changeset(form, attrs), as: :config, action: :validate)
 
     socket
-    |> assign(:config_form, to_form(changeset, as: :config, action: :validate))
+    |> assign(:config_form, changed)
+    |> Suggestions.typed(form, changed, params["process_query"])
+    |> noreply()
+  end
+
+  def handle_event(
+        "pick-suggestion",
+        %{"kind" => kind, "pick" => pick},
+        %{assigns: %{config_form: %Phoenix.HTML.Form{} = form}} = socket
+      )
+      when is_binary(kind) and is_binary(pick) do
+    {params, socket} = Suggestions.pick(socket, form, kind, pick)
+
+    socket
+    |> put_config_params(form, params)
+    |> noreply()
+  end
+
+  def handle_event(
+        "remove-process",
+        %{"pid" => pid},
+        %{assigns: %{config_form: %Phoenix.HTML.Form{} = form}} = socket
+      )
+      when is_binary(pid) do
+    pids =
+      TraceConfigParams.update_pids(form[:pids].value, &Enum.reject(&1, fn p -> p == pid end))
+
+    socket
+    |> put_config_params(form, %{"pids" => pids})
     |> noreply()
   end
 
@@ -274,7 +308,13 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   # Sent after the form closed or while its save runs: a reply would reopen it or race the save.
   def handle_event(event, _params, socket)
-      when event in ["edit-config", "validate-config", "save-config"],
+      when event in [
+             "edit-config",
+             "validate-config",
+             "save-config",
+             "pick-suggestion",
+             "remove-process"
+           ],
       do: {:noreply, socket}
 
   def handle_event("cancel-confirm", _params, socket) do
@@ -370,6 +410,12 @@ defmodule VoyagerWeb.TracingSessionLive do
       {:ok, {:error, reason}} -> config_failed(socket, reason)
       {:exit, _reason} -> config_failed(socket, :exit)
     end
+    |> noreply()
+  end
+
+  def handle_async({:suggestions, list}, result, socket) do
+    socket
+    |> Suggestions.loaded(list, result)
     |> noreply()
   end
 
@@ -558,6 +604,11 @@ defmodule VoyagerWeb.TracingSessionLive do
   # Cast onto the parameters the form opened with, so `changes` holds only the edited fields.
   defp config_changeset(%Phoenix.HTML.Form{source: opened}, attrs),
     do: TraceConfigParams.changeset(opened.data, attrs)
+
+  defp put_config_params(socket, form, params) do
+    changeset = config_changeset(form, Map.merge(form.source.params, params))
+    assign(socket, :config_form, to_form(changeset, as: :config, action: :validate))
+  end
 
   defp save_config(socket, {:error, _changeset}, _start?), do: socket
 

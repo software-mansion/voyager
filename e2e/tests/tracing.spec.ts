@@ -17,6 +17,14 @@ const sel = {
   configFunction: '#config_function',
   configArity: '#config_arity',
   configStart: '#config-start',
+  moduleOptions: '#suggest-module-list [role=option]',
+  functionList: '#suggest-function-list',
+  lookupOption: '#suggest-function-list [phx-value-pick="lookup/1"]',
+  selectedProcesses: '#config_processes_pids',
+  configPids: '#config_pids',
+  processQuery: '#process_query',
+  processOptions: '#suggest-process-list [role=option]',
+  processChips: '#config-pids-chips li',
 };
 
 test.describe('TracingSessionLive', () => {
@@ -93,6 +101,92 @@ test.describe('TracingSessionLive', () => {
 
     await expect(page.locator(sel.configModal)).toBeHidden();
     await expect(page.locator(sel.stop)).toBeVisible();
+  });
+
+  test('picks a suggested module and function with the keyboard', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+    await page.locator(sel.setParameters).click();
+
+    const module = page.locator(sel.configModule);
+    await expect(module).toBeFocused();
+    await module.pressSequentially('mock_tracee');
+    await expect(page.locator(sel.moduleOptions).first()).toHaveAttribute(
+      'phx-value-pick',
+      ':mock_tracee'
+    );
+    await module.press('ArrowDown');
+    await module.press('Enter');
+    await expect(module).toHaveValue(':mock_tracee');
+    await expect(page.locator(sel.moduleOptions)).toHaveCount(0);
+
+    const fn = page.locator(sel.configFunction);
+    await fn.pressSequentially('look');
+    await expect(page.locator(sel.lookupOption)).toBeVisible();
+    await fn.press('ArrowDown');
+    await expect(page.locator(sel.lookupOption)).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await fn.pressSequentially('up');
+    await expect(page.locator(sel.lookupOption)).toHaveAttribute(
+      'aria-selected',
+      'false'
+    );
+    await expect(page.locator(sel.lookupOption)).toBeVisible();
+    await expect(page.locator(sel.functionList + ' [role=option]')).toHaveCount(
+      1
+    );
+    await fn.press('ArrowDown');
+    await expect(page.locator(sel.lookupOption)).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await fn.press('Enter');
+    await expect(fn).toHaveValue('lookup');
+    await expect(page.locator(sel.configArity)).toHaveValue('1');
+    await expect(page.locator(sel.functionList)).toBeHidden();
+    await expect(page.locator(sel.configModal)).toBeVisible();
+
+    await fn.press('ArrowDown');
+    await expect(page.locator(sel.functionList)).toBeVisible();
+    await fn.press('Escape');
+    await expect(page.locator(sel.functionList)).toBeHidden();
+    await expect(page.locator(sel.configModal)).toBeVisible();
+    await fn.press('Escape');
+    await expect(page.locator(sel.configModal)).toBeHidden();
+  });
+
+  test('adds a process with Enter, which never saves the form', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+    await page.locator(sel.setParameters).click();
+
+    await page.locator(sel.configModule).pressSequentially('mock_tracee');
+    await expect(page.locator(sel.moduleOptions).first()).toBeVisible();
+    await page.locator(sel.selectedProcesses).check();
+    await expect(page.locator(sel.configPids)).toBeHidden();
+
+    const query = page.locator(sel.processQuery);
+    await query.pressSequentially('mock_ets_owner');
+    await expect(page.locator(sel.processOptions)).toHaveCount(1);
+    await query.press('Enter');
+    await expect(page.locator(sel.processChips)).toHaveCount(1);
+    await expect(query).toHaveValue('');
+    await expect(query).toBeFocused();
+
+    await query.press('Enter');
+    await expect(page.locator(sel.configModal)).toBeVisible();
+
+    await page.locator(sel.processChips).getByRole('button').click();
+    await expect(page.locator(sel.processChips)).toHaveCount(0);
+    await expect(page.locator(sel.configModal)).toBeVisible();
   });
 
   test('aligns a row tooltip to the call / result column', async ({ page }) => {

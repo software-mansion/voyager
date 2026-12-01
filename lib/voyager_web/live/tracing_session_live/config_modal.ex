@@ -4,36 +4,39 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
   use VoyagerWeb, :html
 
   alias Phoenix.HTML.Form
+  alias VoyagerWeb.FormSchemas.TraceConfigParams
 
   @processes [
     {"all", "All processes", "Every process, including ones spawned during the run"},
     {"existing", "Existing processes", "Processes alive when the run starts"},
     {"new", "New processes", "Processes spawned after the run starts"},
-    {"pids", "Selected processes", "Only the pids you list"}
+    {"pids", "Selected processes", "Only the processes you add"}
   ]
 
   attr :form, Phoenix.HTML.Form, required: true
+  attr :suggestions, :map, required: true
   attr :error, :string, default: nil
   attr :pending?, :boolean, required: true
   attr :on_change, :string, required: true
   attr :on_submit, :string, required: true
   attr :on_cancel, :string, required: true
+  attr :on_pick, :string, required: true
+  attr :on_remove_process, :string, required: true
 
   def config_modal(assigns) do
     form = assigns.form
     selected = to_string(form[:processes].value)
+    # The browser marks inputs never typed in as `_unused_`; their errors wait for a submit.
+    errors = Enum.filter(form.errors, fn {field, _} -> used_input?(form[field]) end)
 
     assigns =
       assign(assigns,
-        # The browser marks inputs never typed in as `_unused_`; their errors wait for a submit.
-        form: %{
-          form
-          | errors: Enum.filter(form.errors, fn {field, _} -> used_input?(form[field]) end)
-        },
+        form: %{form | errors: errors},
         # Pids kept for another process set stay out of the config, so they change nothing.
         changed?: Enum.any?(Map.keys(form.source.changes), &(&1 != :pids or selected == "pids")),
         processes: @processes,
         selected: selected,
+        pids: form[:pids].value |> TraceConfigParams.split_pids() |> Enum.uniq(),
         return_trace?: Form.normalize_value("checkbox", form[:return_trace].value)
       )
 
@@ -79,16 +82,26 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
             <section>
               <.section_title>What to trace</.section_title>
               <div class="grid grid-cols-5 gap-4">
-                <.field
+                <.suggest
+                  id="suggest-module"
                   field={@form[:module]}
                   label="Module"
                   placeholder="MyApp.Repo or :lists"
+                  kind="module"
+                  rows={@suggestions.modules}
+                  empty="No matching modules"
+                  on_pick={@on_pick}
                   class="col-span-2"
                 />
-                <.field
+                <.suggest
+                  id="suggest-function"
                   field={@form[:function]}
                   label="Function"
                   placeholder="any"
+                  kind="function"
+                  rows={@suggestions.functions}
+                  empty="No matching functions"
+                  on_pick={@on_pick}
                   class="col-span-2"
                 />
                 <.field field={@form[:arity]} label="Arity" type="number" placeholder="any" min="0" />
@@ -122,7 +135,43 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                     </label>
                   </div>
                   <div class={["mt-4", @selected != "pids" && "hidden"]}>
-                    <.field field={@form[:pids]} label="Pids" placeholder="<0.123.0>, <0.456.0>" />
+                    <ul
+                      :if={@pids != []}
+                      id="config-pids-chips"
+                      aria-label="Selected processes"
+                      class="mb-3 flex flex-wrap gap-1.5"
+                    >
+                      <li :for={pid <- @pids} class="badge badge-outline font-mono gap-1.5">
+                        {pid}
+                        <span :if={@suggestions.labels[pid]} class="text-base-content/60 truncate">
+                          {@suggestions.labels[pid]}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={"Remove #{pid}"}
+                          phx-click={@on_remove_process}
+                          phx-value-pid={pid}
+                          class="hover:text-error"
+                        >
+                          <.icon name="icon-x" class="size-3" />
+                        </button>
+                      </li>
+                    </ul>
+                    <.suggest
+                      id="suggest-process"
+                      name="process_query"
+                      value={@suggestions.query}
+                      label="Add process"
+                      placeholder="Registered name or pid"
+                      kind="process"
+                      rows={@suggestions.processes}
+                      empty="No matching processes"
+                      on_pick={@on_pick}
+                      debounce="300"
+                      enter_picks
+                    />
+                    <%!-- Not type="hidden": LiveView counts that as used and would show its error before a submit. --%>
+                    <.input field={@form[:pids]} class="hidden" />
                   </div>
                 </section>
 
@@ -329,6 +378,194 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         {@rest}
       />
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :label, :string, required: true
+  attr :kind, :string, required: true
+  attr :on_pick, :string, required: true
+
+  attr :rows, :any,
+    required: true,
+    doc: "`nil` while closed, `:loading`, `:error`, `:no_module` or the rows"
+
+  attr :empty, :string, required: true
+  attr :field, Phoenix.HTML.FormField, default: nil
+  attr :name, :string, default: nil
+  attr :value, :string, default: nil
+  attr :placeholder, :string, default: nil
+  attr :class, :string, default: nil
+  attr :debounce, :string, default: "200"
+  attr :enter_picks, :boolean, default: false, doc: "Enter picks the top row and never submits"
+
+  defp suggest(assigns) do
+    {rows, status, message} =
+      case assigns.rows do
+        nil -> {nil, nil, nil}
+        :loading -> {[], "loading", "Searching…"}
+        :error -> {[], "error", "Couldn't load suggestions"}
+        :no_module -> {[], "no-module", "Choose a loaded module first"}
+        [] -> {[], "empty", assigns.empty}
+        rows -> {Enum.with_index(rows), nil, nil}
+      end
+
+    assigns =
+      assign(assigns,
+        rows: rows,
+        status: status,
+        message: message,
+        input_id: if(assigns.field, do: assigns.field.id, else: assigns.name)
+      )
+
+    ~H"""
+    <div
+      id={@id}
+      phx-hook=".Suggest"
+      data-enter-picks={@enter_picks}
+      class={["group relative", @class]}
+    >
+      <label for={@input_id} class="mb-1 block text-sm font-medium">{@label}</label>
+      <.input
+        field={@field}
+        id={@input_id}
+        name={@name}
+        value={@value}
+        class="font-mono"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls={"#{@id}-list"}
+        aria-expanded="false"
+        autocomplete="off"
+        placeholder={@placeholder}
+        phx-debounce={@debounce}
+        float_errors
+      />
+      <ul
+        :if={@rows}
+        id={"#{@id}-list"}
+        role="listbox"
+        aria-label={"#{@label} suggestions"}
+        data-query={@value}
+        class="bg-base-100 border-base-300 rounded-box absolute top-full right-0 left-0 z-40 mt-1 hidden max-h-72 overflow-y-auto border p-1 shadow-lg group-focus-within:block"
+      >
+        <li
+          :if={@status}
+          id={"#{@id}-#{@status}"}
+          role="presentation"
+          class="text-base-content/60 px-3 py-2 text-sm"
+        >
+          {@message}
+        </li>
+        <li :for={{row, index} <- @rows} role="presentation">
+          <button
+            type="button"
+            id={"#{@id}-row-#{index}"}
+            role="option"
+            tabindex="-1"
+            data-fill={row.fill}
+            phx-click={@on_pick}
+            phx-value-kind={@kind}
+            phx-value-pick={row.value}
+            class="font-mono flex w-full items-center gap-3 rounded px-3 py-1.5 text-left text-sm aria-selected:bg-base-200 hover:bg-base-200"
+          >
+            <span class="truncate">{row.value}</span>
+            <span :if={row.hint} class="text-base-content/60 truncate">{row.hint}</span>
+            <span :if={row.note} class="badge badge-ghost badge-sm font-sans ml-auto shrink-0">
+              {row.note}
+            </span>
+          </button>
+        </li>
+      </ul>
+    </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".Suggest">
+      // Drives a suggestion list from its text input: arrows, Enter, Escape and filling the pick.
+      export default {
+        mounted() {
+          this.active = -1
+          this.closed = false
+          this.el.addEventListener("keydown", (e) => this.onKeydown(e))
+          // WebKit moves focus off the input on mousedown, which would close the list before the click.
+          this.el.addEventListener("mousedown", (e) => {
+            if (e.target.closest("[role=option]")) e.preventDefault()
+          })
+          this.el.addEventListener("click", (e) => {
+            const row = e.target.closest("[role=option]")
+            if (row) this.fill(row)
+          })
+          for (const event of ["focusin", "focusout", "input"]) {
+            this.el.addEventListener(event, () => this.toggle(false))
+          }
+        },
+        updated() {
+          this.active = Math.min(this.active, this.rows().length - 1)
+          this.paint()
+        },
+        input() {
+          return this.el.querySelector("[role=combobox]")
+        },
+        list() {
+          return this.el.querySelector("[role=listbox]")
+        },
+        rows() {
+          return Array.from(this.el.querySelectorAll("[role=option]"))
+        },
+        open() {
+          const list = this.list()
+          return !!list && list.offsetParent !== null
+        },
+        toggle(closed) {
+          this.closed = closed
+          this.active = -1
+          this.paint()
+        },
+        fill(row) {
+          const input = this.input()
+          // LiveView sends a debounced change on blur; sent after the pick, it would undo it.
+          input.dispatchEvent(new Event("blur"))
+          // LiveView never patches the value of a focused input.
+          input.value = row.dataset.fill
+          this.toggle(true)
+        },
+        paint() {
+          const list = this.list()
+          if (list) list.style.display = this.closed ? "none" : ""
+          const input = this.input()
+          const active = this.rows()[this.active]
+          this.rows().forEach((row) => row.setAttribute("aria-selected", row === active))
+          input.setAttribute("aria-expanded", this.open())
+          if (active) {
+            active.scrollIntoView({ block: "nearest" })
+            input.setAttribute("aria-activedescendant", active.id)
+          } else {
+            input.removeAttribute("aria-activedescendant")
+          }
+        },
+        onKeydown(e) {
+          const rows = this.rows()
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            if (!rows.length) return
+            e.preventDefault()
+            this.closed = false
+            this.active =
+              e.key === "ArrowDown"
+                ? (this.active + 1) % rows.length
+                : (this.active <= 0 ? rows.length : this.active) - 1
+            this.paint()
+          } else if (e.key === "Enter") {
+            const enterPicks = "enterPicks" in this.el.dataset
+            // Rows for an older query stay up until the debounced one is answered.
+            const top = this.list()?.dataset.query === this.input().value && rows[Math.max(this.active, 0)]
+            const row = this.open() && (enterPicks ? top : rows[this.active])
+            if (enterPicks || row) e.preventDefault()
+            if (row) row.click()
+          } else if (e.key === "Escape" && this.open()) {
+            e.stopPropagation()
+            this.toggle(true)
+          }
+        }
+      }
+    </script>
     """
   end
 

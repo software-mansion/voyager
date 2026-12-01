@@ -74,6 +74,22 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     |> validate_config()
   end
 
+  @doc "A module's full name (`Elixir.MyApp.Repo`, `lists`) as it is typed in the form."
+  @spec typed_module(String.t() | nil) :: String.t() | nil
+  def typed_module(nil), do: nil
+  def typed_module("Elixir." <> elixir), do: elixir
+  def typed_module(erlang), do: ":" <> erlang
+
+  @doc "The pids in the form's `pids` text, or in what a tampered param sent in its place."
+  @spec split_pids(term()) :: [String.t()]
+  def split_pids(pids) when is_binary(pids), do: String.split(pids, ~r/[\s,]+/, trim: true)
+  def split_pids(_not_text), do: []
+
+  @doc "The `pids` text with `change` applied to its pids, each pid kept once."
+  @spec update_pids(term(), ([String.t()] -> [String.t()])) :: String.t()
+  def update_pids(pids, change),
+    do: pids |> split_pids() |> change.() |> Enum.uniq() |> Enum.join(", ")
+
   @doc "The config a valid form describes."
   @spec to_config(t()) :: Config.t()
   def to_config(%__MODULE__{} = params) do
@@ -114,10 +130,6 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
   defp time_ms(time, :ms), do: time
   defp time_ms(time, _seconds), do: time && time * 1_000
 
-  defp typed_module(nil), do: nil
-  defp typed_module("Elixir." <> elixir), do: elixir
-  defp typed_module(erlang), do: ":" <> erlang
-
   defp config_attrs(%__MODULE__{} = params) do
     %{
       module: params.module && Config.module_name(params.module),
@@ -136,8 +148,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
   end
 
   # The hidden pids input keeps its text for another process set; the config must not.
-  defp pids(%__MODULE__{processes: :pids, pids: pids}),
-    do: String.split(pids || "", ~r/[\s,]+/, trim: true)
+  defp pids(%__MODULE__{processes: :pids, pids: pids}), do: split_pids(pids)
 
   defp pids(_params), do: []
 end
