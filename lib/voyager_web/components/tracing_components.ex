@@ -91,10 +91,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
   def stop_reason_label(:node_down), do: "Node went down"
   def stop_reason_label({:tracer_down, _reason}), do: "Remote tracer crashed"
 
-  @doc """
-  Flash text for a `Tracer` failure either tracing view can get; `:exit` stands for a tracer
-  call that crashed or timed out. A reason not listed here is inspected into the text.
-  """
+  @doc "Flash text for a `Tracer` failure; `:exit` is a tracer call that crashed or timed out."
   @spec format_error(term()) :: String.t()
   def format_error(:busy), do: "A tracing session is running. Stop it first."
   def format_error(:not_found), do: "No such tracing session."

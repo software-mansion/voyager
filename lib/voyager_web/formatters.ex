@@ -114,7 +114,6 @@ defmodule VoyagerWeb.Formatters do
   @doc """
   Formats how long before `now` a `DateTime` was, e.g. `"5m ago"`; a week or more reads as `"Mar 04"`.
   """
-  @spec format_relative_time(DateTime.t()) :: String.t()
   @spec format_relative_time(DateTime.t(), DateTime.t()) :: String.t()
   def format_relative_time(%DateTime{} = datetime, now \\ DateTime.utc_now()) do
     diff = DateTime.diff(now, datetime, :second)

@@ -75,6 +75,42 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     row
   end
 
+  defp duplicate_with_failing_pid_resolve(conn, resolve) do
+    saved =
+      insert_saved!(%{
+        config: %Config{
+          module: "Elixir.Date",
+          function: "leap_year?",
+          arity: 1,
+          processes: :pids,
+          pids: ["<0.42.0>"],
+          max_events: 50
+        }
+      })
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{saved.id}")
+
+    Mox.set_mox_global()
+    Mox.stub_with(Voyager.ErpcMock, Voyager.Erpc.Impl)
+
+    Mox.expect(Voyager.ErpcMock, :call, fn _node, :lists, :map, _args, _timeout ->
+      resolve.()
+    end)
+
+    Application.put_env(:voyager, :erpc, Voyager.ErpcMock)
+
+    view
+    |> element("#duplicate-session")
+    |> render_click()
+
+    view
+    |> element("#copy-session-modal-cancel")
+    |> render_click()
+
+    settle(view)
+    view
+  end
+
   test "renders empty state with other-node count and switches to all nodes", %{conn: conn} do
     other = insert_saved!(%{node: "worker@127.0.0.1", stop_reason: :interrupted})
 
@@ -730,38 +766,8 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
   test "flashes when the node is unreachable while resolving a duplicated session's pids", %{
     conn: conn
   } do
-    saved =
-      insert_saved!(%{
-        config: %Config{
-          module: "Elixir.Date",
-          function: "leap_year?",
-          arity: 1,
-          processes: :pids,
-          pids: ["<0.42.0>"],
-          max_events: 50
-        }
-      })
-
-    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{saved.id}")
-
-    Mox.set_mox_global()
-    Mox.stub_with(Voyager.ErpcMock, Voyager.Erpc.Impl)
-
-    Mox.expect(Voyager.ErpcMock, :call, fn _node, :lists, :map, _args, _timeout ->
-      :erlang.error({:erpc, :noconnection})
-    end)
-
-    Application.put_env(:voyager, :erpc, Voyager.ErpcMock)
-
-    view
-    |> element("#duplicate-session")
-    |> render_click()
-
-    view
-    |> element("#copy-session-modal-cancel")
-    |> render_click()
-
-    settle(view)
+    view =
+      duplicate_with_failing_pid_resolve(conn, fn -> :erlang.error({:erpc, :noconnection}) end)
 
     assert has_element?(view, "#flash-error", "Node is unreachable.")
     refute has_element?(view, "#duplicate-session[disabled]")
@@ -769,38 +775,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
   end
 
   test "flashes when the node fails while resolving a duplicated session's pids", %{conn: conn} do
-    saved =
-      insert_saved!(%{
-        config: %Config{
-          module: "Elixir.Date",
-          function: "leap_year?",
-          arity: 1,
-          processes: :pids,
-          pids: ["<0.42.0>"],
-          max_events: 50
-        }
-      })
-
-    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{saved.id}")
-
-    Mox.set_mox_global()
-    Mox.stub_with(Voyager.ErpcMock, Voyager.Erpc.Impl)
-
-    Mox.expect(Voyager.ErpcMock, :call, fn _node, :lists, :map, _args, _timeout ->
-      exit(:killed)
-    end)
-
-    Application.put_env(:voyager, :erpc, Voyager.ErpcMock)
-
-    view
-    |> element("#duplicate-session")
-    |> render_click()
-
-    view
-    |> element("#copy-session-modal-cancel")
-    |> render_click()
-
-    settle(view)
+    view = duplicate_with_failing_pid_resolve(conn, fn -> exit(:killed) end)
 
     assert has_element?(view, "#flash-error", "The node could not resolve the traced PIDs.")
     refute has_element?(view, "#duplicate-session[disabled]")
