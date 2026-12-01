@@ -20,23 +20,25 @@ defmodule VoyagerWeb.Helpers do
   @doc """
   UI connect mode for a session, connector name, or UI atom.
 
-  `:ssh` stays `:ssh`. Everything else (`:direct`, `:distribution`, `nil`,
-  or an unrecognised name) is `:direct`.
+  `:ssh` and `:kubernetes` stay as they are. Everything else (`:direct`,
+  `:distribution`, `nil`, or an unrecognised name) is `:direct`.
   """
-  @spec connect_mode(Session.t() | atom() | nil) :: :direct | :ssh
+  @spec connect_mode(Session.t() | atom() | nil) :: :direct | :ssh | :kubernetes
   def connect_mode(%Session{connector: connector}), do: connect_mode(connector.name())
   def connect_mode(:ssh), do: :ssh
+  def connect_mode(:kubernetes), do: :kubernetes
   def connect_mode(_other), do: :direct
 
   @doc """
-  Connect page path for a session, UI mode (`:direct` | `:ssh`), or connector name.
+  Connect page path for a session, UI mode (`:direct` | `:ssh` | `:kubernetes`), or connector name.
 
-  SSH (`:ssh`) is `/?mode=ssh`. Everything else is `/`.
+  SSH is `/?mode=ssh`, Kubernetes is `/?mode=kubernetes`. Everything else is `/`.
   """
   @spec connect_path(Session.t() | atom() | nil) :: String.t()
   def connect_path(mode_source) do
     case connect_mode(mode_source) do
       :ssh -> ~p"/?#{[mode: "ssh"]}"
+      :kubernetes -> ~p"/?#{[mode: "kubernetes"]}"
       :direct -> ~p"/"
     end
   end

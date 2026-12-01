@@ -99,7 +99,7 @@ defmodule VoyagerWeb.ConnectLive do
                     Cannot change mode while connecting
                   </:disabled_reason>
                   <:disabled_reason :if={@mode_disabled_reason == :proxy_epmd_inactive}>
-                    Cannot change to SSH tunnel mode while <strong>proxy_epmd</strong>
+                    Cannot change to SSH tunnel or Kubernetes mode while <strong>proxy_epmd</strong>
                     module is not active
                   </:disabled_reason>
                 </ConnectComponents.mode_toggle>
@@ -114,6 +114,12 @@ defmodule VoyagerWeb.ConnectLive do
                   class="text-base-content/70 text-sm"
                 >
                   Tunnel into a remote machine to reach its node.
+                </p>
+                <p
+                  :if={@mode == :kubernetes}
+                  class="text-base-content/70 text-sm"
+                >
+                  Reach a node in a Kubernetes pod through kubectl.
                 </p>
               </div>
 
@@ -132,7 +138,8 @@ defmodule VoyagerWeb.ConnectLive do
               <div
                 :if={
                   is_nil(@connected_session) and
-                    if(@mode == :ssh, do: @unreadable_ssh_secrets?, else: @unreadable_direct_secrets?)
+                    ((@mode == :ssh and @unreadable_ssh_secrets?) or
+                       (@mode == :direct and @unreadable_direct_secrets?))
                 }
                 id="unreadable-secrets"
                 role="alert"
@@ -162,6 +169,13 @@ defmodule VoyagerWeb.ConnectLive do
                   prefill={if(@mode == :ssh, do: @prefill)}
                 />
               </div>
+              <.live_component
+                :if={@mode == :kubernetes and @proxy_epmd_active?}
+                module={VoyagerWeb.ConnectLive.KubernetesConnect}
+                id="kubernetes-connect"
+                disabled?={not is_nil(@connected_session) or @connecting?}
+                connecting?={@connecting?}
+              />
             </div>
           </div>
         </div>
@@ -180,6 +194,12 @@ defmodule VoyagerWeb.ConnectLive do
   def handle_event("switch_mode", %{"mode" => "ssh"}, socket) do
     socket
     |> push_patch(to: connect_path(:ssh))
+    |> noreply()
+  end
+
+  def handle_event("switch_mode", %{"mode" => "kubernetes"}, socket) do
+    socket
+    |> push_patch(to: connect_path(:kubernetes))
     |> noreply()
   end
 
@@ -289,10 +309,11 @@ defmodule VoyagerWeb.ConnectLive do
     end
   end
 
-  defp param_mode(params) do
-    if params["mode"] == mode_param(:ssh), do: :ssh, else: :direct
-  end
+  defp param_mode(%{"mode" => "ssh"}), do: :ssh
+  defp param_mode(%{"mode" => "kubernetes"}), do: :kubernetes
+  defp param_mode(_params), do: :direct
 
   defp mode_param(:ssh), do: "ssh"
+  defp mode_param(:kubernetes), do: "kubernetes"
   defp mode_param(:direct), do: nil
 end

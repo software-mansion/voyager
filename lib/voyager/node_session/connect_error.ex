@@ -90,5 +90,22 @@ defmodule Voyager.NodeSession.ConnectError do
 
   def message(:key_unreadable), do: "Not a private key Voyager can read"
   def message({:read_failed, _}), do: "Can't read this file"
+
+  def message(:kubectl_not_found),
+    do: "kubectl not found — install it and make sure it is on your PATH"
+
+  def message(:kubectl_timeout),
+    do: "kubectl did not answer in time — check your cluster login and network"
+
+  def message(:kubectl_output_too_large), do: "kubectl returned too much output"
+
+  def message(:port_forward_timeout),
+    do: "kubectl port-forward did not start in time — check the pod is running"
+
+  def message(:port_forward_closed), do: "kubectl port-forward stopped right after starting"
+  def message({:kubectl_forbidden, output}), do: "Forbidden by the cluster: #{output}"
+  def message({:kubectl, ""}), do: "kubectl failed"
+  def message({:kubectl, output}), do: "kubectl failed: #{output}"
+  def message({:invalid_kubernetes_name, _}), do: "Invalid namespace or pod name"
   def message(_reason), do: "Could not connect to node"
 end

@@ -41,6 +41,14 @@ defmodule Voyager.Services.Distribution do
     {:error, :invalid_name_type}
   end
 
+  @spec connect_node(node(), String.t()) :: boolean() | :ignored
+  def connect_node(node, cookie) do
+    :erlang.set_cookie(node, String.to_atom(cookie))
+    result = Node.connect(node)
+    :erlang.set_cookie(node, :nocookie)
+    result
+  end
+
   @doc """
   Splits a `name@host` node name into its name and host parts.
   """

@@ -139,7 +139,8 @@ defmodule VoyagerWeb.ConnectComponents do
       class={["w-full", @disabled && "pointer-events-none cursor-not-allowed"]}
       options={[
         %{value: "direct", label: "Direct", id: "mode-direct"},
-        %{value: "ssh", label: "SSH Tunnel", id: "mode-ssh"}
+        %{value: "ssh", label: "SSH Tunnel", id: "mode-ssh"},
+        %{value: "kubernetes", label: "Kubernetes", id: "mode-kubernetes"}
       ]}
     />
     """

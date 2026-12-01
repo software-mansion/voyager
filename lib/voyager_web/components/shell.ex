@@ -539,5 +539,6 @@ defmodule VoyagerWeb.Components.Shell do
   end
 
   defp connected_label(:ssh), do: "Connected via SSH"
+  defp connected_label(:kubernetes), do: "Connected via Kubernetes"
   defp connected_label(_connector), do: "Connected directly"
 end

@@ -132,19 +132,12 @@ defmodule Voyager.Services.RemoteNodeConnector do
     with {:ok, dist_port} <- discover_dist_port(conn_ref, remote_host, node_name, epmd_port),
          {:ok, local_port} <- SSH.open_tunnel(conn_ref, remote_host, dist_port),
          :ok <- TunnelRegistry.register(node_key, local_port, conn_ref) do
-      case connect_node(remote_node, cookie) do
+      case Distribution.connect_node(remote_node, cookie) do
         true -> {:ok, local_port}
         false -> {:error, :node_connect_failed}
         :ignored -> {:error, :not_distributed}
       end
     end
-  end
-
-  defp connect_node(remote_node, cookie) do
-    :erlang.set_cookie(remote_node, String.to_atom(cookie))
-    result = Node.connect(remote_node)
-    :erlang.set_cookie(remote_node, :nocookie)
-    result
   end
 
   defp discover_dist_port(conn_ref, remote_host, node_name, epmd_port) do
