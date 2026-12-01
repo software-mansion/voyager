@@ -14,6 +14,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   alias VoyagerWeb.Components.DataTableComponents
   alias VoyagerWeb.Components.DetailsPanelComponents
   alias VoyagerWeb.Components.ProcessComponents
+  alias VoyagerWeb.Components.ProcessInfoComponents
   alias VoyagerWeb.Components.TermComponents
   alias VoyagerWeb.Components.TracingComponents
   alias VoyagerWeb.Formatters
@@ -302,6 +303,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   attr :node, :atom, default: nil, doc: "the connected node; only its pids link to their page"
   attr :current_url, :string, required: true
   attr :term_states, :map, required: true, doc: "`VoyagerWeb.Hooks.TermTreeHook`'s states"
+  attr :copy_texts, :map, required: true, doc: "what each term's button copies, by inspector id"
   attr :on_close, :string, required: true
 
   def event_panel(assigns) do
@@ -409,11 +411,23 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
             </DetailsPanelComponents.section>
 
             <DetailsPanelComponents.section :if={@args?} title="Arguments">
-              <.event_terms id="event-panel-args" event={@call_event} term_states={@term_states} />
+              <.event_terms
+                id="event-panel-args"
+                event={@call_event}
+                term_states={@term_states}
+                copy_texts={@copy_texts}
+                copy_label="Copy argument"
+              />
             </DetailsPanelComponents.section>
 
             <DetailsPanelComponents.section :if={@outcome} title={@outcome_title}>
-              <.event_terms id="event-panel-outcome" event={@outcome} term_states={@term_states} />
+              <.event_terms
+                id="event-panel-outcome"
+                event={@outcome}
+                term_states={@term_states}
+                copy_texts={@copy_texts}
+                copy_label="Copy value"
+              />
             </DetailsPanelComponents.section>
           </div>
         </.async_result>
@@ -433,6 +447,8 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   attr :id, :string, required: true
   attr :event, :map, required: true
   attr :term_states, :map, required: true
+  attr :copy_texts, :map, required: true
+  attr :copy_label, :string, required: true
 
   defp event_terms(assigns) do
     assigns = assign(assigns, :terms, panel_terms(assigns.event))
@@ -443,11 +459,14 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
         <span :if={label} class="font-mono text-base-content/50 min-w-5 shrink-0 text-right text-xs">
           {label}
         </span>
-        <TermComponents.term_inspector
+        <ProcessInfoComponents.copyable_term
           id={id}
           term={term}
+          text={@copy_texts[id]}
           state={Map.get(@term_states, id, %State{})}
-          class="min-w-0 flex-1 overflow-x-auto"
+          label={@copy_label}
+          size={:sm}
+          class="min-w-0 overflow-x-auto"
         />
       </div>
       <p :if={@event[:truncated]} id={"#{@id}-truncated"} class="text-base-content/50 text-xs">

@@ -251,6 +251,11 @@ defmodule VoyagerWeb.Components.ProcessInfoComponents do
   attr :class, :any, default: nil
   attr :label, :string, default: "Copy term"
 
+  attr :size, :atom,
+    default: :md,
+    values: [:md, :sm],
+    doc: "the button's size; `:sm` keeps a one-line `text-xs` term's height"
+
   def copyable_term(assigns) do
     ~H"""
     <div class="group/term flex min-w-0 items-start gap-1">
@@ -261,7 +266,11 @@ defmodule VoyagerWeb.Components.ProcessInfoComponents do
         target={"##{@id}-copy-source"}
         icon_only
         label={@label}
-        class="text-base-content/40 shrink-0 opacity-0 transition-opacity group-hover/term:opacity-100 hover:text-base-content focus-visible:opacity-100"
+        size={@size}
+        class={[
+          "text-base-content/40 shrink-0 opacity-0 transition-opacity group-hover/term:opacity-100 hover:text-base-content focus-visible:opacity-100",
+          @size == :sm && "-my-1"
+        ]}
       />
     </div>
     """

@@ -92,6 +92,21 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     assert term_ids(view) == []
   end
 
+  test "copies each argument and the return value in full", %{conn: conn} do
+    %{id: id} = start!(%{return_trace: true})
+    nested = %{a: [b: [c: [d: [e: "deep"]]]]}
+    value = Enum.to_list(1..500)
+    trace!(%{type: :call, at: 10, args: [nested, :second], mfa: {Map, :get, 2}})
+    trace!(%{type: :return, at: 25, value: value, mfa: {Map, :get, 2}})
+
+    {:ok, view, _html} = live(conn, ~p"/node/#{node_name()}/tracing/#{id}?seq=2")
+    render_async(view)
+
+    assert copied(view, "event-panel-arg-1") == nested
+    assert copied(view, "event-panel-arg-2") == :second
+    assert copied(view, "event-panel-value") == value
+  end
+
   test "opens the event named in the URL and closes from the panel", %{conn: conn} do
     %{id: id} = start!(%{return_trace: true})
     call_traced!(1, 2)
@@ -369,8 +384,18 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     from
   end
 
-  defp term_ids(view),
-    do: :sys.get_state(view.pid).socket.assigns.term_states |> Map.keys() |> Enum.sort()
+  defp copied(view, id) do
+    assert has_element?(view, "##{id}-copy[data-copy-target='##{id}-copy-source']")
+    html = view |> element("##{id}-copy-source") |> render()
+    {term, _binding} = html |> LazyHTML.from_fragment() |> LazyHTML.text() |> Code.eval_string()
+    term
+  end
+
+  defp term_ids(view) do
+    %{term_states: states, copy_texts: texts} = :sys.get_state(view.pid).socket.assigns
+    assert Map.keys(texts) == Map.keys(states)
+    states |> Map.keys() |> Enum.sort()
+  end
 
   defp trace!(fields) do
     send(Tracer, {:voyager_trace_events, Tracer.active().tracer, [Map.merge(@event, fields)], 0})

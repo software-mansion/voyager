@@ -11,6 +11,7 @@ defmodule VoyagerWeb.TracingSessionLive do
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.CallPairing
   alias Voyager.Services.Tracer.Session
+  alias Voyager.TermFormatter
   alias VoyagerWeb.Components.TraceLogComponents
   alias VoyagerWeb.Components.TracingComponents
   alias VoyagerWeb.Formatters
@@ -43,6 +44,7 @@ defmodule VoyagerWeb.TracingSessionLive do
         |> assign(:editable?, false)
         |> assign(:config_form, nil)
         |> assign(:config_error, nil)
+        |> assign(:copy_texts, %{})
         |> assign_call(nil, %AsyncResult{})
         |> TracingStatusHook.defer_puts()
         |> Log.init()
@@ -171,6 +173,7 @@ defmodule VoyagerWeb.TracingSessionLive do
         node={@session.node}
         current_url={@current_url}
         term_states={@term_states}
+        copy_texts={@copy_texts}
         on_close="close-event-panel"
       />
     </div>
@@ -624,10 +627,17 @@ defmodule VoyagerWeb.TracingSessionLive do
   # The terms that stay shown keep their open branches.
   defp put_terms(socket, shown, terms) do
     dropped = for {id, _label, _term} <- shown -- terms, do: id
-    socket = TermTreeHook.drop_terms(socket, dropped)
+
+    socket =
+      socket
+      |> TermTreeHook.drop_terms(dropped)
+      |> update(:copy_texts, &Map.drop(&1, dropped))
 
     Enum.reduce(terms -- shown, socket, fn {id, _label, term}, acc ->
-      TermTreeHook.put_term(acc, id, term, depth: @term_open_depth, open_all: true)
+      acc
+      |> TermTreeHook.put_term(id, term, depth: @term_open_depth, open_all: true)
+      # Built once here, as a term at the maximum budget takes too long for every render.
+      |> update(:copy_texts, &Map.put(&1, id, TermFormatter.copy_string(term)))
     end)
   end
 
