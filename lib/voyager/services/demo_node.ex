@@ -157,8 +157,10 @@ defmodule Voyager.Services.DemoNode do
       measurements: %{time_to_connect_ms: since(state.started_ms)}
     )
 
-    with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, :ui) do
-      Logger.warning("Demo tracing session failed to start: #{inspect(reason)}")
+    if is_nil(Tracer.active()) do
+      with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, :ui) do
+        Logger.warning("Demo tracing session failed to start: #{inspect(reason)}")
+      end
     end
 
     {:noreply, %{state | timer: nil}}
