@@ -181,7 +181,7 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
   defp functions(node, module_name, filter) do
     with {:ok, modules} <- ModuleCatalog.modules(node),
          %{module: module} <- Enum.find(modules, &(&1.name == module_name)),
-         {:ok, entries} <- ModuleCatalog.functions(node, module, String.trim(filter, "'")) do
+         {:ok, entries} <- ModuleCatalog.functions(node, module, bare(filter)) do
       for %{name: name, arity: arity, exported?: exported?} <- Enum.take(entries, @limit) do
         function = TraceConfigParams.typed_function(Atom.to_string(name))
 
@@ -212,11 +212,7 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
       close(socket, :processes)
     else
       node = socket.assigns.session.node
-
-      # Rows of an older query must not be picked for this one.
-      socket
-      |> put(:processes, :loading)
-      |> lookup(:processes, search, fn -> processes(node, search) end)
+      lookup(socket, :processes, search, fn -> processes(node, search) end)
     end
   end
 

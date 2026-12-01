@@ -212,6 +212,12 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       assert has_element?(view, "#suggest-function-empty")
     end
 
+    test "takes a function written as a quoted atom", %{view: view} do
+      type(view, %{module: "Date", function: ~s(:"leap)})
+
+      assert has_element?(view, "#suggest-function-list [phx-value-pick='leap_year?/1']")
+    end
+
     test "lists the functions of the module a configured session traces", %{conn: conn} do
       %{id: id} = create!()
       {:ok, _session} = configure()
