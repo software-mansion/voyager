@@ -55,11 +55,15 @@ defmodule VoyagerWeb.SettingsLive.McpSettings do
           <input
             id="mcp-toggle"
             type="checkbox"
-            class="toggle toggle-primary mt-1"
+            class={[
+              "toggle toggle-primary mt-1",
+              @focus? && "focus:outline-primary focus:outline-2 focus:outline-offset-2"
+            ]}
             aria-label="Toggle MCP server"
             checked={@agents.server.alive?}
             disabled={@enabled_locked?}
             data-toggle-revision={@toggle_revision}
+            phx-mounted={@focus? && JS.focus()}
             phx-click="toggle"
             phx-target={@myself}
           />
