@@ -119,6 +119,10 @@ test.describe('TracingSessionLive', () => {
     await expect(topModule).toHaveAttribute('phx-value-pick', 'mock_tracee');
     await expect(topModule).toHaveAttribute('aria-selected', 'true');
     await expect(topModule.locator('kbd')).toBeVisible();
+    await module.press('Escape');
+    await expect(topModule).toBeHidden();
+    await module.press('ArrowDown');
+    await expect(topModule).toHaveAttribute('aria-selected', 'true');
     await module.press('Enter');
     await expect(module).toHaveValue('mock_tracee');
     await expect(page.locator(sel.moduleOptions)).toHaveCount(0);
@@ -151,6 +155,31 @@ test.describe('TracingSessionLive', () => {
     await fn.press('Enter');
     await expect(page.locator(sel.configModal)).toBeHidden();
     await expect(page.locator('#session-mfa')).toContainText('lookup/1');
+  });
+
+  test('keeps a closed list closed when Enter fails to save', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+    await page.locator(sel.setParameters).click();
+
+    for (const limit of ['max_events', 'max_rate', 'max_time']) {
+      await page.locator(`#config_${limit}`).fill('');
+    }
+    const module = page.locator(sel.configModule);
+    await module.pressSequentially('mock_t');
+    await expect(page.locator(sel.moduleOptions).first()).toBeVisible();
+    await module.press('Escape');
+    await module.press('Enter');
+    await expect(
+      page.locator('#config-form .text-error').first()
+    ).toBeVisible();
+    await expect(page.locator(sel.moduleOptions).first()).toBeHidden();
+    await module.press('Enter');
+    await expect(module).toHaveValue('mock_t');
+    await expect(page.locator(sel.configModal)).toBeVisible();
   });
 
   test('adds a process with Enter, which never saves the form', async ({

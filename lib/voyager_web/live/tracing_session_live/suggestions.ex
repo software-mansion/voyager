@@ -33,6 +33,8 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
     answers: %{}
   }
   @limit 10
+  # The process list opens upwards, and a longer one would cover the Module field.
+  @process_limit 8
   # A shorter query matches most pids, and every search walks all the node's processes.
   @min_query 2
 
@@ -138,7 +140,7 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
   end
 
   defp modules(node, typed) do
-    case ModuleCatalog.modules(node, typed |> String.trim("'") |> String.trim_leading(":")) do
+    case ModuleCatalog.modules(node, bare(typed)) do
       {:ok, entries} ->
         entries
         |> Stream.reject(&(&1.traceability == :refused))
@@ -220,15 +222,18 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
 
   # A pid typed in full can always be added: the search may fail or leave its process out.
   defp processes(node, search) do
-    typed =
-      for pid <- [search], Voyager.Pid.parse(pid), do: process_row(pid, nil, "as typed")
+    search = search |> String.trim_leading("#PID") |> bare()
+    typed = for pid <- [search], Voyager.Pid.parse(pid), do: process_row(pid, nil, "as typed")
 
-    case found_processes(node, search) do
+    # The node knows its processes by the `<0.X.Y>` form only.
+    case found_processes(node, local_pid(search)) do
       :error when typed == [] -> :error
       :error -> typed
-      found -> Enum.uniq_by(found ++ typed, & &1.value)
+      found -> Enum.uniq_by(found ++ typed, &local_pid(&1.value))
     end
   end
+
+  defp local_pid(pid), do: Voyager.Pid.format(pid, :local)
 
   defp found_processes(node, search) do
     scan = fn ->
@@ -236,7 +241,7 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
         node,
         [:registered_name],
         :memory,
-        @limit,
+        @process_limit,
         Agent.default_timeout(),
         :desc,
         search
@@ -261,6 +266,10 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
     do: Formatters.format_term(name)
 
   defp registered_name(_unregistered), do: nil
+
+  # A name as the catalog and the node hold it: without the colon and quotes of either syntax.
+  defp bare(typed),
+    do: typed |> String.trim_leading(":") |> String.trim("\"") |> String.trim("'")
 
   # The shown rows stay until the new ones arrive, so the list does not blink on every key.
   defp lookup(socket, list, text, fun) do

@@ -429,7 +429,13 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         rows: rows,
         status: status,
         message: message,
-        input_id: if(assigns.field, do: assigns.field.id, else: assigns.name)
+        input_id: if(assigns.field, do: assigns.field.id, else: assigns.name),
+        # A `value` passed next to a field never counts as changed, so a cleared field keeps its text.
+        input:
+          if(assigns.field,
+            do: %{field: assigns.field},
+            else: %{id: assigns.name, name: assigns.name, value: assigns.value}
+          )
       )
 
     ~H"""
@@ -443,10 +449,6 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
       <label for={@input_id} class="mb-1 block text-sm font-medium">{@label}</label>
       <div class="relative">
         <.input
-          field={@field}
-          id={@input_id}
-          name={@name}
-          value={@value}
           class="font-mono"
           role="combobox"
           aria-autocomplete="list"
@@ -457,6 +459,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
           placeholder={@placeholder}
           phx-debounce={@debounce}
           float_errors
+          {@input}
         />
         <ul
           :if={@rows}
@@ -487,15 +490,17 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
               phx-click={@on_pick}
               phx-value-kind={@kind}
               phx-value-pick={row.value}
-              class="group/row font-mono flex w-full items-center gap-3 rounded px-3 py-1.5 text-left text-sm aria-selected:bg-base-200 hover:bg-base-200"
+              class="group/row font-mono flex w-full items-center gap-3 rounded px-3 py-1.5 text-left text-sm aria-selected:bg-primary/10 hover:bg-base-200 hover:aria-selected:bg-primary/10"
             >
-              <span class="truncate">{row.value}</span>
-              <span :if={row.hint} class="text-base-content/60 truncate">{row.hint}</span>
-              <span class="font-sans ml-auto flex shrink-0 items-center gap-2">
-                <span :if={row.note} class="badge badge-ghost badge-sm">{row.note}</span>
+              <span class="min-w-12 truncate">{row.value}</span>
+              <span :if={row.hint} class="text-base-content/60 min-w-0 truncate">{row.hint}</span>
+              <span class="font-sans ml-auto flex min-w-0 items-center gap-2">
+                <span :if={row.note} class="badge badge-ghost badge-sm min-w-0 shrink">
+                  <span class="min-w-0 truncate">{row.note}</span>
+                </span>
                 <kbd
                   aria-hidden="true"
-                  class="kbd kbd-xs hidden group-aria-selected/row:inline-flex"
+                  class="kbd kbd-xs hidden shrink-0 group-aria-selected/row:inline-flex"
                 >
                   ↵
                 </kbd>
@@ -521,10 +526,19 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
             const row = e.target.closest("[role=option]")
             if (row) this.fill(row)
           })
-          this.el.addEventListener("input", () => (this.typed = true))
-          for (const event of ["focusin", "focusout", "input"]) {
-            this.el.addEventListener(event, () => this.toggle(false))
+          this.el.addEventListener("input", () => {
+            this.typed = true
+            this.toggle(false)
+          })
+          // Not reopened on focus: LiveView blurs and refocuses the input around a submit.
+          for (const event of ["focusin", "focusout"]) {
+            this.el.addEventListener(event, () => this.toggle(this.closed))
           }
+          this.onResize = () => this.paint()
+          window.addEventListener("resize", this.onResize)
+        },
+        destroyed() {
+          window.removeEventListener("resize", this.onResize)
         },
         updated() {
           this.typed = false
@@ -574,24 +588,26 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
           const input = this.input()
           const active = this.target()
           this.rows().forEach((row) => row.setAttribute("aria-selected", row === active))
-          input.setAttribute("aria-expanded", this.open())
-          if (active) {
-            active.scrollIntoView({ block: "nearest" })
-            input.setAttribute("aria-activedescendant", active.id)
-          } else {
-            input.removeAttribute("aria-activedescendant")
-          }
+          const open = this.open()
+          input.setAttribute("aria-expanded", open)
+          if (active) input.setAttribute("aria-activedescendant", active.id)
+          else input.removeAttribute("aria-activedescendant")
+          // The modal body scrolls; when all three do not fit, the later one wins.
+          if (open) for (const el of [list, input, active]) el?.scrollIntoView({ block: "nearest" })
         },
         onKeydown(e) {
           const rows = this.rows()
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             if (!rows.length) return
             e.preventDefault()
-            this.closed = false
             const forward = (e.key === "ArrowDown") !== ("above" in this.el.dataset)
-            this.active = forward
-              ? (this.active + 1) % rows.length
-              : (this.active <= 0 ? rows.length : this.active) - 1
+            const reopensOnMarkedRow = this.closed && this.active >= 0
+            if (!reopensOnMarkedRow) {
+              this.active = forward
+                ? (this.active + 1) % rows.length
+                : (this.active <= 0 ? rows.length : this.active) - 1
+            }
+            this.closed = false
             this.paint()
           } else if (e.key === "Enter") {
             const open = this.open()

@@ -91,6 +91,13 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       refute has_element?(view, "#suggest-module-list [role=option][phx-value-pick=':trace']")
     end
 
+    test "takes a module written as a quoted atom", %{view: view} do
+      type(view, %{module: ~s(:"Elixir.Date")})
+
+      assert has_element?(view, "#suggest-module-list [phx-value-pick='Date']")
+      assert has_element?(view, "#suggest-function-list [phx-value-pick='add/2']")
+    end
+
     test "offers at most ten modules", %{view: view} do
       type(view, %{module: "e"})
 
@@ -125,6 +132,22 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       refute has_element?(view, "#suggest-module-list")
       assert has_element?(view, "#suggest-function-list [role=option]")
     end
+  end
+
+  test "keeps a prefilled module cleared", %{conn: conn} do
+    %{id: id} = create!()
+    {:ok, _session} = configure()
+    view = open(conn, id)
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, "#config_module[value='Date']")
+
+    type(view, %{module: ""})
+
+    refute has_element?(view, "#config_module[value='Date']")
   end
 
   test "starts over when the form is opened again", %{view: view} do
@@ -334,6 +357,28 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
       assert has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}']")
       refute has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}'] .badge")
+    end
+
+    test "finds a process by its name or pid as an inspected term shows them", %{
+      view: view,
+      pid: pid
+    } do
+      search(view, ":voy_suggested")
+
+      assert has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}']")
+
+      search(view, "#PID#{pid}")
+      pick(view, "#suggest-process-list [phx-value-pick='#{pid}']:not(:has(.badge))")
+
+      assert has_element?(view, "#config_pids[value='#{pid}']")
+      refute has_element?(view, "#suggest-process-list")
+    end
+
+    test "offers at most eight processes", %{view: view} do
+      search(view, "<0.")
+
+      assert has_element?(view, "#suggest-process-row-7")
+      refute has_element?(view, "#suggest-process-row-8")
     end
 
     test "names a process as Erlang writes it", %{view: view, pid: pid} do

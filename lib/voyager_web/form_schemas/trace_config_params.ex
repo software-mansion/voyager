@@ -104,10 +104,18 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
   def split_pids(pids) when is_binary(pids), do: String.split(pids, ~r/[\s,]+/, trim: true)
   def split_pids(_not_text), do: []
 
-  @doc "The `pids` text with `change` applied to its pids, each pid kept once."
+  @doc """
+  The `pids` text with `change` applied to its pids. A process is kept once, whether its pid
+  is written as the node prints it (`<0.98.0>`) or as this node does (`<1234.98.0>`).
+  """
   @spec update_pids(term(), ([String.t()] -> [String.t()])) :: String.t()
-  def update_pids(pids, change),
-    do: pids |> split_pids() |> change.() |> Enum.uniq() |> Enum.join(", ")
+  def update_pids(pids, change) do
+    pids
+    |> split_pids()
+    |> change.()
+    |> Enum.uniq_by(&Voyager.Pid.format(&1, :local))
+    |> Enum.join(", ")
+  end
 
   @doc "The config a valid form describes."
   @spec to_config(t()) :: Config.t()
