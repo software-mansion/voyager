@@ -4,12 +4,15 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
   import Phoenix.LiveViewTest
   import Voyager.Test.TracerFixture
+  import Voyager.TestUtils, only: [reset_term_syntax: 1]
 
   alias Voyager.Services.ModuleCatalog
   alias Voyager.Services.RateLimiter
+  alias Voyager.Services.TermSyntax
   alias Voyager.Services.Tracer
 
   setup :setup_tracer
+  setup :reset_term_syntax
 
   setup %{conn: conn} do
     %{id: id} = create!()
@@ -59,7 +62,11 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
       type(view, %{module: "Dat"})
 
-      assert has_element?(view, "#suggest-module-list [phx-value-pick='Date']")
+      assert has_element?(
+               view,
+               "#suggest-module-list[data-answers='Dat'] [phx-value-pick='Date']"
+             )
+
       refute has_element?(view, "#suggest-module-list [phx-value-pick='Elixir.Date']")
     end
 
@@ -170,7 +177,11 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
       type(view, %{module: "Date", function: "leap"})
 
-      assert has_element?(view, "#suggest-function-list [phx-value-pick='leap_year?/1']")
+      assert has_element?(
+               view,
+               "#suggest-function-list[data-answers='leap'] [phx-value-pick='leap_year?/1']"
+             )
+
       refute has_element?(view, "#suggest-function-list [phx-value-pick='add/2']")
 
       type(view, %{module: "Date", function: "zzqqxxjj"})
@@ -258,6 +269,39 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
     end
   end
 
+  test "lists, takes and saves modules and functions as Erlang writes them", %{view: view} do
+    {:ok, :erlang} = TermSyntax.save_setting(:erlang)
+
+    type(view, %{module: "Dat"})
+
+    assert has_element?(view, ~s|#suggest-module-list [phx-value-pick="'Elixir.Date'"]|)
+
+    type(view, %{module: "list"})
+
+    assert has_element?(view, "#suggest-module-list [phx-value-pick='lists']")
+
+    type(view, %{module: "'Elixir.Date'", function: "'leap"})
+    pick(view, ~s|#suggest-function-list [phx-value-pick="'leap_year?'/1"]|)
+
+    assert has_element?(view, ~s|#config_function[value="'leap_year?'"]|)
+
+    view
+    |> form("#config-form")
+    |> put_submitter("#config-save")
+    |> render_submit()
+
+    settle(view)
+
+    assert %{config: %{module: "Elixir.Date", function: "leap_year?", arity: 1}} = Tracer.active()
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, ~s|#config_module[value="'Elixir.Date'"]|)
+    assert has_element?(view, ~s|#config_function[value="'leap_year?'"]|)
+  end
+
   describe "process suggestions" do
     setup do
       Process.register(self(), :voy_suggested_process)
@@ -276,11 +320,11 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
       refute has_element?(view, "#suggest-process-list")
 
-      search(view, "voy_suggested")
+      search(view, " voy_suggested")
 
       assert has_element?(
                view,
-               "#suggest-process-list [phx-value-pick='#{pid}']",
+               "#suggest-process-list[data-answers='voy_suggested'] [phx-value-pick='#{pid}']",
                ":voy_suggested_process"
              )
     end
@@ -289,6 +333,28 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       search(view, pid)
 
       assert has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}']")
+      refute has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}'] .badge")
+    end
+
+    test "names a process as Erlang writes it", %{view: view, pid: pid} do
+      {:ok, :erlang} = TermSyntax.save_setting(:erlang)
+
+      search(view, "voy_suggested")
+
+      row = "#suggest-process-list [phx-value-pick='#{pid}']"
+      assert has_element?(view, row, "voy_suggested_process")
+      refute has_element?(view, row, ":voy_suggested_process")
+    end
+
+    test "offers a pid typed in full that the search does not find", %{view: view} do
+      {gone, ref} = spawn_monitor(fn -> :ok end)
+      assert_receive {:DOWN, ^ref, :process, ^gone, _reason}
+      pid = Voyager.Pid.format(gone)
+
+      search(view, pid)
+      pick(view, "#suggest-process-list [phx-value-pick='#{pid}']:has(.badge)")
+
+      assert has_element?(view, "#config_pids[value='#{pid}']")
     end
 
     test "says when no process matches", %{view: view} do
@@ -297,7 +363,7 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       assert has_element?(view, "#suggest-process-empty")
     end
 
-    test "says when the search is refused", %{view: view} do
+    test "says when the search is refused, and still takes a typed pid", %{view: view, pid: pid} do
       start_supervised!({RateLimiter, name: EmptyBucket, config: %{high_capacity: 0}})
       Application.put_env(:voyager, :rate_limiter, EmptyBucket)
       on_exit(fn -> Application.delete_env(:voyager, :rate_limiter) end)
@@ -305,6 +371,10 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       search(view, "voy_suggested")
 
       assert has_element?(view, "#suggest-process-error")
+
+      search(view, pid)
+
+      assert has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}']")
     end
 
     test "adds the picked process once, with its name, and clears the search", %{
@@ -318,7 +388,12 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
         pick(view, "#suggest-process-list [phx-value-pick='#{pid}']")
       end
 
-      assert has_element?(view, "#config-pids-chips li", ":voy_suggested_process")
+      assert has_element?(
+               view,
+               "#suggest-process ~ #config-pids-chips li",
+               ":voy_suggested_process"
+             )
+
       assert has_element?(view, "#config_pids[value='#{pid}']")
       assert has_element?(view, "#process_query[value='']")
       refute has_element?(view, "#suggest-process-list")

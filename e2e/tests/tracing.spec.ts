@@ -23,6 +23,7 @@ const sel = {
   selectedProcesses: '#config_processes_pids',
   configPids: '#config_pids',
   processQuery: '#process_query',
+  processList: '#suggest-process-list',
   processOptions: '#suggest-process-list [role=option]',
   processChips: '#config-pids-chips li',
 };
@@ -103,7 +104,7 @@ test.describe('TracingSessionLive', () => {
     await expect(page.locator(sel.stop)).toBeVisible();
   });
 
-  test('picks a suggested module and function with the keyboard', async ({
+  test('picks the top module and function suggestion with Enter', async ({
     page,
   }) => {
     const id = rpc('mock_app_ctl trace_create []');
@@ -114,33 +115,24 @@ test.describe('TracingSessionLive', () => {
     const module = page.locator(sel.configModule);
     await expect(module).toBeFocused();
     await module.pressSequentially('mock_tracee');
-    await expect(page.locator(sel.moduleOptions).first()).toHaveAttribute(
-      'phx-value-pick',
-      ':mock_tracee'
-    );
-    await module.press('ArrowDown');
+    const topModule = page.locator(sel.moduleOptions).first();
+    await expect(topModule).toHaveAttribute('phx-value-pick', 'mock_tracee');
+    await expect(topModule).toHaveAttribute('aria-selected', 'true');
+    await expect(topModule.locator('kbd')).toBeVisible();
     await module.press('Enter');
-    await expect(module).toHaveValue(':mock_tracee');
+    await expect(module).toHaveValue('mock_tracee');
     await expect(page.locator(sel.moduleOptions)).toHaveCount(0);
+    await expect(page.locator(sel.configModal)).toBeVisible();
 
     const fn = page.locator(sel.configFunction);
-    await fn.pressSequentially('look');
-    await expect(page.locator(sel.lookupOption)).toBeVisible();
-    await fn.press('ArrowDown');
-    await expect(page.locator(sel.lookupOption)).toHaveAttribute(
-      'aria-selected',
-      'true'
-    );
-    await fn.pressSequentially('up');
-    await expect(page.locator(sel.lookupOption)).toHaveAttribute(
-      'aria-selected',
-      'false'
-    );
-    await expect(page.locator(sel.lookupOption)).toBeVisible();
-    await expect(page.locator(sel.functionList + ' [role=option]')).toHaveCount(
-      1
-    );
-    await fn.press('ArrowDown');
+    const functions = page.locator(sel.functionList + ' [role=option]');
+    await fn.focus();
+    await expect(functions.first()).toBeVisible();
+    await expect(
+      page.locator(sel.functionList + ' [aria-selected=true]')
+    ).toHaveCount(0);
+    await fn.pressSequentially('lookup');
+    await expect(functions).toHaveCount(1);
     await expect(page.locator(sel.lookupOption)).toHaveAttribute(
       'aria-selected',
       'true'
@@ -156,8 +148,9 @@ test.describe('TracingSessionLive', () => {
     await fn.press('Escape');
     await expect(page.locator(sel.functionList)).toBeHidden();
     await expect(page.locator(sel.configModal)).toBeVisible();
-    await fn.press('Escape');
+    await fn.press('Enter');
     await expect(page.locator(sel.configModal)).toBeHidden();
+    await expect(page.locator('#session-mfa')).toContainText('lookup/1');
   });
 
   test('adds a process with Enter, which never saves the form', async ({
@@ -174,7 +167,17 @@ test.describe('TracingSessionLive', () => {
     await expect(page.locator(sel.configPids)).toBeHidden();
 
     const query = page.locator(sel.processQuery);
-    await query.pressSequentially('mock_ets_owner');
+    await query.pressSequentially('mock_');
+    await expect(page.locator(sel.processOptions).nth(1)).toBeVisible();
+    await expect(page.locator(sel.processList)).toBeInViewport({ ratio: 1 });
+    const options = page.locator(sel.processOptions);
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    const best = await options.first().boundingBox();
+    const second = await options.nth(1).boundingBox();
+    expect(best!.y).toBeGreaterThan(second!.y);
+    await query.press('ArrowUp');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await query.pressSequentially('ets_owner');
     await expect(page.locator(sel.processOptions)).toHaveCount(1);
     await query.press('Enter');
     await expect(page.locator(sel.processChips)).toHaveCount(1);

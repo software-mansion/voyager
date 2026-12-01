@@ -9,6 +9,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
 
   import Ecto.Changeset
 
+  alias Voyager.Services.TermSyntax
   alias Voyager.Services.Tracer.Config
 
   @primary_key false
@@ -47,7 +48,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
 
     %__MODULE__{
       module: typed_module(config.module),
-      function: if(config.function != "_", do: config.function),
+      function: if(config.function != "_", do: typed_function(config.function)),
       arity: config.arity,
       processes: config.processes,
       pids: Enum.join(config.pids, ", "),
@@ -69,16 +70,34 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     |> validate_change(:module, fn :module, module ->
       if Config.module_name(module),
         do: [],
-        else: [module: "must look like MyApp.Repo or :lists"]
+        else: [module: "must look like #{module_examples()}"]
     end)
     |> validate_config()
   end
 
-  @doc "A module's full name (`Elixir.MyApp.Repo`, `lists`) as it is typed in the form."
+  @doc """
+  A module's full name (`Elixir.MyApp.Repo`, `lists`) as it is typed in the form: `MyApp.Repo`
+  and `:lists` in Elixir syntax, `'Elixir.MyApp.Repo'` and `lists` in Erlang syntax.
+  """
   @spec typed_module(String.t() | nil) :: String.t() | nil
   def typed_module(nil), do: nil
-  def typed_module("Elixir." <> elixir), do: elixir
-  def typed_module(erlang), do: ":" <> erlang
+
+  def typed_module(name) do
+    case {TermSyntax.current(), name} do
+      {:erlang, name} -> erlang_atom(name)
+      {:elixir, "Elixir." <> elixir} -> elixir
+      {:elixir, erlang} -> ":" <> erlang
+    end
+  end
+
+  @doc "A function's name as it is typed in the form: quoted in Erlang syntax when it has to be."
+  @spec typed_function(String.t()) :: String.t()
+  def typed_function(name),
+    do: if(TermSyntax.current() == :erlang, do: erlang_atom(name), else: name)
+
+  @doc "An Elixir and an Erlang module as `typed_module/1` writes them, for a hint."
+  @spec module_examples() :: String.t()
+  def module_examples, do: "#{typed_module("Elixir.MyApp.Repo")} or #{typed_module("lists")}"
 
   @doc "The pids in the form's `pids` text, or in what a tampered param sent in its place."
   @spec split_pids(term()) :: [String.t()]
@@ -133,7 +152,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
   defp config_attrs(%__MODULE__{} = params) do
     %{
       module: params.module && Config.module_name(params.module),
-      function: params.function || "_",
+      function: (params.function && Config.function_name(params.function)) || "_",
       arity: params.arity,
       processes: params.processes,
       pids: pids(params),
@@ -145,6 +164,15 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
       max_rate: params.max_rate,
       max_time_ms: time_ms(params.max_time, params.max_time_unit)
     }
+  end
+
+  # shortcut: a reserved word (`end`) stays unquoted, quote from the atom if one is ever traced.
+  defp erlang_atom(name) do
+    if name =~ ~r/^[a-z][\w@]*$/ do
+      name
+    else
+      name |> String.to_charlist() |> :io_lib.write_string(?') |> IO.chardata_to_string()
+    end
   end
 
   # The hidden pids input keeps its text for another process set; the config must not.

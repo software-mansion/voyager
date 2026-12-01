@@ -3,7 +3,8 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
   Owns the `suggestions` assign of the session parameters form: the modules, functions and
   processes matching what is typed, the process `query` and the registered names (`labels`)
   of the processes picked. A list is `nil` while closed, `:loading`, `:error` or its rows;
-  the functions are `:no_module` until the typed module is a loaded one.
+  the functions are `:no_module` until the typed module is a loaded one. `answers` holds the
+  text each list's rows answer, which lags behind the input while a lookup runs.
 
   Lookups run as `{:suggestions, list}` async tasks; the LiveView passes their results to
   `loaded/3`.
@@ -19,10 +20,18 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
   alias Voyager.Services.ProcessList
   alias Voyager.Services.RateLimiter
   alias Voyager.Services.Tracer.Config
+  alias VoyagerWeb.Formatters
   alias VoyagerWeb.FormSchemas.TraceConfigParams
 
   @lists [:modules, :functions, :processes]
-  @closed %{modules: nil, functions: :no_module, processes: nil, query: "", labels: %{}}
+  @closed %{
+    modules: nil,
+    functions: :no_module,
+    processes: nil,
+    query: "",
+    labels: %{},
+    answers: %{}
+  }
   @limit 10
   # A shorter query matches most pids, and every search walks all the node's processes.
   @min_query 2
@@ -109,20 +118,27 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
 
   def pick(socket, _form, _kind, _value), do: {%{}, socket}
 
-  @spec loaded(Socket.t(), atom(), {:ok, [row()] | atom()} | {:exit, term()}) :: Socket.t()
+  @spec loaded(Socket.t(), atom(), {:ok, {String.t(), [row()] | atom()}} | {:exit, term()}) ::
+          Socket.t()
   def loaded(socket, _list, {:exit, {:shutdown, :cancel}}), do: socket
-  def loaded(socket, list, {:ok, rows}), do: put(socket, list, rows)
+
+  def loaded(socket, list, {:ok, {text, rows}}) do
+    socket
+    |> put(list, rows)
+    |> put(:answers, Map.put(socket.assigns.suggestions.answers, list, text))
+  end
+
   def loaded(socket, list, {:exit, _reason}), do: put(socket, list, :error)
 
   defp lookup_modules(socket, ""), do: close(socket, :modules)
 
   defp lookup_modules(socket, typed) do
     node = socket.assigns.session.node
-    lookup(socket, :modules, fn -> modules(node, typed) end)
+    lookup(socket, :modules, typed, fn -> modules(node, typed) end)
   end
 
   defp modules(node, typed) do
-    case ModuleCatalog.modules(node, String.trim_leading(typed, ":")) do
+    case ModuleCatalog.modules(node, typed |> String.trim("'") |> String.trim_leading(":")) do
       {:ok, entries} ->
         entries
         |> Stream.reject(&(&1.traceability == :refused))
@@ -155,7 +171,7 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
 
       module_name ->
         node = socket.assigns.session.node
-        lookup(socket, :functions, fn -> functions(node, module_name, filter) end)
+        lookup(socket, :functions, filter, fn -> functions(node, module_name, filter) end)
     end
   end
 
@@ -163,11 +179,13 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
   defp functions(node, module_name, filter) do
     with {:ok, modules} <- ModuleCatalog.modules(node),
          %{module: module} <- Enum.find(modules, &(&1.name == module_name)),
-         {:ok, entries} <- ModuleCatalog.functions(node, module, filter) do
+         {:ok, entries} <- ModuleCatalog.functions(node, module, String.trim(filter, "'")) do
       for %{name: name, arity: arity, exported?: exported?} <- Enum.take(entries, @limit) do
+        function = TraceConfigParams.typed_function(Atom.to_string(name))
+
         %{
-          value: "#{name}/#{arity}",
-          fill: Atom.to_string(name),
+          value: "#{function}/#{arity}",
+          fill: function,
           arity: arity,
           private?: not exported?,
           hint: nil,
@@ -196,11 +214,23 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
       # Rows of an older query must not be picked for this one.
       socket
       |> put(:processes, :loading)
-      |> lookup(:processes, fn -> processes(node, search) end)
+      |> lookup(:processes, search, fn -> processes(node, search) end)
     end
   end
 
+  # A pid typed in full can always be added: the search may fail or leave its process out.
   defp processes(node, search) do
+    typed =
+      for pid <- [search], Voyager.Pid.parse(pid), do: process_row(pid, nil, "as typed")
+
+    case found_processes(node, search) do
+      :error when typed == [] -> :error
+      :error -> typed
+      found -> Enum.uniq_by(found ++ typed, & &1.value)
+    end
+  end
+
+  defp found_processes(node, search) do
     scan = fn ->
       ProcessList.top(
         node,
@@ -215,32 +245,31 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
 
     case RateLimiter.run(:high, scan) do
       {:ok, {:ok, {entries, _scanned}}, _elapsed_us} ->
-        for %{pid: pid} = entry <- entries do
-          %{
-            value: Voyager.Pid.format(pid),
-            fill: "",
-            hint: registered_name(entry[:registered_name]),
-            note: nil
-          }
-        end
+        for %{pid: pid} = entry <- entries,
+            do:
+              process_row(Voyager.Pid.format(pid), registered_name(entry[:registered_name]), nil)
 
       _failed_or_rate_limited ->
         :error
     end
   end
 
+  defp process_row(pid, name, note), do: %{value: pid, fill: "", hint: name, note: note}
+
   # The agent sends `[]` for a process with no name.
-  defp registered_name(name) when is_atom(name) and not is_nil(name), do: inspect(name)
+  defp registered_name(name) when is_atom(name) and not is_nil(name),
+    do: Formatters.format_term(name)
+
   defp registered_name(_unregistered), do: nil
 
   # The shown rows stay until the new ones arrive, so the list does not blink on every key.
-  defp lookup(socket, list, fun) do
+  defp lookup(socket, list, text, fun) do
     shown = socket.assigns.suggestions[list]
 
     socket
     |> put(list, if(is_list(shown), do: shown, else: :loading))
     |> cancel_async({:suggestions, list})
-    |> start_async({:suggestions, list}, fun)
+    |> start_async({:suggestions, list}, fn -> {text, fun.()} end)
   end
 
   defp close(socket, list) do

@@ -37,6 +37,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         processes: @processes,
         selected: selected,
         pids: form[:pids].value |> TraceConfigParams.split_pids() |> Enum.uniq(),
+        module_examples: TraceConfigParams.module_examples(),
         return_trace?: Form.normalize_value("checkbox", form[:return_trace].value)
       )
 
@@ -86,9 +87,10 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                   id="suggest-module"
                   field={@form[:module]}
                   label="Module"
-                  placeholder="MyApp.Repo or :lists"
+                  placeholder={@module_examples}
                   kind="module"
                   rows={@suggestions.modules}
+                  answers={@suggestions.answers[:modules]}
                   empty="No matching modules"
                   on_pick={@on_pick}
                   class="col-span-2"
@@ -100,6 +102,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                   placeholder="any"
                   kind="function"
                   rows={@suggestions.functions}
+                  answers={@suggestions.answers[:functions]}
                   empty="No matching functions"
                   on_pick={@on_pick}
                   class="col-span-2"
@@ -108,7 +111,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
               </div>
             </section>
             <div class="grid gap-x-12 gap-y-12 lg:grid-cols-2">
-              <div class="space-y-10">
+              <div class="min-w-0 space-y-10">
                 <section>
                   <.section_title>Where</.section_title>
                   <div class="grid grid-cols-2 gap-3">
@@ -135,28 +138,6 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                     </label>
                   </div>
                   <div class={["mt-4", @selected != "pids" && "hidden"]}>
-                    <ul
-                      :if={@pids != []}
-                      id="config-pids-chips"
-                      aria-label="Selected processes"
-                      class="mb-3 flex flex-wrap gap-1.5"
-                    >
-                      <li :for={pid <- @pids} class="badge badge-outline font-mono gap-1.5">
-                        {pid}
-                        <span :if={@suggestions.labels[pid]} class="text-base-content/60 truncate">
-                          {@suggestions.labels[pid]}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={"Remove #{pid}"}
-                          phx-click={@on_remove_process}
-                          phx-value-pid={pid}
-                          class="hover:text-error"
-                        >
-                          <.icon name="icon-x" class="size-3" />
-                        </button>
-                      </li>
-                    </ul>
                     <.suggest
                       id="suggest-process"
                       name="process_query"
@@ -165,11 +146,42 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                       placeholder="Registered name or pid"
                       kind="process"
                       rows={@suggestions.processes}
+                      answers={@suggestions.answers[:processes]}
                       empty="No matching processes"
                       on_pick={@on_pick}
                       debounce="300"
-                      enter_picks
+                      never_submits
+                      above
                     />
+                    <ul
+                      :if={@pids != []}
+                      id="config-pids-chips"
+                      aria-label="Selected processes"
+                      class="mt-3 flex flex-wrap gap-1.5"
+                    >
+                      <li
+                        :for={pid <- @pids}
+                        class="border-base-content/70 bg-base-200 inline-flex max-w-full items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs"
+                      >
+                        <.display_pid pid={pid} />
+                        <span
+                          :if={@suggestions.labels[pid]}
+                          title={@suggestions.labels[pid]}
+                          class="font-mono text-base-content/60 truncate"
+                        >
+                          {@suggestions.labels[pid]}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={"Remove #{pid}"}
+                          phx-click={@on_remove_process}
+                          phx-value-pid={pid}
+                          class="flex shrink-0 hover:text-error"
+                        >
+                          <.icon name="icon-x" class="size-3" />
+                        </button>
+                      </li>
+                    </ul>
                     <%!-- Not type="hidden": LiveView counts that as used and would show its error before a submit. --%>
                     <.input field={@form[:pids]} class="hidden" />
                   </div>
@@ -397,7 +409,9 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
   attr :placeholder, :string, default: nil
   attr :class, :string, default: nil
   attr :debounce, :string, default: "200"
-  attr :enter_picks, :boolean, default: false, doc: "Enter picks the top row and never submits"
+  attr :answers, :string, default: nil, doc: "the text the rows answer"
+  attr :never_submits, :boolean, default: false, doc: "Enter with no row to pick does nothing"
+  attr :above, :boolean, default: false, doc: "the list opens above the input, best row lowest"
 
   defp suggest(assigns) do
     {rows, status, message} =
@@ -422,61 +436,74 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
     <div
       id={@id}
       phx-hook=".Suggest"
-      data-enter-picks={@enter_picks}
-      class={["group relative", @class]}
+      data-never-submits={@never_submits}
+      data-above={@above}
+      class={["group", @class]}
     >
       <label for={@input_id} class="mb-1 block text-sm font-medium">{@label}</label>
-      <.input
-        field={@field}
-        id={@input_id}
-        name={@name}
-        value={@value}
-        class="font-mono"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-controls={"#{@id}-list"}
-        aria-expanded="false"
-        autocomplete="off"
-        placeholder={@placeholder}
-        phx-debounce={@debounce}
-        float_errors
-      />
-      <ul
-        :if={@rows}
-        id={"#{@id}-list"}
-        role="listbox"
-        aria-label={"#{@label} suggestions"}
-        data-query={@value}
-        class="bg-base-100 border-base-300 rounded-box absolute top-full right-0 left-0 z-40 mt-1 hidden max-h-72 overflow-y-auto border p-1 shadow-lg group-focus-within:block"
-      >
-        <li
-          :if={@status}
-          id={"#{@id}-#{@status}"}
-          role="presentation"
-          class="text-base-content/60 px-3 py-2 text-sm"
+      <div class="relative">
+        <.input
+          field={@field}
+          id={@input_id}
+          name={@name}
+          value={@value}
+          class="font-mono"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls={"#{@id}-list"}
+          aria-expanded="false"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder={@placeholder}
+          phx-debounce={@debounce}
+          float_errors
+        />
+        <ul
+          :if={@rows}
+          id={"#{@id}-list"}
+          role="listbox"
+          aria-label={"#{@label} suggestions"}
+          data-answers={@answers}
+          class={[
+            "bg-base-100 border-base-300 rounded-box absolute right-0 left-0 z-40 hidden flex-col border p-1 shadow-lg group-focus-within:flex",
+            if(@above, do: "bottom-full mb-1 flex-col-reverse", else: "top-full mt-1")
+          ]}
         >
-          {@message}
-        </li>
-        <li :for={{row, index} <- @rows} role="presentation">
-          <button
-            type="button"
-            id={"#{@id}-row-#{index}"}
-            role="option"
-            tabindex="-1"
-            data-fill={row.fill}
-            phx-click={@on_pick}
-            phx-value-kind={@kind}
-            phx-value-pick={row.value}
-            class="font-mono flex w-full items-center gap-3 rounded px-3 py-1.5 text-left text-sm aria-selected:bg-base-200 hover:bg-base-200"
+          <li
+            :if={@status}
+            id={"#{@id}-#{@status}"}
+            role="presentation"
+            class="text-base-content/60 px-3 py-2 text-sm"
           >
-            <span class="truncate">{row.value}</span>
-            <span :if={row.hint} class="text-base-content/60 truncate">{row.hint}</span>
-            <span :if={row.note} class="badge badge-ghost badge-sm font-sans ml-auto shrink-0">
-              {row.note}
-            </span>
-          </button>
-        </li>
-      </ul>
+            {@message}
+          </li>
+          <li :for={{row, index} <- @rows} role="presentation">
+            <button
+              type="button"
+              id={"#{@id}-row-#{index}"}
+              role="option"
+              tabindex="-1"
+              data-fill={row.fill}
+              phx-click={@on_pick}
+              phx-value-kind={@kind}
+              phx-value-pick={row.value}
+              class="group/row font-mono flex w-full items-center gap-3 rounded px-3 py-1.5 text-left text-sm aria-selected:bg-base-200 hover:bg-base-200"
+            >
+              <span class="truncate">{row.value}</span>
+              <span :if={row.hint} class="text-base-content/60 truncate">{row.hint}</span>
+              <span class="font-sans ml-auto flex shrink-0 items-center gap-2">
+                <span :if={row.note} class="badge badge-ghost badge-sm">{row.note}</span>
+                <kbd
+                  aria-hidden="true"
+                  class="kbd kbd-xs hidden group-aria-selected/row:inline-flex"
+                >
+                  ↵
+                </kbd>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </div>
     </div>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".Suggest">
       // Drives a suggestion list from its text input: arrows, Enter, Escape and filling the pick.
@@ -484,6 +511,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         mounted() {
           this.active = -1
           this.closed = false
+          this.typed = false
           this.el.addEventListener("keydown", (e) => this.onKeydown(e))
           // WebKit moves focus off the input on mousedown, which would close the list before the click.
           this.el.addEventListener("mousedown", (e) => {
@@ -493,12 +521,14 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
             const row = e.target.closest("[role=option]")
             if (row) this.fill(row)
           })
+          this.el.addEventListener("input", () => (this.typed = true))
           for (const event of ["focusin", "focusout", "input"]) {
             this.el.addEventListener(event, () => this.toggle(false))
           }
         },
         updated() {
-          this.active = Math.min(this.active, this.rows().length - 1)
+          this.typed = false
+          this.active = Math.min(Math.max(this.active, this.rest()), this.rows().length - 1)
           this.paint()
         },
         input() {
@@ -510,13 +540,24 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         rows() {
           return Array.from(this.el.querySelectorAll("[role=option]"))
         },
+        // Enter picks the top row of typed text; a blank field has to keep saving the form.
+        rest() {
+          return this.input().value.trim() ? 0 : -1
+        },
+        // Rows for an older text stay up until the debounced one is answered.
+        stale() {
+          return this.list()?.dataset.answers !== this.input().value.trim()
+        },
+        target() {
+          return this.stale() ? undefined : this.rows()[this.active]
+        },
         open() {
           const list = this.list()
           return !!list && list.offsetParent !== null
         },
         toggle(closed) {
           this.closed = closed
-          this.active = -1
+          this.active = this.rest()
           this.paint()
         },
         fill(row) {
@@ -531,7 +572,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
           const list = this.list()
           if (list) list.style.display = this.closed ? "none" : ""
           const input = this.input()
-          const active = this.rows()[this.active]
+          const active = this.target()
           this.rows().forEach((row) => row.setAttribute("aria-selected", row === active))
           input.setAttribute("aria-expanded", this.open())
           if (active) {
@@ -547,17 +588,16 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
             if (!rows.length) return
             e.preventDefault()
             this.closed = false
-            this.active =
-              e.key === "ArrowDown"
-                ? (this.active + 1) % rows.length
-                : (this.active <= 0 ? rows.length : this.active) - 1
+            const forward = (e.key === "ArrowDown") !== ("above" in this.el.dataset)
+            this.active = forward
+              ? (this.active + 1) % rows.length
+              : (this.active <= 0 ? rows.length : this.active) - 1
             this.paint()
           } else if (e.key === "Enter") {
-            const enterPicks = "enterPicks" in this.el.dataset
-            // Rows for an older query stay up until the debounced one is answered.
-            const top = this.list()?.dataset.query === this.input().value && rows[Math.max(this.active, 0)]
-            const row = this.open() && (enterPicks ? top : rows[this.active])
-            if (enterPicks || row) e.preventDefault()
+            const open = this.open()
+            const row = open && this.target()
+            const waiting = this.typed || (open && this.stale())
+            if (row || waiting || "neverSubmits" in this.el.dataset) e.preventDefault()
             if (row) row.click()
           } else if (e.key === "Escape" && this.open()) {
             e.stopPropagation()

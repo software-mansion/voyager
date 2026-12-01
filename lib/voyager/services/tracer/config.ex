@@ -58,12 +58,13 @@ defmodule Voyager.Services.Tracer.Config do
   end
 
   @doc """
-  The `module` the agent takes for a typed name: `MyApp.Repo` becomes `Elixir.MyApp.Repo`,
-  `:lists` becomes `lists`. `nil` when it is neither an Elixir nor an Erlang module name.
+  The `module` the agent takes for a typed name: `MyApp.Repo` and `'Elixir.MyApp.Repo'` become
+  `Elixir.MyApp.Repo`, `:lists` becomes `lists`. `nil` when it is neither an Elixir nor an
+  Erlang module name.
   """
   @spec module_name(String.t()) :: String.t() | nil
   def module_name(module) when is_binary(module) do
-    module = String.trim(module)
+    module = module |> String.trim() |> unquoted()
 
     case {Regex.run(@elixir_module, module, capture: :all_but_first),
           Regex.run(@erlang_module, module, capture: :all_but_first)} do
@@ -72,6 +73,12 @@ defmodule Voyager.Services.Tracer.Config do
       {nil, nil} -> nil
     end
   end
+
+  @doc "The `function` the agent takes for a typed name: `'leap_year?'` loses its Erlang quotes."
+  @spec function_name(String.t()) :: String.t()
+  def function_name(function) when is_binary(function), do: unquoted(function)
+
+  defp unquoted(name), do: Regex.replace(~r/^'(.*)'$/, name, "\\1")
 
   @doc "Loads a stored config map, returning `nil` when empty or incompatible with this schema."
   @spec from_stored(map() | nil) :: t() | nil
