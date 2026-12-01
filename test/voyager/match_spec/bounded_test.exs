@@ -25,6 +25,27 @@ defmodule Voyager.MatchSpec.BoundedTest do
     assert_receive {:DOWN, ^ref, :process, ^pid, :noproc}
   end
 
+  test "run/1 starts a parse only after the one before it ends" do
+    test_pid = self()
+
+    first =
+      Task.async(fn ->
+        Bounded.run(fn ->
+          send(test_pid, {:started, self()})
+          receive do: (:go -> :first)
+        end)
+      end)
+
+    assert_receive {:started, parse}
+    second = Task.async(fn -> Bounded.run(fn -> send(test_pid, :second_started) end) end)
+    refute_receive :second_started
+
+    send(parse, :go)
+    assert_receive :second_started
+    assert Task.await(first) == :first
+    assert Task.await(second) == :second_started
+  end
+
   test "skips the parse of a caller that died while queued" do
     {caller, ref} = spawn_monitor(fn -> :ok end)
     assert_receive {:DOWN, ^ref, :process, ^caller, :normal}
