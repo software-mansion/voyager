@@ -12,6 +12,7 @@ defmodule Voyager.Services.DemoNode do
   alias Voyager.NodeSession
   alias Voyager.Queries.Connections, as: ConnectionQueries
   alias Voyager.Queries.SshConnections, as: SshConnectionQueries
+  alias Voyager.Services.Tracer
   alias Voyager.Settings
 
   require Logger
@@ -23,6 +24,15 @@ defmodule Voyager.Services.DemoNode do
   @node_name "#{@name}@#{@host}"
   @idle_timeout :timer.minutes(5)
   @load_timeout :timer.seconds(30)
+  @trace_attrs %{
+    module: "Elixir.TracingDemo.Signal",
+    function: "pulse",
+    arity: 1,
+    processes: :all,
+    capture: :args,
+    max_time_ms: :timer.minutes(15),
+    return_trace: true
+  }
 
   @type params :: %{node_name: String.t(), cookie: String.t()}
   @type offer :: :hidden | :sticky | :dismissible
@@ -146,6 +156,10 @@ defmodule Voyager.Services.DemoNode do
     Voyager.Telemetry.dispatch!("voyager.demo.connect",
       measurements: %{time_to_connect_ms: since(state.started_ms)}
     )
+
+    with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, :ui) do
+      Logger.warning("Demo tracing session failed to start: #{inspect(reason)}")
+    end
 
     {:noreply, %{state | timer: nil}}
   end

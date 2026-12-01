@@ -9,6 +9,7 @@ defmodule Voyager.Services.DemoNodeTest do
   alias Voyager.NodeSession
   alias Voyager.Queries.Connections, as: ConnectionQueries
   alias Voyager.Services.DemoNode
+  alias Voyager.Services.Tracer
 
   @node :"voyager_demo@127.0.0.1"
 
@@ -95,6 +96,7 @@ defmodule Voyager.Services.DemoNodeTest do
     assert List.keymember?(apps, :supervision_tree_demo, 0)
     assert is_pid(:peer.call(peer, Process, :whereis, [SupervisionTreeDemo.Supervisor]))
     assert is_reference(:peer.call(peer, :ets, :whereis, [:kv_set]))
+    assert is_pid(:peer.call(peer, Process, :whereis, [TracingDemo.Emitter]))
   end
 
   test "a second start replaces the running node with a new cookie" do
@@ -178,6 +180,7 @@ defmodule Voyager.Services.DemoNodeTest do
     refute DemoNode.running?()
   end
 
+  @tag :capture_log
   test "connecting to the demo node cancels the idle timeout" do
     start_demo_node!()
     {:ok, _params} = DemoNode.start()
@@ -215,6 +218,15 @@ defmodule Voyager.Services.DemoNodeTest do
     assert DemoNode.connect() == :ok
     assert %NodeSession.Session{node: @node} = NodeSession.current()
     assert ConnectionQueries.all() == []
+
+    _ = :sys.get_state(DemoNode)
+
+    assert %{
+             status: :running,
+             save: false,
+             node: @node,
+             config: %{module: "Elixir.TracingDemo.Signal", function: "pulse", arity: 1}
+           } = Tracer.active()
 
     :ok = NodeSession.disconnect()
   end

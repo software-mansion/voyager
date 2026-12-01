@@ -20,6 +20,11 @@ defmodule Voyager.MCP.Tools.StartDemo do
   stalled process with a queued mailbox, a GenServer with a large state,
   processes with links, monitors, a port and a socket, and ETS tables of every
   type and protection.
+
+  Connecting to the demo starts an unsaved tracing session on
+  `TracingDemo.Signal.pulse/1`, which the demo calls at a varying rate; it stops
+  after 15 minutes. Read it with `trace_history` or `trace_watch`. Only one
+  session runs at a time, so call `trace_stop` before `create_trace_session`.
   """
 
   use Anubis.Server.Component, type: :tool
