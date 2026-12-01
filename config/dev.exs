@@ -29,6 +29,8 @@ config :voyager, VoyagerWeb.Endpoint,
 
 config :voyager, dev_routes: true
 
+config :voyager, :website_url, "http://localhost:4321"
+
 config :logger, :default_formatter, format: "[$level] $message\n"
 
 config :phoenix, :stacktrace_depth, 20

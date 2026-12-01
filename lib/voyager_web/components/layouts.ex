@@ -8,6 +8,7 @@ defmodule VoyagerWeb.Layouts do
   embed_templates "layouts/*"
 
   alias Voyager.NodeSession.Session
+  alias VoyagerWeb.Components.SurveyComponents
 
   @doc """
   Renders the connect layout — bare full-screen wrapper with no application
@@ -53,9 +54,24 @@ defmodule VoyagerWeb.Layouts do
       session={@session}
       mcp_status={assigns[:mcp_status]}
       tracing_session={assigns[:tracing_session]}
+      survey_completed?={assigns[:survey_completed?]}
     >
       {@inner_content}
     </VoyagerWeb.Components.Shell.shell>
+    <SurveyComponents.feedback_modal
+      :if={assigns[:feedback_open?]}
+      survey_pending?={!@survey_completed?}
+      on_survey="open-survey"
+      on_close="close-feedback"
+    />
+    <SurveyComponents.survey_modal
+      :if={assigns[:survey_open?]}
+      form={@survey_form}
+      status={@survey_status}
+      on_change="validate-survey"
+      on_submit="submit-survey"
+      on_close="close-survey"
+    />
     <.onboarding_modal show={assigns[:show_onboarding?]} />
     <.app_update_modal :if={!assigns[:show_onboarding?]} update={assigns[:app_update]} />
     """

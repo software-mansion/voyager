@@ -6,6 +6,8 @@ config :voyager,
 
 config :voyager, :terms_of_service_url, "https://swmansion.com/legal/voyager/terms-of-service/"
 
+config :voyager, :website_url, "https://voyager.swmansion.com"
+
 config :voyager, :dev_build?, System.get_env("VOYAGER_DEV_BUILD") in ~w(1 true)
 
 config :voyager, VoyagerWeb.Endpoint,

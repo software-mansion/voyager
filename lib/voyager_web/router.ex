@@ -49,7 +49,8 @@ defmodule VoyagerWeb.Router do
         VoyagerWeb.Hooks.OnboardingHook,
         VoyagerWeb.Hooks.McpStatusHook,
         VoyagerWeb.Hooks.TracingStatusHook,
-        VoyagerWeb.Hooks.AppUpdateHook
+        VoyagerWeb.Hooks.AppUpdateHook,
+        VoyagerWeb.Hooks.SurveyHook
       ] do
       live "/node/:node", NodeInfoLive, :index
       live "/node/:node/supervision-tree", SupervisionTreeLive, :index

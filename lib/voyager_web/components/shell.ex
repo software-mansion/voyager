@@ -7,6 +7,7 @@ defmodule VoyagerWeb.Components.Shell do
 
   alias Voyager.NodeSession.Session
   alias Voyager.Services.Tracer
+  alias VoyagerWeb.Components.SurveyComponents
   alias VoyagerWeb.Components.TracingComponents
   alias VoyagerWeb.Formatters
   alias VoyagerWeb.Hooks.UrlHook
@@ -15,6 +16,7 @@ defmodule VoyagerWeb.Components.Shell do
   attr :session, Session, required: true
   attr :mcp_status, :map, default: %{alive?: false, url: nil}
   attr :tracing_session, Tracer.Session, default: nil
+  attr :survey_completed?, :boolean, default: false
   slot :inner_block, required: true
 
   def shell(assigns) do
@@ -29,6 +31,7 @@ defmodule VoyagerWeb.Components.Shell do
             session={@session}
             mcp_status={@mcp_status}
             tracing_running?={match?(%Tracer.Session{status: :running}, @tracing_session)}
+            survey_completed?={@survey_completed?}
           />
 
           <main class="min-w-lg relative flex-1 overflow-y-auto">
@@ -182,29 +185,6 @@ defmodule VoyagerWeb.Components.Shell do
     """
   end
 
-  @feedback_url "https://github.com/software-mansion/voyager/issues/new/choose"
-
-  defp feedback_link(assigns) do
-    assigns = assign(assigns, :feedback_url, @feedback_url)
-
-    ~H"""
-    <.tooltip id="sidebar-feedback-tip" position="top" class="w-full">
-      <a
-        id="sidebar-feedback"
-        href={@feedback_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Feedback"
-        class="sidebar-nav-row text-base-content/70 flex w-full items-center justify-start gap-2 rounded-md px-2 py-1.5 hover:text-base-content"
-      >
-        <.icon name="icon-message-square-share" class="toolbar-icon shrink-0" />
-        <span class="sidebar-label font-mono truncate text-xs">Feedback</span>
-      </a>
-      <:content>Share your feedback with us here!</:content>
-    </.tooltip>
-    """
-  end
-
   attr :status, :map, required: true
 
   defp mcp_status_indicator(assigns) do
@@ -270,6 +250,7 @@ defmodule VoyagerWeb.Components.Shell do
   attr :session, Session, required: true
   attr :mcp_status, :map, default: %{alive?: false, url: nil}
   attr :tracing_running?, :boolean, default: false
+  attr :survey_completed?, :boolean, default: false
 
   defp sidebar(assigns) do
     ~H"""
@@ -310,7 +291,7 @@ defmodule VoyagerWeb.Components.Shell do
       </ul>
 
       <div class="mb-2.5 flex flex-none flex-col p-3 pb-0">
-        <.feedback_link />
+        <SurveyComponents.feedback_link on_open="open-feedback" survey_pending?={!@survey_completed?} />
       </div>
 
       <div class="border-base-content/10 border-t mx-[length:var(--sidebar-compact-pad)]"></div>
