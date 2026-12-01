@@ -7,21 +7,11 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   use VoyagerWeb, :component
 
-  alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Session
   alias VoyagerWeb.Components.TracingComponents
   alias VoyagerWeb.Formatters
-
-  @doc "Whether `item` (the active session or a listed saved one) traced a node other than `connected_node`."
-  @spec other_node?(Session.t() | TraceSessionQueries.listed(), String.t()) :: boolean()
-  def other_node?(item, connected_node) do
-    case item_node(item) do
-      nil -> false
-      node -> node != connected_node
-    end
-  end
 
   attr :count, :integer, required: true
   attr :busy?, :boolean, required: true
@@ -75,96 +65,95 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
     ~H"""
     <div id="node-filter" class="min-h-7 flex flex-wrap items-center gap-2">
-      <%= if @node_filter == "all" do %>
-        <details
-          id="node-picker"
-          phx-mounted={JS.ignore_attributes("open")}
-          phx-click-away={JS.remove_attribute("open")}
-          class="dropdown"
+      <details
+        :if={@node_filter == "all"}
+        id="node-picker"
+        phx-mounted={JS.ignore_attributes("open")}
+        phx-click-away={JS.remove_attribute("open")}
+        class="dropdown"
+      >
+        <summary
+          id="node-picker-trigger"
+          phx-keydown={JS.remove_attribute("open", to: "#node-picker")}
+          phx-key="Escape"
+          class="btn btn-sm btn-ghost border-base-300 list-none gap-1.5 border font-normal"
         >
-          <summary
-            id="node-picker-trigger"
-            phx-keydown={JS.remove_attribute("open", to: "#node-picker")}
-            phx-key="Escape"
-            class="btn btn-sm btn-ghost border-base-300 list-none gap-1.5 border font-normal"
-          >
-            <.icon name="icon-network" class="size-3.5 -rotate-90 opacity-60" />
-            <span>All nodes</span>
-            <.icon name="icon-chevron-right" class="size-3 rotate-90 opacity-60" />
-          </summary>
-          <ul
-            phx-click={JS.remove_attribute("open", to: "#node-picker")}
-            class="dropdown-content menu bg-base-100 rounded-box border-base-200 z-20 mt-1 w-72 border p-1.5 shadow-lg"
-          >
-            <li class="menu-title font-mono tracking-label px-2 text-xs uppercase">Filter by node</li>
-            <li>
-              <button
-                type="button"
-                id="node-filter-all"
-                phx-click={@on_filter}
-                phx-value-node="all"
-                class="menu-active flex items-center gap-2"
-              >
-                <span class="flex-1 text-left text-xs">All nodes</span>
-                <span class="font-mono text-base-content/60 text-xs tabular-nums">
-                  {Formatters.format_integer(@total_history)}
-                </span>
-              </button>
-            </li>
-            <li :for={{node, count} <- @nodes}>
-              <button
-                type="button"
-                phx-click={@on_filter}
-                phx-value-node={node}
-                data-filter-node={node}
-                class="flex items-center gap-2"
-              >
-                <span class="font-mono min-w-0 flex-1 truncate text-left text-xs">{node}</span>
-                <span
-                  :if={node == @connected_node}
-                  class="badge badge-xs badge-soft badge-success shrink-0"
-                >
-                  connected
-                </span>
-                <span class="font-mono text-base-content/60 shrink-0 text-xs tabular-nums">
-                  {Formatters.format_integer(count)}
-                </span>
-              </button>
-            </li>
-          </ul>
-        </details>
-      <% else %>
-        <span
-          id="node-filter-chip"
-          class="border-base-300 bg-base-200 flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border py-0.5 pr-0.5 pl-2"
+          <.icon name="icon-network" class="size-3.5 -rotate-90 opacity-60" />
+          <span>All nodes</span>
+          <.icon name="icon-chevron-right" class="size-3 rotate-90 opacity-60" />
+        </summary>
+        <ul
+          phx-click={JS.remove_attribute("open", to: "#node-picker")}
+          class="dropdown-content menu bg-base-100 rounded-box border-base-200 z-20 mt-1 w-72 border p-1.5 shadow-lg"
         >
-          <span class="font-mono tracking-label text-base-content/50 shrink-0 text-xs font-semibold uppercase">
-            Node
-          </span>
-          <span class="font-mono text-base-content/90 min-w-0 truncate text-xs">{@node_filter}</span>
-          <button
-            type="button"
-            id="node-filter-clear"
-            phx-click={@on_filter}
-            phx-value-node="all"
-            aria-label="Show sessions from all nodes"
-            title="Show all nodes"
-            class="btn btn-ghost btn-xs btn-square text-base-content/60 hover:text-base-content"
-          >
-            <.icon name="icon-x" class="size-3" />
-          </button>
+          <li class="menu-title font-mono tracking-label px-2 text-xs uppercase">Filter by node</li>
+          <li>
+            <button
+              type="button"
+              id="node-filter-all"
+              phx-click={@on_filter}
+              phx-value-node="all"
+              class="menu-active flex items-center gap-2"
+            >
+              <span class="flex-1 text-left text-xs">All nodes</span>
+              <span class="font-mono text-base-content/60 text-xs tabular-nums">
+                {Formatters.format_integer(@total_history)}
+              </span>
+            </button>
+          </li>
+          <li :for={{node, count} <- @nodes}>
+            <button
+              type="button"
+              phx-click={@on_filter}
+              phx-value-node={node}
+              data-filter-node={node}
+              class="flex items-center gap-2"
+            >
+              <span class="font-mono min-w-0 flex-1 truncate text-left text-xs">{node}</span>
+              <span
+                :if={node == @connected_node}
+                class="badge badge-xs badge-soft badge-success shrink-0"
+              >
+                connected
+              </span>
+              <span class="font-mono text-base-content/60 shrink-0 text-xs tabular-nums">
+                {Formatters.format_integer(count)}
+              </span>
+            </button>
+          </li>
+        </ul>
+      </details>
+      <span
+        :if={@node_filter != "all"}
+        id="node-filter-chip"
+        class="border-base-300 bg-base-200 flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border py-0.5 pr-0.5 pl-2"
+      >
+        <span class="font-mono tracking-label text-base-content/50 shrink-0 text-xs font-semibold uppercase">
+          Node
         </span>
+        <span class="font-mono text-base-content/90 min-w-0 truncate text-xs">{@node_filter}</span>
         <button
-          :if={@node_filter != @connected_node}
           type="button"
-          id="node-filter-connected"
+          id="node-filter-clear"
           phx-click={@on_filter}
-          phx-value-node={@connected_node}
-          class="btn btn-ghost btn-xs text-base-content/70"
+          phx-value-node="all"
+          aria-label="Show sessions from all nodes"
+          title="Show all nodes"
+          class="btn btn-ghost btn-xs btn-square text-base-content/60 hover:text-base-content"
         >
-          This node
+          <.icon name="icon-x" class="size-3" />
         </button>
-      <% end %>
+      </span>
+      <button
+        :if={@node_filter not in ["all", @connected_node]}
+        type="button"
+        id="node-filter-connected"
+        phx-click={@on_filter}
+        phx-value-node={@connected_node}
+        class="btn btn-ghost btn-xs text-base-content/70"
+      >
+        This node
+      </button>
     </div>
     """
   end
@@ -179,7 +168,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   def session_tile(assigns) do
     tone = TracingComponents.tone(assigns.item)
-    other_node? = other_node?(assigns.item, assigns.connected_node)
+    other_node? = TracingComponents.other_node?(assigns.item, assigns.connected_node)
     {module, function} = item_mfa_parts(assigns.item.config)
 
     assigns =
@@ -353,7 +342,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
   attr :busy?, :boolean, required: true
   attr :pending?, :boolean, required: true
   attr :connected_node, :string, required: true
-  attr :runtime_seconds, :integer, default: 0
+  attr :runtime_seconds, :integer, default: nil
   attr :storage_limit_mb, :integer, required: true
   attr :open_href, :string, required: true
   attr :on_stop, :string, required: true
@@ -364,7 +353,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   def overview_session_card(assigns) do
     tone = TracingComponents.tone(assigns.item)
-    other_node? = other_node?(assigns.item, assigns.connected_node)
+    other_node? = TracingComponents.other_node?(assigns.item, assigns.connected_node)
     {module, function} = item_mfa_parts(assigns.item.config)
 
     assigns =
@@ -539,41 +528,28 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       />
 
       <.overview_action
-        :if={!@active? and !@other_node? and @busy?}
-        id="load-session"
-        tip_id="load-busy-tip"
-        icon="icon-log-in"
-        label="Load into tracer"
-        tip="Stop the running session first"
-        aria-disabled="true"
-      />
-
-      <.overview_action
-        :if={!@active? and !@other_node? and !@busy?}
+        :if={!@active? and !@other_node?}
         id="load-session"
         icon="icon-log-in"
         label="Load into tracer"
-        phx-click={@on_load}
+        tip={if @busy?, do: "Stop the running session first"}
+        phx-click={!@busy? && @on_load}
+        aria-disabled={@busy? && "true"}
         disabled={@pending?}
       />
 
       <.overview_action
-        :if={!@active? and @other_node? and @busy?}
-        id="trace-here"
-        tip_id="copy-busy-tip"
-        icon="icon-copy"
-        label="Trace on this node"
-        tip="Stop the running session first"
-        aria-disabled="true"
-      />
-
-      <.overview_action
-        :if={!@active? and @other_node? and !@busy?}
+        :if={!@active? and @other_node?}
         id="trace-here"
         icon="icon-copy"
         label="Trace on this node"
-        tip={"New session on #{@connected_node} with these parameters"}
-        phx-click={@on_copy}
+        tip={
+          if @busy?,
+            do: "Stop the running session first",
+            else: "New session on #{@connected_node} with these parameters"
+        }
+        phx-click={!@busy? && @on_copy}
+        aria-disabled={@busy? && "true"}
         disabled={@pending?}
       />
 
@@ -623,7 +599,6 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
   end
 
   attr :id, :string, required: true
-  attr :tip_id, :string, default: nil
   attr :icon, :string, required: true
   attr :label, :string, required: true
   attr :tip, :string, default: nil
@@ -632,10 +607,8 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
   attr :rest, :global, include: ~w(disabled)
 
   defp overview_action(assigns) do
-    assigns = assign(assigns, :tip_id, assigns.tip_id || "#{assigns.id}-tip")
-
     ~H"""
-    <.tooltip id={@tip_id} position="bottom">
+    <.tooltip id={"#{@id}-tip"} position="bottom">
       <button
         type="button"
         id={@id}
@@ -658,7 +631,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   attr :item, :map, required: true
   attr :saved?, :boolean, required: true
-  attr :runtime_seconds, :integer, required: true
+  attr :runtime_seconds, :integer, default: nil
   attr :storage_limit_mb, :integer, required: true
 
   defp overview_totals(assigns) do
@@ -667,7 +640,10 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     assigns =
       assign(assigns,
         limit_bytes: limit_bytes,
-        storage_pct: storage_percent(assigns.item.bytes, limit_bytes)
+        storage_pct: storage_percent(assigns.item.bytes, limit_bytes),
+        runtime_unit:
+          assigns.runtime_seconds &&
+            "#{TracingComponents.format_elapsed(assigns.runtime_seconds)} run time"
       )
 
     ~H"""
@@ -691,7 +667,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
         id="total-runs"
         label="Runs"
         value={Formatters.format_integer(max(@item.runs, 1))}
-        unit={"#{TracingComponents.format_elapsed(@runtime_seconds)} run time"}
+        unit={@runtime_unit}
       />
       <.total_cell
         :if={@saved?}
@@ -797,18 +773,9 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   defp tile_ago(%{status: :running}, _now), do: "now"
 
-  defp tile_ago(item, now) do
-    ref = item.stopped_at || item.started_at || item.created_at
-    seconds = max(DateTime.diff(now, ref, :second), 0)
-
-    cond do
-      seconds < 60 -> "just now"
-      seconds < 3_600 -> "#{div(seconds, 60)} min ago"
-      seconds < 86_400 -> "#{div(seconds, 3_600)} h ago"
-      seconds < 172_800 -> "yesterday"
-      true -> "#{div(seconds, 86_400)} days ago"
-    end
-  end
+  defp tile_ago(item, now),
+    do:
+      Formatters.format_relative_time(item.stopped_at || item.started_at || item.created_at, now)
 
   defp empty_title("all", _connected_node), do: "No saved sessions yet"
   defp empty_title(node, node), do: "No sessions on this node yet"

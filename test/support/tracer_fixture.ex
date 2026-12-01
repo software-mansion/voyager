@@ -44,6 +44,19 @@ defmodule Voyager.Test.TracerFixture do
     :ok
   end
 
+  @doc "Kills the app's `Tracer` and returns once its supervisor has restarted it."
+  def restart_tracer! do
+    old = Process.whereis(Tracer)
+    Process.exit(old, :kill)
+
+    _ =
+      Stream.repeatedly(fn -> Process.whereis(Tracer) end)
+      |> Enum.find(&(&1 && &1 != old))
+      |> :sys.get_state()
+
+    :ok
+  end
+
   def create!(opts \\ []) do
     {:ok, session} = Tracer.create(:ui, opts)
     session

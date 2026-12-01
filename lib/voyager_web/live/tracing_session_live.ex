@@ -234,7 +234,7 @@ defmodule VoyagerWeb.TracingSessionLive do
     |> noreply()
   end
 
-  def handle_event("delete", _params, socket), do: noreply(socket)
+  def handle_event("delete", _params, socket), do: {:noreply, socket}
 
   def handle_event("edit-config", _params, %{assigns: %{editable?: true, pending: nil}} = socket) do
     form =
@@ -446,7 +446,7 @@ defmodule VoyagerWeb.TracingSessionLive do
   end
 
   def handle_info({:session_closed, id}, %{assigns: %{id: id, pending: :delete}} = socket),
-    do: noreply(socket)
+    do: {:noreply, socket}
 
   def handle_info({:session_closed, id}, %{assigns: %{id: id}} = socket) do
     socket
@@ -487,8 +487,11 @@ defmodule VoyagerWeb.TracingSessionLive do
   defp gone(%{assigns: %{id: id}} = socket) when id < 0,
     do: leave(socket, :info, "The tracing session was closed.")
 
-  defp gone(%{assigns: %{trace_session: %AsyncResult{result: %Session{config: nil}}}} = socket),
-    do: leave(socket, :info, "The tracing session was closed.")
+  defp gone(
+         %{assigns: %{trace_session: %AsyncResult{result: %Session{config: nil, seq: 0}}}} =
+           socket
+       ),
+       do: leave(socket, :info, "The tracing session was closed.")
 
   defp gone(socket), do: load(socket)
 
@@ -638,31 +641,22 @@ defmodule VoyagerWeb.TracingSessionLive do
   defp confirm_label(:load), do: "Load"
 
   defp stats(%Session{run_started_at: nil}, _rates, _now, _limit_mb), do: []
+  defp stats(%Session{config: nil}, _rates, _now, _limit_mb), do: []
   defp stats(session, rates, now, limit_mb), do: Stats.cells(session, rates, now, limit_mb)
 
-  defp format_error(:busy), do: "A tracing session is running. Stop it first."
-  defp format_error(:not_found), do: "No such tracing session."
-  defp format_error(:no_session), do: "This session is no longer active."
   defp format_error(:not_configured), do: "Set the session's parameters first."
-
-  defp format_error(:changed),
-    do: "The session was reconfigured or replaced meanwhile. Try again."
 
   defp format_error(:storage_limit),
     do: "Saved sessions use all their storage. Delete a saved session to resume."
 
   defp format_error({:refused, module}), do: "#{inspect(module)} cannot be traced."
   defp format_error({:not_loaded, module}), do: "#{inspect(module)} is not loaded on the node."
-  defp format_error(:timeout), do: "The node did not respond in time."
-  defp format_error(:noconnection), do: "Node is unreachable."
 
   defp format_error(reason) when reason in [:unknown_function, :no_function_matched],
     do: "No loaded function matches the traced pattern."
 
   defp format_error({:noproc, _pid}), do: "A traced process is no longer alive."
-  defp format_error(:invalid_pid), do: "A traced PID is not valid."
   defp format_error({:tracer_down, _reason}), do: "The remote tracer crashed."
-  defp format_error(:exit), do: "The tracer did not respond. Try again."
   defp format_error(%Ecto.Changeset{}), do: "These parameters are not valid."
-  defp format_error(reason), do: "Tracing failed: #{inspect(reason)}"
+  defp format_error(reason), do: TracingComponents.format_error(reason)
 end

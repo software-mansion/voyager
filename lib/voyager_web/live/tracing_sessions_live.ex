@@ -289,15 +289,15 @@ defmodule VoyagerWeb.TracingSessionsLive do
     do: {:noreply, socket}
 
   def handle_event("filter-node", %{"node" => node}, socket) do
-    connected = socket.assigns.session.node_name
+    current_url = socket.assigns.current_url
 
     url =
-      socket.assigns.current_url
-      |> drop_or_put("node", if(node == connected, do: nil, else: node))
-      |> URL.drop_query_param("session")
+      if node == socket.assigns.session.node_name,
+        do: URL.drop_query_param(current_url, "node"),
+        else: URL.put_query_param(current_url, "node", node)
 
     socket
-    |> push_patch(to: url)
+    |> push_patch(to: URL.drop_query_param(url, "session"))
     |> noreply()
   end
 
@@ -371,7 +371,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
     case selected_item(socket.assigns) do
       %{status: status, config: config} = item when status != :running ->
         other_node? =
-          TracingBrowserComponents.other_node?(item, socket.assigns.session.node_name)
+          TracingComponents.other_node?(item, socket.assigns.session.node_name)
 
         socket
         |> assign(:confirm, {:copy, {config, other_node?}})
@@ -471,6 +471,12 @@ defmodule VoyagerWeb.TracingSessionsLive do
     socket = assign(socket, :pending, nil)
 
     case result do
+      {:ok, {:error, :not_found}} ->
+        socket
+        |> reload_history()
+        |> put_flash(:error, format_error(:not_found))
+        |> noreply()
+
       {:ok, {:error, reason}} ->
         socket
         |> put_flash(:error, format_error(reason))
@@ -574,7 +580,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
     do: {:ok, session, :config_dropped}
 
   defp copy_config_to_node(node, %Config{} = config, _other_node?, session) do
-    case Tracer.configure(node, Map.from_struct(config), :ui) do
+    case Tracer.configure(node, Map.from_struct(config), :ui, session.id) do
       {:ok, configured} -> {:ok, configured}
       {:error, %Ecto.Changeset{}} -> {:ok, session, :config_dropped}
       {:error, reason} -> {:error, reason}
@@ -776,7 +782,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
         {id, nil}
 
       id > 0 ->
-        case TraceSessionQueries.find_listed(id, node_filter) do
+        case TraceSessionQueries.find_listed(id, query_node(node_filter)) do
           nil -> {default_selected_id(active, by_id), nil}
           row -> {row.id, row}
         end
@@ -824,19 +830,26 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp selected_item(%{selected_id: id, extra_selected: %{id: id} = extra}), do: extra
   defp selected_item(_assigns), do: nil
 
-  defp item_runtime_seconds(nil, _now), do: 0
-  defp item_runtime_seconds(%{started_at: nil}, _now), do: 0
-
   defp item_runtime_seconds(%Session{status: :running, run_started_at: %DateTime{} = at}, now),
     do: max(DateTime.diff(now, at, :second), 0)
 
+  # interrupt_running/0 stamps stopped_at at boot, so an interrupted span includes the downtime.
+  defp item_runtime_seconds(%{stop_reason: :interrupted}, _now), do: nil
+
   defp item_runtime_seconds(
-         %{started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
+         %Session{run_started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
          _now
        ),
        do: max(DateTime.diff(to, from, :second), 0)
 
-  defp item_runtime_seconds(_item, _now), do: 0
+  defp item_runtime_seconds(
+         %{runs: runs, started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
+         _now
+       )
+       when runs <= 1,
+       do: max(DateTime.diff(to, from, :second), 0)
+
+  defp item_runtime_seconds(_item, _now), do: nil
 
   defp displayed_count(assigns) do
     assigns.shown_history_count + if(assigns.active_session, do: 1, else: 0)
@@ -894,12 +907,18 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   defp parse_selected_id(_params), do: nil
 
-  defp drop_or_put(url, key, nil), do: URL.drop_query_param(url, key)
-  defp drop_or_put(url, key, value), do: URL.put_query_param(url, key, value)
+  defp format_error(%Ecto.Changeset{}), do: "The session could not be deleted."
 
-  defp format_error(:busy), do: "A tracing session is running. Stop it first."
-  defp format_error(:not_found), do: "No such tracing session."
-  defp format_error(:no_session), do: "This session is no longer active."
-  defp format_error(:exit), do: "The tracer did not respond. Try again."
-  defp format_error(reason), do: "Tracing failed: #{inspect(reason)}"
+  defp format_error({kind, _detail})
+       when kind in [
+              :erpc,
+              :remote_error,
+              :remote_exception,
+              :remote_exit,
+              :remote_throw,
+              :unknown_error
+            ],
+       do: "The node could not resolve the traced PIDs."
+
+  defp format_error(reason), do: TracingComponents.format_error(reason)
 end

@@ -13,7 +13,7 @@ defmodule Voyager.Services.Tracer do
   replaced, nil for the first. The configured, started and stopped entries and the
   newest trace and dropped entries are kept in memory while a session is unsaved;
   saved sessions are read from the database. Broadcasts on `topic/0` are
-  `{:session_activated, session}`, `{:session_closed, id}` and
+  `{:session_activated, session}`, `{:session_closed, id}` (id nil when the Tracer restarts) and
   `{:session_entries, session, entries}` with the entries just appended, oldest first, or
   none when only a saved session's `bytes` changed.
   `session_topic/0` carries only `{:session_updated, session | nil}` alongside each of those.
@@ -127,7 +127,8 @@ defmodule Voyager.Services.Tracer do
 
   @doc "Deletes saved session `id` and its entries, unloading it if active; the running one is refused."
   @spec delete(pos_integer()) ::
-          {:ok, Voyager.Schemas.TraceSession.t()} | {:error, :busy | :not_found}
+          {:ok, Voyager.Schemas.TraceSession.t()}
+          | {:error, :busy | :not_found | Ecto.Changeset.t()}
   def delete(id) when is_integer(id), do: GenServer.call(__MODULE__, {:delete, id})
 
   @doc "Closes the active session. Returns `{:error, :busy}` while it runs."
@@ -330,6 +331,7 @@ defmodule Voyager.Services.Tracer do
     Writer.flush()
     TraceSessionActions.interrupt_running()
     TraceSessionActions.delete_unconfigured()
+    broadcast({:session_closed, nil})
     broadcast_session(nil)
     {:noreply, state}
   end

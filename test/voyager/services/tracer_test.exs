@@ -14,6 +14,7 @@ defmodule Voyager.Services.TracerTest do
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Writer
+  alias Voyager.Test.TracerFixture
   alias Voyager.Test.VoyagerAgentFixture
 
   setup do
@@ -285,31 +286,39 @@ defmodule Voyager.Services.TracerTest do
     assert %{traces: 42} = TraceSessionQueries.get(row.id)
   end
 
-  test "deletes an unconfigured saved session when closed or replaced" do
-    # Closed
+  test "deletes an unconfigured saved session when closed" do
     assert {:ok, %{id: closed_id}} = Tracer.create(:ui, save: true)
     assert :ok = Tracer.close()
     assert nil == TraceSessionQueries.get(closed_id)
     assert {:error, :not_found} = Tracer.load(closed_id)
+  end
 
-    # Replaced by create/2
+  test "deletes an unconfigured saved session when create/2 replaces it" do
     assert {:ok, %{id: replaced_id}} = Tracer.create(:ui, save: true)
-    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
     assert nil == TraceSessionQueries.get(replaced_id)
+  end
 
-    # Configured idle session stays saved when unloaded
+  test "keeps a configured idle saved session when closed" do
+    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
     assert :ok = Tracer.close()
     assert %{id: ^configured_id} = TraceSessionQueries.get(configured_id)
+  end
 
-    # Replaced by load/1 of another session (while reloading itself keeps it)
+  test "deletes an unconfigured saved session when load/1 replaces it, but not when it reloads" do
+    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert :ok = Tracer.close()
+
     assert {:ok, %{id: empty_id}} = Tracer.create(:ui, save: true)
     assert {:ok, %{id: ^empty_id}} = Tracer.load(empty_id)
     assert %{id: ^empty_id} = TraceSessionQueries.get(empty_id)
     assert {:ok, %{id: ^configured_id}} = Tracer.load(configured_id)
     assert nil == TraceSessionQueries.get(empty_id)
+  end
 
-    # Kept on failed create_and_start/3, deleted once it succeeds
+  test "keeps an unconfigured saved session on a failed create_and_start/3, deletes it on success" do
     assert {:ok, %{id: kept_id}} = Tracer.create(:ui, save: true)
 
     assert {:error, :unknown_function} =
@@ -864,14 +873,20 @@ defmodule Voyager.Services.TracerTest do
     assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
     assert {:ok, _session} = Tracer.start(:ui)
-    old = Process.whereis(Tracer)
-    Process.exit(old, :kill)
-
-    Stream.repeatedly(fn -> Process.whereis(Tracer) end)
-    |> Enum.find(&(&1 && &1 != old))
-
-    _ = :sys.get_state(Tracer)
+    TracerFixture.restart_tracer!()
     assert %{status: :stopped, stop_reason: :interrupted} = TraceSessionQueries.get(id)
+  end
+
+  test "a restarted Tracer deletes unconfigured saved sessions and keeps configured ones" do
+    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert {:ok, %{id: empty_id}} = Tracer.create(:ui, save: true)
+    Writer.flush()
+    assert %{id: ^empty_id} = TraceSessionQueries.get(empty_id)
+
+    TracerFixture.restart_tracer!()
+    assert nil == TraceSessionQueries.get(empty_id)
+    assert %{id: ^configured_id} = TraceSessionQueries.get(configured_id)
   end
 
   test "a restarted Tracer tells the indicator the session is gone" do
@@ -879,6 +894,7 @@ defmodule Voyager.Services.TracerTest do
     Process.exit(Process.whereis(Tracer), :kill)
 
     assert_receive {:session_updated, nil}
+    assert_receive {:session_closed, nil}
   end
 
   test "the writer saves what it buffered when it shuts down" do

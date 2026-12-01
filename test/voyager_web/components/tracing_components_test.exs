@@ -134,4 +134,27 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
     refute TracingComponents.other_node?(session, nil)
     refute TracingComponents.other_node?(%{session | node: nil}, :demo@localhost)
   end
+
+  test "other_node?/2 compares listed rows and string node names" do
+    session = %Session{id: 1, origin: :ui, created_at: ~U[2026-01-01 00:00:00Z], node: :a@host}
+    listed = %{id: 2, node: "a@host"}
+
+    assert TracingComponents.other_node?(session, "b@host")
+    refute TracingComponents.other_node?(session, "a@host")
+    assert TracingComponents.other_node?(listed, :b@host)
+    refute TracingComponents.other_node?(listed, :a@host)
+    assert TracingComponents.other_node?(listed, "b@host")
+    refute TracingComponents.other_node?(listed, "a@host")
+    refute TracingComponents.other_node?(listed, nil)
+    refute TracingComponents.other_node?(%{listed | node: nil}, "a@host")
+    refute TracingComponents.other_node?(nil, "a@host")
+  end
+
+  test "format_error/1 names node failures and inspects unknown reasons" do
+    assert TracingComponents.format_error(:noconnection) == "Node is unreachable."
+    assert TracingComponents.format_error(:invalid_pid) == "A traced PID is not valid."
+
+    assert TracingComponents.format_error({:remote_exit, :killed}) ==
+             "Tracing failed: {:remote_exit, :killed}"
+  end
 end

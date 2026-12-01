@@ -5,7 +5,10 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
   import Phoenix.LiveViewTest
   import Voyager.Test.TracerFixture
 
+  alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
+  alias Voyager.Repo
+  alias Voyager.Schemas.TraceSession
   alias Voyager.Services.Tracer
 
   @node_name node_name()
@@ -921,6 +924,31 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     assert has_element?(view, "#session-load")
     refute has_element?(view, "#session-start")
+  end
+
+  test "keeps showing a saved session whose stored config no longer loads once it is closed", %{
+    conn: conn
+  } do
+    row =
+      Repo.insert!(%TraceSession{
+        origin: :ui,
+        status: :stopped,
+        node: Atom.to_string(Node.self()),
+        config: %{"module" => "Elixir.Date", "processes" => "everything"},
+        stop_reason: :stopped,
+        traces: 42
+      })
+
+    TraceEntryActions.insert_all(row.id, [%{seq: 0, kind: :started, at: 1_000_000, origin: :ui}])
+    {:ok, %{config: nil}} = Tracer.load(row.id)
+    view = open(conn, row.id)
+    refute has_element?(view, "#session-load")
+
+    :ok = Tracer.close()
+    render_async(view)
+
+    assert has_element?(view, "#session-load")
+    assert TraceSessionQueries.get(row.id)
   end
 
   test "keeps showing a saved session once another one replaces it", %{conn: conn} do
