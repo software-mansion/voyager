@@ -141,6 +141,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     view = open_sessions(conn)
 
     assert has_element?(view, "#active-session-tile[data-selected]", "Active")
+    refute has_element?(view, "#active-session-tile[data-other-node]")
     refute has_element?(view, "#history-tiles #history-#{active.id}")
     assert has_element?(view, "#history-tiles #history-#{older.id}", "120 traces · 2 runs")
     assert has_element?(view, "#session-count", "2")
@@ -489,6 +490,8 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     view = open_sessions(conn)
 
     assert has_element?(view, "#other-node-note", "worker@127.0.0.1")
+    assert has_element?(view, "#node-filter-chip", @node_name)
+    assert has_element?(view, "#active-session-tile[data-other-node]")
 
     view
     |> element("#node-filter-clear")

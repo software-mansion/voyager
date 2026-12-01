@@ -188,6 +188,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       phx-value-id={@item.id}
       data-tone={@tone}
       data-selected={@selected?}
+      data-other-node={@other_node?}
       class={[
         "flex w-full flex-col gap-1 rounded-lg px-3.5 py-2.5 text-left transition-colors",
         @frame_class,
