@@ -37,6 +37,11 @@
 
         const isTheme = (theme) => theme === "dark" || theme === "light";
 
+        const preference = () => {
+          const stored = localStorage.getItem(THEME_KEY);
+          return isTheme(stored) || stored === "system" ? stored : "dark";
+        };
+
         const rememberOsTheme = (theme) => {
           if (!isTheme(theme)) return;
           window.__VOYAGER_OS_THEME__ = theme;
@@ -63,17 +68,14 @@
 
         const applyOsTheme = (theme) => {
           rememberOsTheme(theme);
-          if (!localStorage.getItem(THEME_KEY)) applyTheme(theme);
-        };
-
-        const setTheme = (theme) => {
-          localStorage.setItem(THEME_KEY, theme);
-          applyTheme(theme);
+          if (preference() === "system") applyTheme(theme);
         };
 
         // Read-only; live updates remember via rememberOsTheme.
         const syncTheme = () => {
-          applyTheme(localStorage.getItem(THEME_KEY) || getSystemTheme());
+          const theme = preference();
+          document.documentElement.dataset.themePreference = theme;
+          applyTheme(theme === "system" ? getSystemTheme() : theme);
         };
 
         // Ignore matchMedia once Tauri theme events are live.
@@ -84,7 +86,7 @@
         window
           .matchMedia("(prefers-color-scheme: dark)")
           .addEventListener("change", () => {
-            if (trustOsThemeListener || localStorage.getItem(THEME_KEY)) return;
+            if (trustOsThemeListener || preference() !== "system") return;
             syncTheme();
           });
 
@@ -94,13 +96,9 @@
 
         window.addEventListener("phx:set-theme", (e) => {
           const theme = e.target.dataset.phxTheme;
-          if (theme === "system") {
-            localStorage.removeItem(THEME_KEY);
-            syncTheme();
-            refreshOsThemeFromTauri();
-          } else {
-            setTheme(theme);
-          }
+          localStorage.setItem(THEME_KEY, theme);
+          syncTheme();
+          if (theme === "system") refreshOsThemeFromTauri();
         });
 
         const invokeOsTheme = async () => {
