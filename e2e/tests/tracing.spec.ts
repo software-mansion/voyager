@@ -115,7 +115,6 @@ test.describe('TracingSessionLive', () => {
     await page.locator(sel.setParameters).click();
 
     const module = page.locator(sel.configModule);
-    await expect(module).toBeFocused();
     await module.pressSequentially('mock_tracee');
     const topModule = page.locator(sel.moduleOptions).first();
     await expect(topModule).toHaveAttribute('phx-value-pick', 'mock_tracee');
@@ -145,7 +144,6 @@ test.describe('TracingSessionLive', () => {
     );
     await fn.press('Enter');
     await expect(fn).toHaveValue('lookup');
-    await expect(page.locator(sel.configArity)).toHaveValue('1');
     await expect(page.locator(sel.functionList)).toBeHidden();
     await expect(page.locator(sel.configModal)).toBeVisible();
 

@@ -374,18 +374,16 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
 
   attr :field, Phoenix.HTML.FormField, required: true
   attr :label, :string, required: true
-  attr :type, :string, default: "text"
-  attr :class, :string, default: nil
+  attr :type, :string, required: true
   attr :rest, :global, include: ~w(min placeholder)
 
   defp field(assigns) do
     ~H"""
-    <div class={@class}>
+    <div>
       <label for={@field.id} class="mb-1 block text-sm font-medium">{@label}</label>
       <.input
         field={@field}
         type={@type}
-        class={@type == "text" && "font-mono"}
         float_errors
         {@rest}
       />

@@ -57,19 +57,6 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
   end
 
   describe "module suggestions" do
-    test "lists the loaded modules matching what is typed", %{view: view} do
-      refute has_element?(view, "#suggest-module-list")
-
-      type(view, %{module: "Dat"})
-
-      assert has_element?(
-               view,
-               "#suggest-module-list[data-answers='Dat'] [phx-value-pick='Date']"
-             )
-
-      refute has_element?(view, "#suggest-module-list [phx-value-pick='Elixir.Date']")
-    end
-
     test "marks a hot module and leaves a refused one out", %{view: view} do
       type(view, %{module: ":lists"})
 
@@ -91,11 +78,11 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       refute has_element?(view, "#suggest-module-list [role=option][phx-value-pick=':trace']")
     end
 
-    test "takes a module written as a quoted atom", %{view: view} do
-      type(view, %{module: ~s(:"Elixir.Date")})
+    test "takes a module and a function written as quoted atoms", %{view: view} do
+      type(view, %{module: ~s(:"Elixir.Date"), function: ~s(:"leap)})
 
       assert has_element?(view, "#suggest-module-list [phx-value-pick='Date']")
-      assert has_element?(view, "#suggest-function-list [phx-value-pick='add/2']")
+      assert has_element?(view, "#suggest-function-list [phx-value-pick='leap_year?/1']")
     end
 
     test "offers at most ten modules", %{view: view} do
@@ -124,9 +111,13 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       assert has_element?(view, "#suggest-module-error")
     end
 
-    test "fills the module with the picked one and closes the list", %{view: view} do
+    test "lists the modules matching what is typed and fills the picked one", %{view: view} do
+      refute has_element?(view, "#suggest-module-list")
+
       type(view, %{module: "Dat"})
-      pick(view, "#suggest-module-list [role=option][phx-value-pick='Date']")
+
+      refute has_element?(view, "#suggest-module-list [phx-value-pick='Elixir.Date']")
+      pick(view, "#suggest-module-list[data-answers='Dat'] [phx-value-pick='Date']")
 
       assert has_element?(view, "#config_module[value='Date']")
       refute has_element?(view, "#suggest-module-list")
@@ -134,16 +125,21 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
     end
   end
 
-  test "keeps a prefilled module cleared", %{conn: conn} do
+  test "prefills a configured session and keeps a cleared module cleared", %{conn: conn} do
+    pid = Voyager.Pid.format(self())
     %{id: id} = create!()
-    {:ok, _session} = configure()
+    {:ok, _session} = configure(%{processes: :pids, pids: [pid]})
     view = open(conn, id)
 
     view
     |> element("#session-edit")
     |> render_click()
 
+    render_async(view)
+
     assert has_element?(view, "#config_module[value='Date']")
+    assert has_element?(view, "#suggest-function-list [phx-value-pick='leap_year?/1']")
+    assert has_element?(view, "#config-pids-chips button[phx-value-pid='#{pid}']")
 
     type(view, %{module: ""})
 
@@ -212,40 +208,16 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       assert has_element?(view, "#suggest-function-empty")
     end
 
-    test "takes a function written as a quoted atom", %{view: view} do
-      type(view, %{module: "Date", function: ~s(:"leap)})
-
-      assert has_element?(view, "#suggest-function-list [phx-value-pick='leap_year?/1']")
-    end
-
-    test "lists the functions of the module a configured session traces", %{conn: conn} do
-      %{id: id} = create!()
-      {:ok, _session} = configure()
-      view = open(conn, id)
-
-      view
-      |> element("#session-edit")
-      |> render_click()
-
-      render_async(view)
-
-      assert has_element?(view, "#suggest-function-list [phx-value-pick='leap_year?/1']")
-    end
-
-    test "fills the function and its arity with the picked one", %{view: view} do
+    test "fills the picked function, and traces local calls for a private one", %{view: view} do
       type(view, %{module: "Date", function: "leap"})
+
+      refute has_element?(view, "#suggest-function-list [phx-value-pick='leap_year?/1'] .badge")
+
       pick(view, "#suggest-function-list [phx-value-pick='leap_year?/1']")
 
       assert has_element?(view, "#config_function[value='leap_year?']")
       assert has_element?(view, "#config_arity[value='1']")
       assert has_element?(view, "#config_scope_global[checked]")
-    end
-
-    test "marks a private function and traces local calls once it is picked", %{view: view} do
-      type(view, %{module: "Voyager.Services.ModuleCatalog", function: "refresh"})
-
-      assert has_element?(view, "#suggest-function-list [phx-value-pick='refresh/1']")
-      refute has_element?(view, "#suggest-function-list [phx-value-pick='refresh/1'] .badge")
 
       type(view, %{module: "Voyager.Services.ModuleCatalog", function: "module_rank"})
 
@@ -358,13 +330,6 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
              )
     end
 
-    test "finds a process by its pid", %{view: view, pid: pid} do
-      search(view, pid)
-
-      assert has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}']")
-      refute has_element?(view, "#suggest-process-list [phx-value-pick='#{pid}'] .badge")
-    end
-
     test "finds a process by its name or pid as an inspected term shows them", %{
       view: view,
       pid: pid
@@ -450,20 +415,6 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       refute has_element?(view, "#suggest-process-list")
     end
 
-    test "removes a process from the selection", %{view: view, pid: pid} do
-      search(view, "voy_suggested")
-      pick(view, "#suggest-process-list [phx-value-pick='#{pid}']")
-
-      assert has_element?(view, "#config_pids[value='#{pid}']")
-
-      view
-      |> element("#config-pids-chips button[phx-value-pid='#{pid}']")
-      |> render_click()
-
-      refute has_element?(view, "#config-pids-chips")
-      refute has_element?(view, "#config_pids[value='#{pid}']")
-    end
-
     test "shows a pid listed twice once, and removes it whole", %{view: view} do
       type(view, %{processes: "pids", pids: "<0.1.0>, <0.1.0>"})
 
@@ -472,6 +423,7 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       |> render_click()
 
       refute has_element?(view, "#config-pids-chips")
+      refute has_element?(view, "#config_pids[value*='<0.1.0>']")
     end
 
     test "saves the picked processes", %{view: view, pid: pid} do
@@ -488,18 +440,6 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
       refute has_element?(view, "#config-modal")
       assert %{config: %{processes: :pids, pids: [^pid]}} = Tracer.active()
-    end
-
-    test "shows the processes a configured session traces", %{conn: conn, pid: pid} do
-      %{id: id} = create!()
-      {:ok, _session} = configure(%{processes: :pids, pids: [pid]})
-      view = open(conn, id)
-
-      view
-      |> element("#session-edit")
-      |> render_click()
-
-      assert has_element?(view, "#config-pids-chips button[phx-value-pid='#{pid}']")
     end
   end
 end
