@@ -309,6 +309,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     call_event = assigns.call.result[:call_event]
     outcome = assigns.call.result[:outcome]
     event = call_event || outcome
+    types = for %{type: type} <- [call_event, outcome], do: type
 
     {outcome_title, outcome_at_label} =
       if match?(%{type: :exception}, outcome),
@@ -322,6 +323,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
       |> assign(:call_event, call_event)
       |> assign(:outcome, outcome)
       |> assign(:event, event)
+      |> assign(:types, if(event, do: types, else: [:call]))
       |> assign(:args?, is_list(call_event[:args]))
       |> assign(:outcome_title, outcome_title)
       |> assign(:outcome_at_label, outcome_at_label)
@@ -332,9 +334,15 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     <DetailsPanelComponents.panel id="event-panel" open?={@open?}>
       <div :if={@open?} class="border-base-200 flex items-start gap-3 border-b px-5 py-4">
         <div class="flex min-w-0 flex-1 flex-col gap-1.5">
-          <div class="flex items-center gap-2">
-            <.icon name={glyph(:call)} class="text-primary size-3.5" />
-            <div class="font-mono text-base-content text-xs uppercase">Call</div>
+          <div class="font-mono text-base-content flex items-center gap-3 text-xs uppercase">
+            <span
+              :for={type <- @types}
+              id={"event-panel-type-#{type}"}
+              class="flex items-center gap-2"
+            >
+              <.icon name={glyph(type)} class={["size-3.5", glyph_class(type)]} />
+              {type_label(type)}
+            </span>
           </div>
           <DetailsPanelComponents.copyable
             :if={@event}

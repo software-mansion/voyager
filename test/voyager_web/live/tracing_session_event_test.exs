@@ -47,6 +47,8 @@ defmodule VoyagerWeb.TracingSessionEventTest do
 
     assert has_element?(view, "#event-panel-mfa", "Date.leap_year?/1")
     assert has_element?(view, "#event-panel-value", "true")
+    assert has_element?(view, "#event-panel-type-call")
+    assert has_element?(view, "#event-panel-type-return")
     assert has_element?(view, "#log-selection[data-selected='entry-3'][data-partner='entry-2']")
   end
 
@@ -204,6 +206,8 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     {:ok, view, _html} = live(conn, ~p"/node/#{node_name()}/tracing/#{id}?seq=2")
     render_async(view)
     assert has_element?(view, "#event-panel-no-outcome")
+    assert has_element?(view, "#event-panel-type-call")
+    refute has_element?(view, "#event-panel-type-return")
     refute has_element?(view, "#log-selection[data-partner]")
 
     trace!(%{type: :return, at: 25, value: true})
@@ -215,6 +219,8 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     assert has_element?(view, "#event-panel-duration", "15 µs")
     assert has_element?(view, "#event-panel-called-at", ~r/:\d\d\.\d{6} UTC/)
     assert has_element?(view, "#event-panel-outcome-at", ~r/:\d\d\.\d{6} UTC/)
+    assert has_element?(view, "#event-panel-type-call")
+    assert has_element?(view, "#event-panel-type-return")
     assert has_element?(view, "#log-selection[data-partner='entry-3']")
   end
 
@@ -270,6 +276,8 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     render_async(view)
 
     assert has_element?(view, "#event-panel-no-call")
+    refute has_element?(view, "#event-panel-type-call")
+    assert has_element?(view, "#event-panel-type-return")
     assert has_element?(view, "#event-panel-value", "true")
     refute has_element?(view, "#event-panel-duration")
   end
@@ -282,6 +290,9 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     {:ok, view, _html} = live(conn, ~p"/node/#{node_name()}/tracing/#{id}?seq=2")
     render_async(view)
 
+    assert has_element?(view, "#event-panel-type-call")
+    assert has_element?(view, "#event-panel-type-exception")
+    refute has_element?(view, "#event-panel-type-return")
     assert has_element?(view, "#event-panel-outcome", "error")
     assert has_element?(view, "#event-panel-value", "badarg")
     assert has_element?(view, "#event-panel-duration", "15 µs")
