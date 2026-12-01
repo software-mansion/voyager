@@ -30,6 +30,6 @@ jobs:
       - name: Open PR and run CI
         env:
           BASE: main
-          TITLE: "Chore: Bump Elixir to ${{ steps.versions.outputs.elixir }} and OTP to ${{ steps.versions.outputs.otp }}"
+          TITLE: ${{ steps.versions.outputs.title }}
           BODY: ${{ steps.versions.outputs.body }}
         run: bash .github/scripts/open_bot_pr.sh

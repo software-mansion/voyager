@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 (2026-11-30)
+
+#### Dependencies
+
+* Phoenix 1.8.17, Phoenix LiveView 1.2.15, daisyUI 5.8.3
+
 ## 0.2.1 (2026-11-20)
 
 #### Enhancements

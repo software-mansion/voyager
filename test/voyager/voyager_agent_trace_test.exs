@@ -17,6 +17,7 @@ defmodule VoyagerAgentTraceTest do
 
   test "pushes calls with their arguments and stops at the event limit" do
     {:ok, tracer} = start(spec(), %{@limits | max_events: 3})
+    assert_received {:voyager_trace_started, ^tracer}
 
     for _ <- 1..5, do: String.jaro_distance("voyager", "voyage")
 
@@ -406,9 +407,9 @@ defmodule VoyagerAgentTraceTest do
 
   defp start(spec, limits, collector \\ self()) do
     case @agent_module.trace_start(collector, spec, limits) do
-      {:ok, tracer} = ok ->
+      {:ok, tracer, now} when is_integer(now) ->
         on_exit(fn -> @agent_module.trace_stop(tracer) end)
-        ok
+        {:ok, tracer}
 
       error ->
         error
