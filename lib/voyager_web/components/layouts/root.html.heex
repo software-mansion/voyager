@@ -37,10 +37,7 @@
 
         const isTheme = (theme) => theme === "dark" || theme === "light";
 
-        const preference = () => {
-          const stored = localStorage.getItem(THEME_KEY);
-          return isTheme(stored) || stored === "system" ? stored : "dark";
-        };
+        const preference = () => localStorage.getItem(THEME_KEY) || "dark";
 
         const rememberOsTheme = (theme) => {
           if (!isTheme(theme)) return;

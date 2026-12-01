@@ -43,3 +43,21 @@
     color: var(--color-base-content);
   }
 }
+
+/* In the utilities layer at utility specificity, so hover: and focus: variants still win. */
+@layer utilities {
+  :where([data-theme='light']) {
+    .border-base-content\/20 {
+      border-color: color-mix(in oklab, var(--color-base-content) 30%, #0000);
+    }
+
+    .text-base-content\/30 {
+      color: color-mix(in oklab, var(--color-base-content) 50%, #0000);
+    }
+
+    .text-base-content\/40,
+    .text-base-content\/50 {
+      color: color-mix(in oklab, var(--color-base-content) 60%, #0000);
+    }
+  }
+}
