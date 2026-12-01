@@ -399,7 +399,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
   attr :on_pick, :string, required: true
 
   attr :rows, :any,
-    required: true,
+    default: nil,
     doc: "`nil` while closed, `:loading`, `:error`, `:no_module` or the rows"
 
   attr :empty, :string, required: true

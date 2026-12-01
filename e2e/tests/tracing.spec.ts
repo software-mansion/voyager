@@ -17,6 +17,8 @@ const sel = {
   configFunction: '#config_function',
   configArity: '#config_arity',
   configStart: '#config-start',
+  maxEvents: '#config_max_events',
+  sessionMfa: '#session-mfa',
   moduleOptions: '#suggest-module-list [role=option]',
   functionList: '#suggest-function-list',
   lookupOption: '#suggest-function-list [phx-value-pick="lookup/1"]',
@@ -154,7 +156,7 @@ test.describe('TracingSessionLive', () => {
     await expect(page.locator(sel.configModal)).toBeVisible();
     await fn.press('Enter');
     await expect(page.locator(sel.configModal)).toBeHidden();
-    await expect(page.locator('#session-mfa')).toContainText('lookup/1');
+    await expect(page.locator(sel.sessionMfa)).toContainText('lookup/1');
   });
 
   test('keeps a closed list closed when Enter fails to save', async ({
@@ -173,9 +175,7 @@ test.describe('TracingSessionLive', () => {
     await expect(page.locator(sel.moduleOptions).first()).toBeVisible();
     await module.press('Escape');
     await module.press('Enter');
-    await expect(
-      page.locator('#config-form .text-error').first()
-    ).toBeVisible();
+    await expect(page.locator(sel.maxEvents)).toHaveClass(/input-error/);
     await expect(page.locator(sel.moduleOptions).first()).toBeHidden();
     await module.press('Enter');
     await expect(module).toHaveValue('mock_t');
