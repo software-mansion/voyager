@@ -355,13 +355,14 @@ defmodule VoyagerWeb.TracingSessionEventTest do
 
   test "ignores a lookup that ends after its panel closed", %{conn: conn} do
     %{id: id} = start!()
-    call_traced!(1, 1)
+    call_traced!(2, 2)
     view = open(conn, id)
 
     trace_lookups()
     :sys.suspend(Tracer)
     view |> element("#entry-2-time") |> render_click()
     _ = lookup_from()
+    view |> element("#entry-3-time") |> render_click()
     view |> element("#event-panel-close") |> render_click()
     :sys.resume(Tracer)
     render_async(view)
@@ -369,6 +370,31 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     assert has_element?(view, "#event-panel.translate-x-full")
     refute has_element?(view, "#event-panel-mfa")
     refute has_element?(view, "#flash-info")
+    refute_lookup()
+  end
+
+  test "looks up only the newest event clicked while a lookup is out", %{conn: conn} do
+    %{id: id} = start!(%{capture: :args})
+    trace!(%{type: :call, at: 10, args: [~D[2021-01-01]]})
+    trace!(%{type: :call, at: 12, args: [~D[2022-01-01]]})
+    trace!(%{type: :call, at: 14, args: [~D[2023-01-01]]})
+    view = open(conn, id)
+
+    trace_lookups()
+    :sys.suspend(Tracer)
+    view |> element("#entry-2-time") |> render_click()
+    _ = lookup_from()
+    view |> element("#entry-3-time") |> render_click()
+    view |> element("#entry-4-time") |> render_click()
+    refute_lookup()
+    :sys.resume(Tracer)
+    render_async(view)
+    _ = lookup_from()
+    render_async(view)
+
+    assert has_element?(view, "#log-selection[data-selected='entry-4']")
+    assert has_element?(view, "#event-panel-arg-1", "2023")
+    refute_lookup()
   end
 
   # Its own trace session, so the Tracer's own sessions on this VM keep theirs.
@@ -383,6 +409,11 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     assert_receive {:trace, _tracer, :receive, {:"$gen_call", from, {:memory_log, _id}}}, 1_000
     from
   end
+
+  # A lookup's request reaches the Tracer right after its click, so a late one is not waited for.
+  defp refute_lookup,
+    do:
+      refute_receive({:trace, _tracer, :receive, {:"$gen_call", _from, {:memory_log, _id}}}, 100)
 
   defp copied(view, id) do
     assert has_element?(view, "##{id}-copy[data-copy-target='##{id}-copy-source']")

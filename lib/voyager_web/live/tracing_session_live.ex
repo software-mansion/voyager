@@ -45,6 +45,7 @@ defmodule VoyagerWeb.TracingSessionLive do
         |> assign(:config_form, nil)
         |> assign(:config_error, nil)
         |> assign(:copy_texts, %{})
+        |> assign(:lookup, nil)
         |> assign_call(nil, %AsyncResult{})
         |> TracingStatusHook.defer_puts()
         |> Log.init()
@@ -383,45 +384,19 @@ defmodule VoyagerWeb.TracingSessionLive do
   end
 
   @impl true
-  # An outcome that came in while this lookup was out may have been logged after it read the log.
-  def handle_async(
-        :call,
-        {:ok, {seq, {:ok, %{outcome: nil} = call}}},
-        %{assigns: %{event_seq: seq, call: %AsyncResult{loading: :outdated}}} = socket
-      ) do
+  def handle_async(:call, result, %{assigns: %{lookup: :queued}} = socket) do
     socket
-    |> put_call(call)
-    |> look_up_call()
+    |> assign(:lookup, nil)
+    |> put_queued_lookup(result)
     |> noreply()
   end
 
-  def handle_async(:call, {:ok, {seq, {:ok, call}}}, %{assigns: %{event_seq: seq}} = socket) do
+  def handle_async(:call, result, socket) do
     socket
-    |> put_call(call)
+    |> assign(:lookup, nil)
+    |> put_lookup(result)
     |> noreply()
   end
-
-  def handle_async(
-        :call,
-        {:ok, {seq, {:error, :not_found}}},
-        %{assigns: %{event_seq: seq, call: %AsyncResult{ok?: false}}} = socket
-      ) do
-    socket
-    |> put_flash(:info, "That event is no longer in this session.")
-    |> patch_event(nil)
-    |> noreply()
-  end
-
-  # A fresh result, not `failed(shown)`: a refresh's `ok?` would keep the stale call on screen.
-  def handle_async(:call, {:exit, reason}, %{assigns: %{event_seq: seq}} = socket)
-      when is_integer(seq) do
-    socket
-    |> assign_call(seq, AsyncResult.failed(%AsyncResult{}, {:exit, reason}))
-    |> noreply()
-  end
-
-  # The panel closed or moved on since this lookup started, or its shown event left the log.
-  def handle_async(:call, _stale, socket), do: {:noreply, socket}
 
   # A broadcast for our id already ended the load, and is newer than its result.
   def handle_async(
@@ -606,10 +581,41 @@ defmodule VoyagerWeb.TracingSessionLive do
     end
   end
 
-  defp look_up_call(socket) do
-    %{id: id, event_seq: seq} = socket.assigns
-    start_async(socket, :call, fn -> {seq, Tracer.find_call(id, seq)} end)
+  # One lookup at a time: a scan outlasts quick clicks, and a cancel can break its Repo connection.
+  defp look_up_call(%{assigns: %{lookup: nil, id: id, event_seq: seq}} = socket) do
+    socket
+    |> assign(:lookup, :running)
+    |> start_async(:call, fn -> {seq, Tracer.find_call(id, seq)} end)
   end
+
+  defp look_up_call(socket), do: assign(socket, :lookup, :queued)
+
+  # The event or its log changed while this lookup was out, so it runs again for the shown event.
+  defp put_queued_lookup(%{assigns: %{event_seq: nil}} = socket, _result), do: socket
+
+  defp put_queued_lookup(%{assigns: %{event_seq: seq}} = socket, {:ok, {seq, {:ok, call}}}),
+    do: socket |> put_call(call) |> look_up_call()
+
+  defp put_queued_lookup(socket, _result), do: look_up_call(socket)
+
+  defp put_lookup(%{assigns: %{event_seq: seq}} = socket, {:ok, {seq, {:ok, call}}}),
+    do: put_call(socket, call)
+
+  defp put_lookup(
+         %{assigns: %{event_seq: seq, call: %AsyncResult{ok?: false}}} = socket,
+         {:ok, {seq, {:error, :not_found}}}
+       ) do
+    socket
+    |> put_flash(:info, "That event is no longer in this session.")
+    |> patch_event(nil)
+  end
+
+  # A fresh result, not `failed(shown)`: a refresh's `ok?` would keep the stale call on screen.
+  defp put_lookup(%{assigns: %{event_seq: seq}} = socket, {:exit, reason}) when is_integer(seq),
+    do: assign_call(socket, seq, AsyncResult.failed(%AsyncResult{}, {:exit, reason}))
+
+  # The panel closed since this lookup started, or its shown event left the log.
+  defp put_lookup(socket, _stale), do: socket
 
   defp put_call(socket, call) do
     %{event_seq: seq, call: shown} = socket.assigns
@@ -663,10 +669,10 @@ defmodule VoyagerWeb.TracingSessionLive do
       else: socket
   end
 
-  # Restarting the lookup that is out on every batch would discard it; it repeats once it lands.
-  defp refresh_call(%{assigns: %{call: %AsyncResult{loading: true} = call}} = socket, entries) do
+  # The lookup that is out may have read the log before this outcome, so it repeats once it lands.
+  defp refresh_call(%{assigns: %{call: %AsyncResult{loading: true}}} = socket, entries) do
     if Enum.any?(entries, &match?(%{kind: :trace, type: type} when type != :call, &1)),
-      do: assign(socket, :call, AsyncResult.loading(call, :outdated)),
+      do: look_up_call(socket),
       else: socket
   end
 
