@@ -307,7 +307,7 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
   for syntax <- [:elixir, :erlang] do
     test "takes names that need quotes and escapes, and saves them unchanged in #{syntax} syntax",
          %{view: view} do
-      Module.create(:"voy-odd", quote(do: def(unquote(:"it's\\")(), do: :ok)), __ENV__)
+      Module.create(:"voy-odd", quote(do: def(unquote(:"it's\\\t")(), do: :ok)), __ENV__)
 
       on_exit(fn ->
         :code.delete(:"voy-odd")
@@ -330,7 +330,7 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
         settle(view)
 
-        assert %{config: %{module: "voy-odd", function: "it's\\", arity: 0}} = Tracer.active()
+        assert %{config: %{module: "voy-odd", function: "it's\\\t", arity: 0}} = Tracer.active()
 
         view
         |> element("#session-edit")

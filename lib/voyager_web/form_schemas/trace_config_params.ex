@@ -92,12 +92,17 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
   end
 
   defp elixir_module(bare, name),
-    do: if(Config.module_name(bare) == name, do: bare, else: ":" <> inspect(name))
+    do: if(Config.module_name(bare) == name, do: bare, else: elixir_atom(name))
 
-  @doc "A function's name as it is typed in the form: quoted in Erlang syntax when it has to be."
+  @doc "A function's name as it is typed in the form: a quoted atom when it would not read back bare."
   @spec typed_function(String.t()) :: String.t()
-  def typed_function(name),
-    do: if(TermSyntax.current() == :erlang, do: erlang_atom(name), else: name)
+  def typed_function(name) do
+    cond do
+      TermSyntax.current() == :erlang -> erlang_atom(name)
+      name =~ ~r/\A[[:graph:]]+\z/u and Config.function_name(name) == name -> name
+      true -> elixir_atom(name)
+    end
+  end
 
   @doc "An Elixir and an Erlang module as `typed_module/1` writes them, for a hint."
   @spec module_examples() :: String.t()
@@ -180,12 +185,15 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
 
   # shortcut: a reserved word (`end`) stays unquoted, quote from the atom if one is ever traced.
   defp erlang_atom(name) do
-    if name =~ ~r/^[a-z][\w@]*$/ do
+    if name =~ ~r/\A[a-z][\w@]*\z/ do
       name
     else
       name |> String.to_charlist() |> :io_lib.write_string(?') |> IO.chardata_to_string()
     end
   end
+
+  # shortcut: U+0080 to U+009F print as `\xHH`, which reads back as a byte; write `\u` if one is ever traced.
+  defp elixir_atom(name), do: ":" <> inspect(name, binaries: :as_strings)
 
   # The hidden pids input keeps its text for another process set; the config must not.
   defp pids(%__MODULE__{processes: :pids, pids: pids}), do: split_pids(pids)

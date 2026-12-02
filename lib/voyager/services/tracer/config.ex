@@ -80,13 +80,27 @@ defmodule Voyager.Services.Tracer.Config do
   @spec function_name(String.t()) :: String.t()
   def function_name(function) when is_binary(function), do: quoted_atom(function) || function
 
-  # shortcut: `\n` reads as `n`, decode the control escapes if such a name is ever traced.
-  defp quoted_atom(name) do
-    case Regex.run(~r/^(?:'(.*)'|:"(.*)")$/s, name, capture: :all_but_first) do
-      nil -> nil
-      quoted -> quoted |> Enum.join() |> String.replace(~r/\\(.)/s, "\\1")
+  # Read as a string, which takes the same escapes: scanning the atom would intern typed text.
+  defp quoted_atom("'" <> _rest = name) do
+    with [body] <- Regex.run(~r/\A'(.*)'\z/s, name, capture: :all_but_first),
+         string = Regex.replace(~r/\\.|"/s, body, &if(&1 == "\"", do: "\\\"", else: &1)),
+         {:ok, [{:string, _line, chars}], _end} <-
+           :erl_scan.string(String.to_charlist(~s("#{string}"))),
+         name when is_binary(name) <- :unicode.characters_to_binary(chars) do
+      name
+    else
+      _not_an_atom -> nil
     end
   end
+
+  defp quoted_atom(":\"" <> rest) do
+    case Code.string_to_quoted("\"" <> rest, existing_atoms_only: true, emit_warnings: false) do
+      {:ok, name} when is_binary(name) -> name
+      _not_an_atom -> nil
+    end
+  end
+
+  defp quoted_atom(_bare), do: nil
 
   @doc "Loads a stored config map, returning `nil` when empty or incompatible with this schema."
   @spec from_stored(map() | nil) :: t() | nil
