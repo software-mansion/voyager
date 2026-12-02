@@ -182,6 +182,15 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                         </button>
                       </li>
                     </ul>
+                    <button
+                      :if={@pids != []}
+                      type="button"
+                      id="config-pids-clear"
+                      phx-click={@on_remove_process}
+                      class="btn btn-soft btn-primary btn-xs mt-2 gap-1.5"
+                    >
+                      <.icon name="icon-x" class="size-3" /> Clear all
+                    </button>
                     <%!-- Not type="hidden": LiveView counts that as used and would show its error before a submit. --%>
                     <.input field={@form[:pids]} class="hidden" />
                   </div>

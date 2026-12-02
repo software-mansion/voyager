@@ -280,12 +280,12 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   def handle_event(
         "remove-process",
-        %{"pid" => pid},
+        params,
         %{assigns: %{config_form: %Phoenix.HTML.Form{} = form}} = socket
-      )
-      when is_binary(pid) do
-    pids =
-      TraceConfigParams.update_pids(form[:pids].value, &Enum.reject(&1, fn p -> p == pid end))
+      ) do
+    # "Clear all" sends no pid.
+    remove? = fn pid -> params["pid"] in [nil, pid] end
+    pids = TraceConfigParams.update_pids(form[:pids].value, &Enum.reject(&1, remove?))
 
     socket
     |> put_config_params(form, %{"pids" => pids})

@@ -462,6 +462,18 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       refute has_element?(view, "#config_pids[value*='<0.1.0>']")
     end
 
+    test "clears every picked process at once", %{view: view} do
+      type(view, %{processes: "pids", pids: "<0.1.0>, <0.2.0>"})
+
+      view
+      |> element("#config-pids-clear")
+      |> render_click()
+
+      refute has_element?(view, "#config-pids-chips")
+      refute has_element?(view, "#config-pids-clear")
+      refute has_element?(view, "#config_pids[value*='<']")
+    end
+
     test "saves the picked processes", %{view: view, pid: pid} do
       type(view, %{module: "Date", function: "leap_year?", arity: "1"})
       search(view, "voy_suggested")
