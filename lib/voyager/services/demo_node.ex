@@ -159,11 +159,8 @@ defmodule Voyager.Services.DemoNode do
       measurements: %{time_to_connect_ms: since(state.started_ms)}
     )
 
-    if is_nil(Tracer.active()) do
-      with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, state.origin) do
-        Logger.warning("Demo tracing session failed to start: #{inspect(reason)}")
-      end
-    end
+    origin = state.origin
+    Task.Supervisor.start_child(Voyager.TaskSupervisor, fn -> start_tracing(node, origin) end)
 
     {:noreply, %{state | timer: nil}}
   end
@@ -188,6 +185,14 @@ defmodule Voyager.Services.DemoNode do
   def handle_info(_msg, state), do: {:noreply, state}
 
   defp saved_connections?, do: ConnectionQueries.any?() or SshConnectionQueries.any?()
+
+  defp start_tracing(node, origin) do
+    if is_nil(Tracer.active()) do
+      with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, origin) do
+        Logger.warning("Demo tracing session failed to start: #{inspect(reason)}")
+      end
+    end
+  end
 
   defp boot_args do
     args =

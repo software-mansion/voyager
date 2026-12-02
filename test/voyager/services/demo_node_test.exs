@@ -10,6 +10,7 @@ defmodule Voyager.Services.DemoNodeTest do
   alias Voyager.Queries.Connections, as: ConnectionQueries
   alias Voyager.Services.DemoNode
   alias Voyager.Services.Tracer
+  alias Voyager.TraceToolCase
 
   @node :"voyager_demo@127.0.0.1"
 
@@ -19,8 +20,11 @@ defmodule Voyager.Services.DemoNodeTest do
           do: [:voyager, :demo, event]
 
     handler = {__MODULE__, self()}
-    :telemetry.attach_many(handler, events, &__MODULE__.forward_telemetry/4, self())
+    :ok = :telemetry.attach_many(handler, events, &__MODULE__.forward_telemetry/4, self())
     on_exit(fn -> :telemetry.detach(handler) end)
+
+    TraceToolCase.reset_tracer()
+    on_exit(&TraceToolCase.reset_tracer/0)
   end
 
   @tag :capture_log
@@ -215,12 +219,13 @@ defmodule Voyager.Services.DemoNodeTest do
     on_exit(fn -> if Node.alive?(), do: :net_kernel.stop() end)
     start_demo_node!()
     {:ok, _params} = DemoNode.start(:mcp)
+    Phoenix.PubSub.subscribe(Voyager.PubSub, Tracer.topic())
 
     assert DemoNode.connect() == :ok
     assert %NodeSession.Session{node: @node} = NodeSession.current()
     assert ConnectionQueries.all() == []
 
-    _ = :sys.get_state(DemoNode)
+    assert_receive {:session_activated, _session}, 1_000
 
     assert %{
              status: :running,

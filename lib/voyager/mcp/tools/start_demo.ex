@@ -22,7 +22,9 @@ defmodule Voyager.MCP.Tools.StartDemo do
   type and protection.
 
   Connecting to the demo starts an unsaved tracing session on every function of
-  `TracingDemo.Signal`, with return values; it stops after 15 minutes. The demo
+  `TracingDemo.Signal`, with return values, which stops after a time limit. It
+  is skipped while another session is active; then `trace_history` shows that
+  one, so call `trace_stop` and `create_trace_session` to trace the demo. The demo
   calls `pulse/1,2,3` at a varying rate and, every few seconds, `parse/1`,
   `smooth/1,2`, `spectrum/1` and `calibrate/1`; `parse/1` and `calibrate/1`
   sometimes raise, and durations range from microseconds to over 150 ms. Read it with `trace_history` or `trace_watch`. Only
