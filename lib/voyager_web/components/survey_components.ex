@@ -312,8 +312,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     >
       <legend class="text-base-content mb-2 text-lg font-medium">
         <.question_number number={@question.number} />{@question.label}
-        <span :if={@question[:required?]} class="text-error" aria-hidden="true">*</span>
-        <.optional_mark :if={!@question[:required?]} />
+        <span class="text-error" aria-hidden="true">*</span>
       </legend>
       <div class="join grid w-full auto-cols-fr grid-flow-col">
         <input
@@ -324,7 +323,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           value={choice.value}
           aria-label={choice.value}
           checked={choice.checked?}
-          required={@question[:required?]}
+          required
           class="join-item btn btn-soft text-base-content/70 checked:text-primary-content"
         />
       </div>
@@ -422,8 +421,6 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   defp question_field(question, form), do: answer_field(question, form[question.key])
 
   defp answer_field(question, field) do
-    selected = selected(question.type, field.value)
-
     Map.merge(question, %{
       name: if(question.type == :multiple, do: field.name <> "[]", else: field.name),
       errors: shown_errors(field),
@@ -432,11 +429,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         question.options
         |> Enum.with_index()
         |> Enum.map(fn {option, index} ->
-          %{
-            id: "#{field.id}-#{index}",
-            value: option,
-            checked?: if(is_list(selected), do: option in selected, else: option == selected)
-          }
+          %{id: "#{field.id}-#{index}", value: option, checked?: option in List.wrap(field.value)}
         end)
     })
   end
@@ -445,7 +438,8 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     %{
       id: field.id,
       name: field.name,
-      value: selected(:text, field.value),
+      # Raw params reach the form unchanged, so a tampered value may not be a string.
+      value: if(is_binary(field.value), do: field.value),
       errors: shown_errors(field),
       error_id: "#{field.id}-error",
       max_length: max_length
@@ -456,10 +450,4 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   defp shown_errors(field) do
     if used_input?(field), do: Enum.map(field.errors, &translate_error/1), else: []
   end
-
-  # Raw params reach the form unchanged, so a tampered value may not be a string or list.
-  defp selected(:multiple, values) when is_list(values), do: values
-  defp selected(:multiple, _values), do: []
-  defp selected(_type, value) when is_binary(value), do: value
-  defp selected(_type, _value), do: nil
 end

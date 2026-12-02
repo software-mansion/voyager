@@ -21,11 +21,8 @@ defmodule Voyager.Services.Survey do
   @completed_key :survey_completed
   @feedback_max_length 2_000
   @other_max_length 500
-  @website_url Application.compile_env!(:voyager, :website_url)
-  @submit_url @website_url <> "/api/survey"
+  @survey_url Application.compile_env!(:voyager, :survey_url)
   @connect_timeout_ms 5_000
-  # The website gives up on Google after 8 s.
-  @receive_timeout_ms 15_000
 
   @questions [
     %{
@@ -132,13 +129,9 @@ defmodule Voyager.Services.Survey do
   @spec submit(answers()) :: :ok | {:error, {:http_status, pos_integer()} | Exception.t()}
   def submit(answers) do
     opts =
-      [
-        json: payload(answers),
-        connect_options: [timeout: @connect_timeout_ms],
-        receive_timeout: @receive_timeout_ms
-      ] ++ req_options()
+      [json: payload(answers), connect_options: [timeout: @connect_timeout_ms]] ++ req_options()
 
-    case Req.post(@submit_url, opts) do
+    case Req.post(@survey_url, opts) do
       {:ok, %Req.Response{status: 200, body: %{"ok" => true}}} -> mark_completed()
       {:ok, %Req.Response{status: status}} -> failed({:http_status, status})
       {:error, exception} -> failed(exception)
@@ -151,14 +144,11 @@ defmodule Voyager.Services.Survey do
   end
 
   defp mark_completed do
-    case Settings.put(@completed_key, @version) do
-      {:ok, _setting} ->
-        :ok
-
-      {:error, reason} ->
-        Logger.warning("[survey] sent, but failed to save #{@completed_key}: #{inspect(reason)}")
-        :ok
+    with {:error, reason} <- Settings.put(@completed_key, @version) do
+      Logger.warning("[survey] sent, but failed to save #{@completed_key}: #{inspect(reason)}")
     end
+
+    :ok
   end
 
   defp payload(answers) do
