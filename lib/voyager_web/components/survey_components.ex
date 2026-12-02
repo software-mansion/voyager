@@ -223,9 +223,12 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           phx-submit={@on_submit}
           class="flex min-h-0 flex-1 flex-col"
         >
-          <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
+          <fieldset
+            disabled={@status == :sending}
+            class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6"
+          >
             <.question :for={question <- @questions} question={question} />
-          </div>
+          </fieldset>
 
           <div class="border-base-300 flex flex-col gap-3 border-t p-4">
             <div
