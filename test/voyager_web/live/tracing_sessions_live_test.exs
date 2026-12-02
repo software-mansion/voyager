@@ -111,6 +111,22 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     view
   end
 
+  defp assert_trace_here_drops_config(view) do
+    view
+    |> element("#trace-here")
+    |> render_click()
+
+    view
+    |> element("#copy-session-modal-cancel")
+    |> render_click()
+
+    {path, flash} = assert_redirect(view)
+    active = Tracer.active()
+    assert active.config == nil
+    assert flash["error"] =~ "Parameters could not be copied"
+    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
+  end
+
   test "renders empty state with other-node count and switches to all nodes", %{conn: conn} do
     other = insert_saved!(%{node: "worker@127.0.0.1", stop_reason: :interrupted})
 
@@ -669,19 +685,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     view =
       open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all&session=#{foreign.id}")
 
-    view
-    |> element("#trace-here")
-    |> render_click()
-
-    view
-    |> element("#copy-session-modal-cancel")
-    |> render_click()
-
-    {path, flash} = assert_redirect(view)
-    active = Tracer.active()
-    assert active.config == nil
-    assert flash["error"] =~ "Parameters could not be copied"
-    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
+    assert_trace_here_drops_config(view)
   end
 
   test "flashes when Trace on this node drops a pid-scoped session's parameters", %{conn: conn} do
@@ -700,19 +704,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all&session=#{foreign.id}")
 
-    view
-    |> element("#trace-here")
-    |> render_click()
-
-    view
-    |> element("#copy-session-modal-cancel")
-    |> render_click()
-
-    {path, flash} = assert_redirect(view)
-    active = Tracer.active()
-    assert active.config == nil
-    assert flash["error"] =~ "Parameters could not be copied"
-    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
+    assert_trace_here_drops_config(view)
   end
 
   test "flashes when Trace on this node finds a stored config that no longer loads", %{
@@ -727,19 +719,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all&session=#{foreign.id}")
 
-    view
-    |> element("#trace-here")
-    |> render_click()
-
-    view
-    |> element("#copy-session-modal-cancel")
-    |> render_click()
-
-    {path, flash} = assert_redirect(view)
-    active = Tracer.active()
-    assert active.config == nil
-    assert flash["error"] =~ "Parameters could not be copied"
-    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
+    assert_trace_here_drops_config(view)
   end
 
   test "keeps a reconfigured session's traces and totals visible", %{conn: conn} do
