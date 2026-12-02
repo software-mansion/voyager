@@ -102,7 +102,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
         history_empty?: map_size(assigns.history_by_id) == 0,
         displayed_count: displayed_count(assigns),
         hidden_count: hidden_count(assigns),
-        runtime_seconds: item_runtime_seconds(selected, assigns.now)
+        runtime_seconds: item_runtime_seconds(selected, assigns.overview.result, assigns.now)
       )
 
     ~H"""
@@ -919,26 +919,46 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp selected_item(%{selected_id: id, extra_selected: %{id: id} = extra}), do: extra
   defp selected_item(_assigns), do: nil
 
-  defp item_runtime_seconds(%Session{status: :running, run_started_at: %DateTime{} = at}, now),
-    do: max(DateTime.diff(now, at, :second), 0)
+  defp item_runtime_seconds(item, %{runs: [_ | _] = runs}, now) do
+    total_ms =
+      Enum.reduce(runs, 0, fn run, acc ->
+        ms =
+          if run.reason == :running and match?(%Session{status: :running}, item),
+            do: max(DateTime.diff(now, run.started_at, :millisecond), 0),
+            else: run.duration_ms
+
+        acc + ms
+      end)
+
+    div(total_ms, 1_000)
+  end
+
+  defp item_runtime_seconds(
+         %Session{status: :running, run_started_at: %DateTime{} = at},
+         _overview,
+         now
+       ),
+       do: max(DateTime.diff(now, at, :second), 0)
 
   # interrupt_running/0 stamps stopped_at at boot, so an interrupted span includes the downtime.
-  defp item_runtime_seconds(%{stop_reason: :interrupted}, _now), do: nil
+  defp item_runtime_seconds(%{stop_reason: :interrupted}, _overview, _now), do: nil
 
   defp item_runtime_seconds(
          %Session{run_started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
+         _overview,
          _now
        ),
        do: max(DateTime.diff(to, from, :second), 0)
 
   defp item_runtime_seconds(
          %{runs: runs, started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
+         _overview,
          _now
        )
        when runs <= 1,
        do: max(DateTime.diff(to, from, :second), 0)
 
-  defp item_runtime_seconds(_item, _now), do: nil
+  defp item_runtime_seconds(_item, _overview, _now), do: nil
 
   defp displayed_count(assigns) do
     assigns.shown_history_count + if(assigns.active_session, do: 1, else: 0)

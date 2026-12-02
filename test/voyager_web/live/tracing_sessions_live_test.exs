@@ -75,6 +75,28 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     row
   end
 
+  defp insert_runs!(session_id, spans) do
+    entries =
+      spans
+      |> Enum.with_index()
+      |> Enum.flat_map(fn {{from_s, to_s}, idx} ->
+        [
+          %{seq: idx * 2, kind: :started, at: from_s * 1_000_000, origin: :ui},
+          %{
+            seq: idx * 2 + 1,
+            kind: :stopped,
+            at: to_s * 1_000_000,
+            origin: :ui,
+            reason: :stopped,
+            traces: 0,
+            dropped: 0
+          }
+        ]
+      end)
+
+    TraceEntryActions.insert_all(session_id, entries)
+  end
+
   defp duplicate_with_failing_pid_resolve(conn, resolve) do
     saved =
       insert_saved!(%{
@@ -861,47 +883,80 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#total-storage", "of 250 MB")
   end
 
-  test "shows run time only for a saved session with one uninterrupted run", %{conn: conn} do
-    single = insert_saved!()
-    multi = insert_saved!(%{runs: 2})
-    interrupted = insert_saved!(%{stop_reason: :interrupted})
+  test "sums the run times of a saved session's runs", %{conn: conn} do
+    single = insert_saved!(%{runs: 0})
+    insert_runs!(single.id, [{1, 61}])
+    multi = insert_saved!(%{runs: 0})
+    insert_runs!(multi.id, [{1, 31}, {100, 115}])
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{single.id}")
     assert has_element?(view, "#total-runs", "1:00 run time")
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{multi.id}")
     assert has_element?(view, "#total-runs", "2")
-    refute has_element?(view, "#total-runs", "run time")
-
-    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{interrupted.id}")
-    assert has_element?(view, "#total-runs", "1")
-    refute has_element?(view, "#total-runs", "run time")
+    assert has_element?(view, "#total-runs", "0:45 run time")
   end
 
-  test "shows the last run's time for a loaded session that ran twice", %{conn: conn} do
+  test "sums the run times of a loaded session that ran twice", %{conn: conn} do
     row = insert_saved!(%{runs: 0})
-    first = DateTime.to_unix(~U[2026-11-12 10:00:00Z], :microsecond)
-    last = DateTime.to_unix(~U[2026-11-12 10:00:30Z], :microsecond)
+    insert_runs!(row.id, [{1, 21}, {31, 61}])
+
+    {:ok, _session} = Tracer.load(row.id)
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+
+    assert has_element?(view, "#total-runs", "0:50 run time")
+  end
+
+  test "counts an interrupted run up to its last trace", %{conn: conn} do
+    row = insert_saved!(%{runs: 0, stop_reason: :interrupted})
 
     TraceEntryActions.insert_all(row.id, [
-      %{seq: 0, kind: :started, at: first, origin: :ui},
-      %{seq: 1, kind: :started, at: last, origin: :ui}
+      %{seq: 0, kind: :started, at: 1_000_000, origin: :ui},
+      %{
+        seq: 1,
+        kind: :trace,
+        type: :call,
+        pid: self(),
+        process: nil,
+        mfa: {Date, :leap_year?, 1},
+        at: 21_000_000
+      }
     ])
 
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    assert has_element?(view, "#total-runs", "0:20 run time")
+
     {:ok, _session} = Tracer.load(row.id)
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
-
-    assert has_element?(view, "#total-runs", "0:30 run time")
+    assert has_element?(view, "#total-runs", "0:20 run time")
   end
 
-  test "shows no run time for a loaded interrupted session", %{conn: conn} do
-    row = insert_saved!(%{stop_reason: :interrupted})
-    {:ok, _session} = Tracer.load(row.id)
+  test "shows only an exact run time while the overview loads", %{conn: conn} do
+    single = insert_saved!()
+    multi = insert_saved!(%{runs: 2})
+    interrupted = insert_saved!(%{stop_reason: :interrupted})
 
-    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all")
+    :sys.suspend(Tracer)
 
-    assert has_element?(view, "#total-runs", "1")
+    view
+    |> element("#history-tiles #history-#{multi.id}")
+    |> render_click()
+
+    assert has_element?(view, "#total-runs", "2")
     refute has_element?(view, "#total-runs", "run time")
+
+    view
+    |> element("#history-tiles #history-#{interrupted.id}")
+    |> render_click()
+
+    refute has_element?(view, "#total-runs", "run time")
+
+    view
+    |> element("#history-tiles #history-#{single.id}")
+    |> render_click()
+
+    assert has_element?(view, "#total-runs", "1:00 run time")
   end
 
   test "describes an unloaded saved idle session as not started", %{conn: conn} do
