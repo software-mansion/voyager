@@ -2,7 +2,7 @@ defmodule Voyager.Services.Survey do
   @moduledoc """
   The in-app user survey: its questions and answer labels, and submission
   through the Voyager website's `POST /api/survey`, the same endpoint the
-  website's own survey form uses. The website owns the Google Form behind it.
+  website's own survey form uses.
 
   Answer labels must match the website's (`src/lib/survey.ts`), which drops
   any label it does not know.
@@ -119,7 +119,7 @@ defmodule Voyager.Services.Survey do
   @doc """
   Posts `answers` to the website as JSON, with the app's `version`, `os`, and
   `install_id` only while telemetry is enabled. The website replies 200 with
-  `{"ok": true}` only once Google recorded the response.
+  `{"ok": true}` only once the response is recorded.
 
   On success, marks this version completed. A failed save is logged and still
   returns `:ok`, since the answers were recorded.
