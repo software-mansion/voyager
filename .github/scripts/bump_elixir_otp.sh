@@ -41,11 +41,15 @@ elixir=${elixir:-$current_elixir}
 sed -E -e "s/^erlang .*/erlang $otp/" -e "s/^elixir .*/elixir $elixir/" .tool-versions > .tool-versions.tmp
 mv .tool-versions.tmp .tool-versions
 
+title="Chore: Bump"
+[[ -z $elixir_releases ]] || title+=" Elixir to $elixir"
+[[ -z $elixir_releases || -z $otp_releases ]] || title+=" and"
+[[ -z $otp_releases ]] || title+=" OTP to $otp"
+
 # Elixir release notes are arbitrary text, so a fixed heredoc delimiter could end the output early.
 delimiter=$(openssl rand -hex 16)
 {
-  echo "otp=$otp"
-  echo "elixir=$elixir"
+  echo "title=$title"
   echo "body<<$delimiter"
   changelog
   echo "$delimiter"
