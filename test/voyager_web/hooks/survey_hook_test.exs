@@ -57,6 +57,22 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
     assert has_element?(view, "#survey-sent")
   end
 
+  test "shows a warning when the send fails and keeps the answers", %{conn: conn} do
+    Req.Test.stub(Survey, &Plug.Conn.send_resp(&1, 502, ""))
+    {:ok, view, _html} = live(conn, "/node/demo@localhost/sockets")
+    open_survey(view)
+
+    view |> form("#survey-form", survey: %{"rating" => "5"}) |> render_submit()
+    render_async(view, 1_000)
+    assert has_element?(view, "#survey-error")
+    assert has_element?(view, "#survey_rating-4[checked]")
+
+    view |> element("#survey-modal-close") |> render_click()
+    open_survey(view)
+    refute has_element?(view, "#survey-error")
+    assert has_element?(view, "#survey_rating-4[checked]")
+  end
+
   defp open_survey(view) do
     view |> element("#sidebar-feedback") |> render_click()
     view |> element("#feedback-take-survey") |> render_click()

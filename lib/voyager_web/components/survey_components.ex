@@ -10,13 +10,16 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   alias Voyager.Services.Survey
 
   @issues_url "https://github.com/software-mansion/voyager/issues/new/choose"
+  @feedback_tip_id "sidebar-feedback-tip"
 
   attr :on_open, :string, required: true
   attr :survey_pending?, :boolean, required: true
 
   def feedback_link(assigns) do
+    assigns = assign(assigns, :tip_id, @feedback_tip_id)
+
     ~H"""
-    <.tooltip id="sidebar-feedback-tip" position="top" class="w-full">
+    <.tooltip id={@tip_id} position="top" class="w-full">
       <button
         type="button"
         id="sidebar-feedback"
@@ -41,7 +44,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
 
   def feedback_modal(assigns) do
     assigns =
-      assign(assigns, issues_url: @issues_url, close: JS.pop_focus() |> JS.push(assigns.on_close))
+      assign(assigns, issues_url: @issues_url, close: close(assigns.on_close))
 
     ~H"""
     <div
@@ -125,12 +128,19 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     """
   end
 
+  # Returning focus to Feedback opens its tooltip via focusin; the Tooltip hook's focusout closes it.
+  defp close(on_close) do
+    JS.pop_focus()
+    |> JS.dispatch("focusout", to: "##{@feedback_tip_id}")
+    |> JS.push(on_close)
+  end
+
   attr :id, :string, required: true
 
   defp ping_dot(assigns) do
     ~H"""
     <span id={@id} class="size-2 absolute -top-0.5 -right-0.5 flex" aria-hidden="true">
-      <span class="bg-info size-full absolute inline-flex animate-ping rounded-full opacity-75"></span>
+      <span class="bg-info size-full absolute inline-flex rounded-full opacity-75 motion-safe:animate-ping"></span>
       <span class="bg-info size-2 relative inline-flex rounded-full"></span>
     </span>
     """
@@ -147,8 +157,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
       assign(assigns,
         questions: Enum.map(Survey.questions(), &question_field(&1, assigns.form)),
         send_hint: if(!assigns.form.source.valid?, do: "Answer question 1 to send"),
-        page_url: Survey.page_url(),
-        close: if(assigns.status != :sending, do: JS.pop_focus() |> JS.push(assigns.on_close))
+        close: if(assigns.status != :sending, do: close(assigns.on_close))
       )
 
     ~H"""
@@ -164,7 +173,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
       <.focus_wrap
         id="survey-modal-box"
         phx-mounted={JS.focus_first()}
-        class="modal-box border-base-300 max-h-11/12 flex max-w-2xl flex-col overflow-hidden border p-0 shadow-2xl"
+        class="modal-box border-base-300 max-h-11/12 flex max-w-3xl flex-col overflow-hidden border p-0 shadow-2xl"
       >
         <div class="border-base-300 flex items-start gap-4 border-b p-6">
           <div class="bg-primary/10 text-primary rounded-box size-11 flex shrink-0 items-center justify-center">
@@ -174,7 +183,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
             <h2 id="survey-modal-title" class="text-base-content text-xl font-semibold tracking-tight">
               Help shape Voyager
             </h2>
-            <p class="text-base-content/70 mt-1 text-sm">
+            <p class="text-base-content/70 mt-1 text-base">
               Your answers shape what we build next.
             </p>
           </div>
@@ -195,7 +204,13 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           <h3 class="text-base-content text-lg font-semibold tracking-tight">
             Thank you for your feedback
           </h3>
-          <button type="button" id="survey-done" phx-click={@close} class="btn btn-primary mt-3">
+          <button
+            type="button"
+            id="survey-done"
+            phx-click={@close}
+            phx-mounted={JS.focus()}
+            class="btn btn-primary mt-3"
+          >
             Done
           </button>
         </div>
@@ -217,18 +232,10 @@ defmodule VoyagerWeb.Components.SurveyComponents do
               :if={@status == :error}
               id="survey-error"
               role="alert"
-              class="alert alert-error text-sm"
+              class="alert alert-warning text-sm"
             >
-              <.icon name="icon-circle-alert" class="size-4 shrink-0" />
-              <span>
-                Something went wrong. Please try again, or <.link
-                  id="survey-error-open-browser"
-                  href={@page_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="link"
-                >open the form in your browser</.link>.
-              </span>
+              <.icon name="icon-circle-alert" class="text-warning size-4 shrink-0" />
+              <span>Couldn't send your answers. Please try again.</span>
             </div>
             <div class="flex items-center justify-end gap-3">
               <p :if={@send_hint} id="survey-send-hint" class="text-base-content/70 text-sm">
@@ -267,7 +274,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   defp question(%{question: %{type: :heading}} = assigns) do
     ~H"""
     <div class="-mb-3">
-      <h3 class="text-base-content text-sm font-medium">
+      <h3 class="text-base-content text-lg font-medium">
         <.question_number number={@question.number} />{@question.label} <.optional_mark />
       </h3>
       <p class="text-base-content/70 text-sm">{@question.description}</p>
@@ -278,7 +285,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   defp question(%{question: %{type: :text}} = assigns) do
     ~H"""
     <div id={"survey-#{@question.key}"}>
-      <label for={@question.id} class="text-base-content mb-2 block text-sm font-medium">
+      <label for={@question.id} class="text-base-content mb-2 block text-lg font-medium">
         <.question_number number={@question.number} />{@question.label} <.optional_mark />
       </label>
       <textarea
@@ -289,7 +296,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         phx-debounce="300"
         aria-invalid={@question.errors != [] && "true"}
         aria-describedby={@question.errors != [] && @question.error_id}
-        class="textarea w-full text-sm"
+        class="textarea w-full text-base"
       >{Phoenix.HTML.Form.normalize_value("textarea", @question.value)}</textarea>
       <.question_errors id={@question.error_id} errors={@question.errors} />
     </div>
@@ -303,7 +310,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
       aria-invalid={@question.errors != [] && "true"}
       aria-describedby={@question.errors != [] && @question.error_id}
     >
-      <legend class="text-base-content mb-2 text-sm font-medium">
+      <legend class="text-base-content mb-2 text-lg font-medium">
         <.question_number number={@question.number} />{@question.label}
         <span :if={@question[:required?]} class="text-error" aria-hidden="true">*</span>
         <.optional_mark :if={!@question[:required?]} />
@@ -318,10 +325,10 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           aria-label={choice.value}
           checked={choice.checked?}
           required={@question[:required?]}
-          class="join-item btn btn-soft btn-sm text-base-content/70 checked:text-primary-content"
+          class="join-item btn btn-soft text-base-content/70 checked:text-primary-content"
         />
       </div>
-      <div class="text-base-content/70 mt-1.5 flex justify-between text-xs">
+      <div class="text-base-content/70 mt-1.5 flex justify-between text-sm">
         <span>{@question.scale_labels.min}</span>
         <span>{@question.scale_labels.max}</span>
       </div>
@@ -337,14 +344,14 @@ defmodule VoyagerWeb.Components.SurveyComponents do
       aria-invalid={@question.errors != [] && "true"}
       aria-describedby={@question.errors != [] && @question.error_id}
     >
-      <legend class="font-mono tracking-label text-base-content/70 mb-1 text-xs uppercase">
+      <legend class="font-mono tracking-label text-base-content/70 mb-1 text-sm uppercase">
         {@question.label}
       </legend>
       <div class="grid grid-cols-2 gap-x-2">
         <label
           :for={choice <- @question.choices}
           for={choice.id}
-          class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-base-200"
+          class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-base hover:bg-base-200"
         >
           <input
             type="checkbox"
@@ -352,13 +359,13 @@ defmodule VoyagerWeb.Components.SurveyComponents do
             name={@question.name}
             value={choice.value}
             checked={choice.checked?}
-            class="checkbox checkbox-xs checkbox-primary"
+            class="checkbox checkbox-sm checkbox-primary"
           />
           <span>{choice.value}</span>
         </label>
       </div>
       <div :if={@question[:other_field]} class="mt-1 flex items-start gap-3 px-2">
-        <label for={@question.other_field.id} class="mt-1.5 shrink-0 text-sm">Other</label>
+        <label for={@question.other_field.id} class="mt-2 shrink-0 text-base">Other</label>
         <.input
           id={@question.other_field.id}
           name={@question.other_field.name}
@@ -367,7 +374,6 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           maxlength={@question.other_field.max_length}
           placeholder="Tell us more"
           phx-debounce="300"
-          class="input-sm"
         />
       </div>
       <.question_errors id={@question.error_id} errors={@question.errors} />
@@ -395,7 +401,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   defp question_errors(assigns) do
     ~H"""
     <div :if={@errors != []} id={@id}>
-      <p :for={error <- @errors} class="font-mono text-error mt-1.5 text-xs first-letter:uppercase">
+      <p :for={error <- @errors} class="font-mono text-error mt-1.5 text-sm first-letter:uppercase">
         {error}
       </p>
     </div>

@@ -22,11 +22,10 @@ defmodule Voyager.Services.Survey do
   @feedback_max_length 2_000
   @other_max_length 500
   @website_url Application.compile_env!(:voyager, :website_url)
-  @page_url @website_url <> "/survey"
   @submit_url @website_url <> "/api/survey"
   @connect_timeout_ms 5_000
   # The website gives up on Google after 8 s.
-  @receive_timeout_ms 10_000
+  @receive_timeout_ms 15_000
 
   @questions [
     %{
@@ -121,10 +120,6 @@ defmodule Voyager.Services.Survey do
 
   @spec other_max_length() :: pos_integer()
   def other_max_length, do: @other_max_length
-
-  @doc "The website's survey page, for opening in a browser."
-  @spec page_url() :: String.t()
-  def page_url, do: @page_url
 
   @doc """
   Posts `answers` to the website as JSON, with the app's `version`, `os`, and
