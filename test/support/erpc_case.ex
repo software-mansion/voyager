@@ -29,7 +29,14 @@ defmodule Voyager.ErpcCase do
     {:ok, peer, node} =
       :peer.start(%{name: :"voyager_peer_#{System.unique_integer([:positive])}"})
 
-    on_exit(fn -> :peer.stop(peer) end)
+    # `:peer.stop/1` exits `:noproc` when a test has crashed the peer node.
+    on_exit(fn ->
+      try do
+        :peer.stop(peer)
+      catch
+        :exit, :noproc -> :ok
+      end
+    end)
 
     %{node: node}
   end

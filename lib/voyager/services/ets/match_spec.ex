@@ -16,6 +16,7 @@ defmodule Voyager.Services.Ets.MatchSpec do
     with {:ok, spec} <- MatchSpec.parse(string),
          :ok <- MatchSpec.check_shape(spec),
          :ok <- MatchSpec.check_clauses(spec, 1),
+         :ok <- MatchSpec.check_body(spec),
          :ok <- MatchSpec.check_compiles(spec, :table),
          encoded = MatchSpec.encode(spec),
          :ok <- MatchSpec.check_size(encoded) do

@@ -811,6 +811,30 @@ defmodule Voyager.MatchSpecTest do
     end
   end
 
+  describe "check_body/1" do
+    test "accepts a body without andalso or orelse" do
+      assert MatchSpec.check_body([{:_, [], [:"$_"]}]) == :ok
+      assert MatchSpec.check_body([{[:"$1"], [], [{:message, :"$1"}, true]}]) == :ok
+    end
+
+    test "allows andalso and orelse in a guard" do
+      assert MatchSpec.check_body([{:_, [{:andalso, true, false}], [:"$_"]}]) == :ok
+      assert MatchSpec.check_body([{:_, [{:orelse, true, false}], [:"$_"]}]) == :ok
+    end
+
+    test "refuses andalso or orelse at any depth of a body" do
+      for {spec, op} <- [
+            {[{:_, [], [{:andalso, true, false}]}], :andalso},
+            {[{:_, [], [{:orelse, true, false}]}], :orelse},
+            {[{:_, [], [{:element, [:"$$" | {{:"$_", 1}}], {:andalso, 1, 2}}]}], :andalso},
+            {[{:_, [], [{:message, {:const, %{k: {:orelse, 1, 2}}}}]}], :orelse},
+            {[{:_, [], [true]}, {:_, [], [{:andalso, 1, 2}]}], :andalso}
+          ] do
+        assert MatchSpec.check_body(spec) == {:error, {:unsafe_body_op, op}}, inspect(spec)
+      end
+    end
+  end
+
   describe "check_compiles/2" do
     test "accepts specs that compile for their type" do
       assert MatchSpec.check_compiles([{{:"$1", :"$2"}, [{:>, :"$2", 10}], [:"$1"]}], :table) ==

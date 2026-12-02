@@ -6,6 +6,7 @@ defmodule Voyager.MatchSpec do
       with {:ok, spec} <- MatchSpec.parse_fun(input, :elixir, :trace),
            :ok <- MatchSpec.check_clauses(spec, 10),
            :ok <- MatchSpec.check_actions(spec, Tracer.Refusals.refused_actions()),
+           :ok <- MatchSpec.check_body(spec),
            :ok <- MatchSpec.check_compiles(spec, :trace),
            encoded = MatchSpec.encode(spec),
            :ok <- MatchSpec.check_size(encoded) do
@@ -61,6 +62,7 @@ defmodule Voyager.MatchSpec do
           | {:too_many_clauses, pos_integer()}
           | {:encoded_too_large, pos_integer()}
           | {:refused_action, atom()}
+          | {:unsafe_body_op, atom()}
           | {:compile, [String.t()]}
           | {:unknown_atom, String.t()}
 
@@ -122,6 +124,20 @@ defmodule Voyager.MatchSpec do
     case refused(for({_head, guards, body} <- spec, do: guards ++ body), refused) do
       nil -> :ok
       action -> {:error, {:refused_action, action}}
+    end
+  end
+
+  @doc """
+  Refuses `andalso` and `orelse` anywhere in a clause body. A failing `andalso`/`orelse`
+  nested inside another body term corrupts the ETS table the match runs against (an ERTS bug
+  through at least OTP 29.1.3); a later read of that table then crashes the node. Both stay
+  allowed in guards, where they cannot corrupt anything.
+  """
+  @spec check_body(t()) :: :ok | {:error, reason()}
+  def check_body(spec) do
+    case Enum.find_value(spec, fn {_head, _guards, body} -> body_op(body) end) do
+      nil -> :ok
+      op -> {:error, {:unsafe_body_op, op}}
     end
   end
 
@@ -199,6 +215,10 @@ defmodule Voyager.MatchSpec do
     do: "the expanded, encoded spec is over #{max_bytes} bytes"
 
   def format_error({:refused_action, action}), do: "the #{action} action is not allowed"
+
+  def format_error({:unsafe_body_op, op}),
+    do: "`#{op}` is only allowed in a guard, not in a match spec body"
+
   def format_error({:compile, errors}), do: Enum.join(errors, " ")
   def format_error({:unknown_atom, name}), do: "atom '#{name}' does not exist on the node"
 
@@ -222,6 +242,15 @@ defmodule Voyager.MatchSpec do
   defp refused([head | tail], refused), do: refused(head, refused) || refused(tail, refused)
   defp refused(map, refused) when is_map(map), do: refused(Map.to_list(map), refused)
   defp refused(_term, _refused), do: nil
+
+  defp body_op(term) when is_tuple(term) and tuple_size(term) > 0 do
+    op = elem(term, 0)
+    if op in [:andalso, :orelse], do: op, else: body_op(Tuple.to_list(term))
+  end
+
+  defp body_op([head | tail]), do: body_op(head) || body_op(tail)
+  defp body_op(map) when is_map(map), do: body_op(Map.to_list(map))
+  defp body_op(_term), do: nil
 
   defp test_object(:table), do: {}
   defp test_object(:trace), do: []
