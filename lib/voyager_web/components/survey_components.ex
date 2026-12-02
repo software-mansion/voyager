@@ -317,19 +317,15 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         <.question_number number={@question.number} />{@question.label}
         <span class="text-error" aria-hidden="true">*</span>
       </legend>
-      <div class="join grid w-full auto-cols-fr grid-flow-col">
-        <input
-          :for={choice <- @question.choices}
-          type="radio"
-          id={choice.id}
-          name={@question.name}
-          value={choice.value}
-          aria-label={choice.value}
-          checked={choice.checked?}
-          required
-          class="join-item btn btn-soft text-base-content/70 checked:text-primary-content"
-        />
-      </div>
+      <.segmented
+        name={@question.name}
+        value={@question.value}
+        options={@question.choices}
+        size="md"
+        full_width
+        required
+        class="w-full"
+      />
       <div class="text-base-content/70 mt-1.5 flex justify-between text-sm">
         <span>{@question.scale_labels.min}</span>
         <span>{@question.scale_labels.max}</span>
@@ -421,6 +417,14 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   defp question_field(%{type: :text} = question, form),
     do: Map.merge(question, text_field(form[question.key], Survey.feedback_max_length()))
 
+  defp question_field(%{type: :scale} = question, form) do
+    field = form[question.key]
+
+    question
+    |> answer_field(field)
+    |> Map.put(:value, if(is_binary(field.value), do: field.value))
+  end
+
   defp question_field(question, form), do: answer_field(question, form[question.key])
 
   defp answer_field(question, field) do
@@ -432,7 +436,12 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         question.options
         |> Enum.with_index()
         |> Enum.map(fn {option, index} ->
-          %{id: "#{field.id}-#{index}", value: option, checked?: option in List.wrap(field.value)}
+          %{
+            id: "#{field.id}-#{index}",
+            value: option,
+            label: option,
+            checked?: option in List.wrap(field.value)
+          }
         end)
     })
   end

@@ -837,6 +837,7 @@ defmodule VoyagerWeb.CoreComponents do
   attr :value, :any, required: true, doc: "Currently selected value (compared as a string)"
   attr :options, :list, required: true, doc: "List of `%{value:, label:, id: (optional)}` maps"
   attr :disabled, :boolean, default: false
+  attr :required, :boolean, default: false
   attr :size, :string, default: "xs", doc: "DaisyUI button size class (xs, sm, md, lg)"
   attr :full_width, :boolean, default: false
   attr :class, :any, default: nil
@@ -853,6 +854,7 @@ defmodule VoyagerWeb.CoreComponents do
         aria-label={opt.label}
         checked={to_string(@value) == to_string(opt.value)}
         disabled={@disabled}
+        required={@required}
         class={
           segmented_radio_class(
             @disabled,
