@@ -221,7 +221,12 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
 
   # A pid typed in full can always be added: the search may fail or leave its process out.
   defp processes(node, search) do
-    search = search |> String.trim_leading("#PID") |> bare()
+    search =
+      search
+      |> String.trim_leading("#PID")
+      |> bare()
+      |> String.replace(~r/\A\d+\.\d+\.\d+\z/, "<\\0>")
+
     typed = for pid <- [search], Voyager.Pid.parse(pid), do: process_row(pid, nil, "as typed")
 
     # The node knows its processes by the `<0.X.Y>` form only.

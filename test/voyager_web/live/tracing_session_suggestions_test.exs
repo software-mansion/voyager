@@ -401,13 +401,19 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
       refute has_element?(view, row, ":voy_suggested_process")
     end
 
-    test "offers a pid typed in full that the search does not find", %{view: view} do
+    test "offers a pid typed in full, with or without its brackets, that the search does not find",
+         %{view: view} do
       {gone, ref} = spawn_monitor(fn -> :ok end)
       assert_receive {:DOWN, ^ref, :process, ^gone, _reason}
       pid = Voyager.Pid.format(gone)
+      typed = "#suggest-process-list [phx-value-pick='#{pid}']:has(.badge)"
+
+      search(view, String.slice(pid, 1..-2//1))
+
+      assert has_element?(view, typed)
 
       search(view, pid)
-      pick(view, "#suggest-process-list [phx-value-pick='#{pid}']:has(.badge)")
+      pick(view, typed)
 
       assert has_element?(view, "#config_pids[value='#{pid}']")
     end

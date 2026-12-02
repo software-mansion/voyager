@@ -147,7 +147,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                       kind="process"
                       rows={@suggestions.processes}
                       answers={@suggestions.answers[:processes]}
-                      empty="No matching processes"
+                      empty="No matching processes. Type a full pid, like <0.123.0>, to add it anyway."
                       on_pick={@on_pick}
                       debounce="300"
                       never_submits
@@ -176,7 +176,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                           aria-label={"Remove #{pid}"}
                           phx-click={@on_remove_process}
                           phx-value-pid={pid}
-                          class="flex shrink-0 hover:text-error"
+                          class="flex shrink-0 cursor-pointer hover:text-error"
                         >
                           <.icon name="icon-x" class="size-3" />
                         </button>
@@ -497,7 +497,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
               phx-click={@on_pick}
               phx-value-kind={@kind}
               phx-value-pick={row.value}
-              class="group/row font-mono flex w-full items-center gap-3 rounded px-3 py-1.5 text-left text-sm aria-selected:bg-primary/10 hover:bg-base-200 hover:aria-selected:bg-primary/10"
+              class="group/row font-mono flex w-full cursor-pointer items-center gap-3 rounded px-3 py-1.5 text-left text-sm aria-selected:bg-primary/10 hover:bg-base-200 hover:aria-selected:bg-primary/10"
             >
               <span class="min-w-12 truncate">{row.value}</span>
               <span :if={row.hint} class="text-base-content/60 min-w-0 truncate">{row.hint}</span>
