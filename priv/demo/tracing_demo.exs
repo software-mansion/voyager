@@ -23,18 +23,16 @@ defmodule TracingDemo.Signal do
   end
 
   def calibrate(rate) do
-    Process.sleep(150 + 4 * :rand.uniform(trunc(rate) + 1))
+    Process.sleep(150 + :rand.uniform(200))
     if :rand.uniform(3) == 1, do: raise(ArithmeticError, "sensor drift at #{rate}")
     :math.sqrt(rate)
   end
 end
 
 defmodule TracingDemo do
-  alias TracingDemo.Signal
-
   @tau 2 * :math.pi()
 
-  # Lives outside Signal so a local-scope trace of Signal does not see n² inner calls.
+  # Outside Signal: a local-scope trace of Signal would get n² calls per spectrum/1 from it.
   def magnitude(indexed, k, n) do
     {re, im} =
       Enum.reduce(indexed, {0.0, 0.0}, fn {x, i}, {re, im} ->
@@ -46,56 +44,14 @@ defmodule TracingDemo do
   end
 
   def start do
-    emitter = spawn(fn -> emit(now(), 0.0) end)
-    true = Process.register(emitter, TracingDemo.Emitter)
-    true = Process.register(spawn(&analyze/0), TracingDemo.Analyzer)
+    {:ok, _pid} = GenServer.start(TracingDemo.Emitter, nil, name: TracingDemo.Emitter)
+    {:ok, _pid} = GenServer.start(TracingDemo.Analyzer, nil, name: TracingDemo.Analyzer)
     :ok
   end
 
-  defp emit(last, owed) do
-    Process.sleep(50)
-    t = now()
-    rate = rate(t)
-    owed = owed + rate * (t - last)
-    calls = trunc(owed)
-    for _ <- 1..calls//1, do: Signal.pulse(Float.round(rate, 1))
-    if calls > 0, do: scaled_pulse(rate)
-    emit(t, owed - calls)
-  end
+  def now, do: System.monotonic_time(:millisecond) / 1_000
 
-  defp scaled_pulse(rate) do
-    case :rand.uniform(6) do
-      1 -> Signal.pulse(rate, :rand.uniform())
-      2 -> Signal.pulse(rate, :rand.uniform(), :rand.normal())
-      _ -> :skip
-    end
-  end
-
-  defp analyze do
-    Process.sleep(2_000 + :rand.uniform(1_000))
-
-    try do
-      level = Signal.parse(reading(rate(now())))
-      window = for _ <- 1..Enum.random(32..512), do: level + :rand.normal()
-
-      if :rand.uniform(2) == 1,
-        do: Signal.smooth(window),
-        else: Signal.smooth(window, :rand.uniform())
-
-      Signal.spectrum(window)
-      Signal.calibrate(level)
-    rescue
-      _error in [ArithmeticError, MatchError] -> :failed
-    end
-
-    analyze()
-  end
-
-  defp reading(rate), do: if(:rand.uniform(4) == 1, do: "ERR", else: Float.to_string(rate))
-
-  defp now, do: System.monotonic_time(:millisecond) / 1_000
-
-  defp rate(t) do
+  def rate(t) do
     drive =
       1.6 * :math.sin(@tau * t / 29) +
         1.1 * :math.sin(@tau * t / 17.9) +
@@ -109,4 +65,74 @@ defmodule TracingDemo do
 
   defp fold(x), do: abs(frac(x / 2) * 2 - 1)
   defp frac(x), do: x - floor(x)
+end
+
+defmodule TracingDemo.Emitter do
+  use GenServer
+
+  alias TracingDemo.Signal
+
+  @max_owed 3.0
+
+  @impl true
+  def init(nil), do: {:ok, schedule({TracingDemo.now(), 0.0})}
+
+  @impl true
+  def handle_info(:tick, {last, owed}) do
+    t = TracingDemo.now()
+    rate = TracingDemo.rate(t)
+    owed = min(owed + rate * (t - last), @max_owed)
+    calls = trunc(owed)
+    for _ <- 1..calls//1, do: Signal.pulse(Float.round(rate, 1))
+    if calls > 0, do: scaled_pulse(rate)
+    {:noreply, schedule({t, owed - calls})}
+  end
+
+  defp schedule(state) do
+    Process.send_after(self(), :tick, 50)
+    state
+  end
+
+  defp scaled_pulse(rate) do
+    case :rand.uniform(6) do
+      1 -> Signal.pulse(rate, :rand.uniform())
+      2 -> Signal.pulse(rate, :rand.uniform(), :rand.normal())
+      _ -> :skip
+    end
+  end
+end
+
+defmodule TracingDemo.Analyzer do
+  use GenServer
+
+  alias TracingDemo.Signal
+
+  @impl true
+  def init(nil), do: {:ok, schedule(nil)}
+
+  @impl true
+  def handle_info(:tick, state) do
+    try do
+      level = Signal.parse(reading(TracingDemo.rate(TracingDemo.now())))
+      window = for _ <- 1..Enum.random(32..512), do: level + :rand.normal()
+
+      if :rand.uniform(2) == 1,
+        do: Signal.smooth(window),
+        else: Signal.smooth(window, :rand.uniform())
+
+      Signal.spectrum(window)
+      Signal.calibrate(level)
+    rescue
+      _error in [ArithmeticError, MatchError] -> :failed
+    end
+
+    {:noreply, schedule(state)}
+  end
+
+  defp schedule(state) do
+    Process.send_after(self(), :tick, 2_000 + :rand.uniform(1_000))
+    state
+  end
+
+  defp reading(rate), do: if(:rand.uniform(4) == 1, do: "ERR", else: Float.to_string(rate))
 end
