@@ -369,6 +369,41 @@ defmodule Voyager.Services.TracerTest do
     assert %{traces: 42} = TraceSessionQueries.get(row.id)
   end
 
+  test "closes only the session it is asked to close", %{session: %{id: id}} do
+    assert {:ok, %{id: new_id}} = Tracer.create(:ui)
+
+    assert {:error, :changed} = Tracer.close(id)
+    assert %{id: ^new_id} = Tracer.active()
+
+    assert :ok = Tracer.close(new_id)
+    assert nil == Tracer.active()
+  end
+
+  test "broadcasts the Writer's late save of a session that is no longer active" do
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+    on_exit(fn -> :sys.resume(Writer) end)
+    :sys.suspend(Writer)
+    assert {:ok, _session} = configure()
+    assert :ok = Tracer.close()
+    assert %{config: nil} = TraceSessionQueries.get(id)
+
+    :sys.resume(Writer)
+    Writer.flush()
+
+    assert_receive {:session_written, ^id}
+    assert %{config: %{}} = TraceSessionQueries.get(id)
+  end
+
+  test "broadcasts a deleted saved session that was not active" do
+    %{id: other} = Repo.insert!(%TraceSession{origin: :ui, status: :stopped})
+
+    assert {:ok, _row} = Tracer.delete(other)
+    assert_receive {:session_deleted, ^other}
+
+    assert {:error, :not_found} = Tracer.delete(other)
+    refute_received {:session_deleted, ^other}
+  end
+
   test "deletes an unconfigured saved session when closed" do
     assert {:ok, %{id: closed_id}} = Tracer.create(:ui, save: true)
     assert :ok = Tracer.close()

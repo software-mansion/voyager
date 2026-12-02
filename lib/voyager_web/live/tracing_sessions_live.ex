@@ -341,17 +341,28 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> noreply()
   end
 
-  def handle_event("stop-session", _params, socket) do
+  def handle_event(
+        "stop-session",
+        _params,
+        %{assigns: %{active_session: %Session{id: id}}} = socket
+      ) do
     socket
-    |> assign(:confirm, :stop)
+    |> assign(:confirm, {:stop, id})
     |> noreply()
   end
 
-  def handle_event("unload-session", _params, socket) do
+  def handle_event(
+        "unload-session",
+        _params,
+        %{assigns: %{active_session: %Session{id: id}}} = socket
+      ) do
     socket
-    |> confirm_or_run(:unload)
+    |> confirm_or_run({:unload, id})
     |> noreply()
   end
+
+  def handle_event(event, _params, socket) when event in ["stop-session", "unload-session"],
+    do: {:noreply, socket}
 
   def handle_event("load-session", _params, socket) do
     case selected_item(socket.assigns) do
@@ -445,12 +456,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> noreply()
   end
 
-  def handle_async(:delete, {:ok, {:ok, deleted}}, socket) do
-    socket =
-      if match?(%Session{id: id} when id == deleted.id, socket.assigns.active_session),
-        do: apply_active_change(socket, nil),
-        else: remove_deleted_row(socket, deleted.id)
-
+  def handle_async(:delete, {:ok, {:ok, _deleted}}, socket) do
     socket
     |> assign(:pending, nil)
     |> put_flash(:info, "Tracing session deleted.")
@@ -500,6 +506,19 @@ defmodule VoyagerWeb.TracingSessionsLive do
   def handle_info({:session_closed, _id}, socket) do
     socket
     |> apply_active_change(nil)
+    |> noreply()
+  end
+
+  def handle_info({:session_deleted, id}, %{assigns: %{loaded?: true}} = socket) do
+    socket
+    |> remove_deleted_row(id)
+    |> noreply()
+  end
+
+  def handle_info({:session_written, id}, %{assigns: %{loaded?: true}} = socket) do
+    socket
+    |> refresh_listed(id)
+    |> refresh_history_counts()
     |> noreply()
   end
 
@@ -557,11 +576,11 @@ defmodule VoyagerWeb.TracingSessionsLive do
     end)
   end
 
-  defp execute_confirmed(socket, :stop, _save?),
-    do: run_action(socket, :stop, fn -> Tracer.stop(:ui) end)
+  defp execute_confirmed(socket, {:stop, id}, _save?),
+    do: run_action(socket, :stop, fn -> Tracer.stop(:ui, id) end)
 
-  defp execute_confirmed(socket, :unload, _save?),
-    do: run_action(socket, :unload, &Tracer.close/0)
+  defp execute_confirmed(socket, {:unload, id}, _save?),
+    do: run_action(socket, :unload, fn -> Tracer.close(id) end)
 
   defp execute_confirmed(socket, {:load, id}, _save?),
     do: run_action(socket, :load, fn -> Tracer.load(id) end)
@@ -678,19 +697,22 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   defp schedule_tick(socket), do: socket
 
-  defp drop_stale_confirm(%{assigns: %{confirm: :stop}} = socket, active) do
-    if match?(%Session{status: :running}, active),
-      do: socket,
-      else: assign(socket, :confirm, nil)
+  defp drop_stale_confirm(%{assigns: %{confirm: {kind, id}}} = socket, active)
+       when kind in [:stop, :unload, :delete] do
+    if stale_confirm?(kind, id, active),
+      do: assign(socket, :confirm, nil),
+      else: socket
   end
 
-  defp drop_stale_confirm(%{assigns: %{confirm: {:delete, id}}} = socket, %Session{
-         id: id,
-         status: :running
-       }),
-       do: assign(socket, :confirm, nil)
-
   defp drop_stale_confirm(socket, _active), do: socket
+
+  defp stale_confirm?(:stop, id, active),
+    do: not match?(%Session{id: ^id, status: :running}, active)
+
+  defp stale_confirm?(:unload, id, active), do: not match?(%Session{id: ^id}, active)
+
+  defp stale_confirm?(:delete, id, active),
+    do: match?(%Session{id: ^id, status: :running}, active)
 
   defp remove_deleted_row(socket, id) do
     {removed, by_id} = Map.pop(socket.assigns.history_by_id, id)
@@ -715,6 +737,24 @@ defmodule VoyagerWeb.TracingSessionsLive do
       socket
       |> assign(:has_more?, map_size(by_id) < socket.assigns.shown_history_count)
       |> select.()
+    end
+  end
+
+  defp refresh_listed(socket, id) do
+    %{history_by_id: by_id, extra_selected: extra} = socket.assigns
+    listed? = is_map_key(by_id, id)
+
+    with true <- listed? or match?(%{id: ^id}, extra),
+         %{} = row <- TraceSessionQueries.find_listed(id, nil) do
+      if listed? do
+        socket
+        |> assign(:history_by_id, Map.put(by_id, id, row))
+        |> stream_insert(:history, row)
+      else
+        assign(socket, :extra_selected, row)
+      end
+    else
+      _not_shown -> socket
     end
   end
 

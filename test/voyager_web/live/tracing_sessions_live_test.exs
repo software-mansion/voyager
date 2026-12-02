@@ -742,7 +742,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     assert has_element?(view, "#session-count", "2")
 
-    {:ok, _deleted} = Tracer.delete(saved.id)
+    Repo.delete!(saved)
 
     view
     |> element("#load-session")
@@ -764,7 +764,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{saved.id}")
 
-    {:ok, _deleted} = Tracer.delete(saved.id)
+    Repo.delete!(saved)
 
     view
     |> element("#delete-session")
@@ -1092,5 +1092,100 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     assert has_element?(view, "#active-session-tile")
     refute has_element?(view, "#delete-session")
+  end
+
+  test "lists an unloaded saved session as stopped once the Writer catches up", %{conn: conn} do
+    session = start!(%{}, save: true)
+    Writer.flush()
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Writer)
+    on_exit(fn -> :sys.resume(Writer) end)
+
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+
+    :ok = Tracer.close()
+    settle(view)
+
+    assert has_element?(view, "#history-#{session.id}")
+
+    :ok = :sys.resume(Writer)
+    Writer.flush()
+    settle(view)
+
+    assert has_element?(view, "#history-#{session.id}[data-tone=open]")
+  end
+
+  test "drops a saved session deleted from its own page", %{conn: conn} do
+    kept = insert_saved!()
+    deleted = insert_saved!()
+    view = open_sessions(conn)
+
+    assert has_element?(view, "#session-card[data-session-id='#{deleted.id}']")
+
+    page = open(conn, deleted.id)
+
+    page
+    |> element("#session-delete")
+    |> render_click()
+
+    page
+    |> element("#delete-session-modal-confirm")
+    |> render_click()
+
+    assert_redirect(page)
+    settle(view)
+
+    refute has_element?(view, "#history-#{deleted.id}")
+    assert has_element?(view, "#session-count", "1")
+    assert has_element?(view, "#session-card[data-session-id='#{kept.id}']")
+  end
+
+  test "drops the unload confirmation once another session replaces the active one", %{
+    conn: conn
+  } do
+    create!(save: false)
+    {:ok, _session} = configure()
+    view = open_sessions(conn)
+
+    view
+    |> element("#unload-session")
+    |> render_click()
+
+    assert has_element?(view, "#unload-session-modal")
+
+    %{id: replacement_id} = create!(save: false)
+    {:ok, _session} = configure()
+    settle(view)
+
+    refute has_element?(view, "#unload-session-modal")
+    assert %{id: ^replacement_id} = Tracer.active()
+  end
+
+  test "leaves a session that replaced the one being unloaded", %{conn: conn} do
+    create!(save: true)
+    {:ok, _session} = configure()
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Tracer)
+    other = Task.async(fn -> Tracer.create(:ui, save: false) end)
+    await_queued_creates(1)
+
+    view
+    |> element("#unload-session")
+    |> render_click()
+
+    :ok = :sys.resume(Tracer)
+    {:ok, %{id: other_id}} = Task.await(other)
+    settle(view)
+
+    assert has_element?(
+             view,
+             "#flash-error",
+             "The session was reconfigured or replaced meanwhile."
+           )
+
+    assert %{id: ^other_id} = Tracer.active()
   end
 end
