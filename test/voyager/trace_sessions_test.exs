@@ -291,9 +291,9 @@ defmodule Voyager.TraceSessionsTest do
 
     assert %{id: id, runs: 2} = TraceSessionQueries.find_listed(saved.id, "a@host")
     assert id == saved.id
-    assert %{id: ^id, runs: 2} = TraceSessionQueries.find_listed(saved.id, "all")
+    assert %{id: ^id, runs: 2} = TraceSessionQueries.find_listed(saved.id, nil)
     assert TraceSessionQueries.find_listed(saved.id, "b@host") == nil
-    assert TraceSessionQueries.find_listed(saved.id + 999, "all") == nil
+    assert TraceSessionQueries.find_listed(saved.id + 999, nil) == nil
   end
 
   test "returns nil config for a stored row whose config no longer matches the schema" do

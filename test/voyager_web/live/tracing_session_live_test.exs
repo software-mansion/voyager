@@ -5,7 +5,10 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
   import Phoenix.LiveViewTest
   import Voyager.Test.TracerFixture
 
+  alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
+  alias Voyager.Repo
+  alias Voyager.Schemas.TraceSession
   alias Voyager.Services.Tracer
 
   @node_name node_name()
@@ -923,6 +926,31 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     refute has_element?(view, "#session-start")
   end
 
+  test "keeps showing a saved session whose stored config no longer loads once it is closed", %{
+    conn: conn
+  } do
+    row =
+      Repo.insert!(%TraceSession{
+        origin: :ui,
+        status: :stopped,
+        node: Atom.to_string(Node.self()),
+        config: %{"module" => "Elixir.Date", "processes" => "everything"},
+        stop_reason: :stopped,
+        traces: 42
+      })
+
+    TraceEntryActions.insert_all(row.id, [%{seq: 0, kind: :started, at: 1_000_000, origin: :ui}])
+    {:ok, %{config: nil}} = Tracer.load(row.id)
+    view = open(conn, row.id)
+    refute has_element?(view, "#session-load")
+
+    :ok = Tracer.close()
+    render_async(view)
+
+    assert has_element?(view, "#session-load")
+    assert TraceSessionQueries.get(row.id)
+  end
+
   test "keeps showing a saved session once another one replaces it", %{conn: conn} do
     %{id: id} = create!(save: true)
     {:ok, _session} = configure()
@@ -957,6 +985,93 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     settle(view)
 
     assert has_element?(view, "#flash-error", "No loaded function matches")
+  end
+
+  test "redraws the storage bar once the storage limit changes", %{conn: conn} do
+    %{id: id} = start!(%{}, save: true)
+    view = open(conn, id)
+
+    assert has_element?(view, "#stat-storage", "of 100 MB")
+
+    assert has_element?(
+             view,
+             "#stat-storage-settings[href='/settings?focus=trace_storage_limit_mb#tracing-settings']"
+           )
+
+    assert view
+           |> element("#stat-storage-settings-tip-portal")
+           |> render() =~ "Change the storage limit in Settings"
+
+    :ok = Tracer.put_storage_limit_mb(250)
+    settle(view)
+
+    assert has_element?(view, "#stat-storage", "of 250 MB")
+  end
+
+  test "redraws the storage bar once the storage limit changes while other sessions fill it",
+       %{conn: conn} do
+    %{id: id} = start!(%{}, save: true)
+    :ok = Tracer.stop(:ui)
+
+    Voyager.Repo.insert!(%Voyager.Schemas.TraceSession{
+      origin: :ui,
+      status: :stopped,
+      bytes: 300_000_000
+    })
+
+    :ok = Tracer.put_storage_limit_mb(50)
+    view = open(conn, id)
+
+    assert has_element?(view, "#stat-storage", "of 50.0 MB")
+
+    :ok = Tracer.put_storage_limit_mb(200)
+    settle(view)
+
+    assert has_element?(view, "#stat-storage", "of 200 MB")
+  end
+
+  test "redraws the total when a limit change and a delete leave the share as it was",
+       %{conn: conn} do
+    %{id: other} =
+      Voyager.Repo.insert!(%Voyager.Schemas.TraceSession{
+        origin: :ui,
+        status: :stopped,
+        bytes: 10_000_000
+      })
+
+    %{id: id} = start!(%{}, save: true)
+    view = open(conn, id)
+
+    assert has_element?(view, "#stat-storage", "of 100 MB")
+
+    :ok = Tracer.put_storage_limit_mb(90)
+    assert {:ok, _row} = Tracer.delete(other)
+    settle(view)
+
+    assert has_element?(view, "#stat-storage", "of 90.0 MB")
+  end
+
+  test "redraws an inactive saved session's storage bar once the storage limit changes",
+       %{conn: conn} do
+    Voyager.Repo.insert!(%Voyager.Schemas.TraceSession{
+      origin: :ui,
+      status: :stopped,
+      bytes: 10_000_000
+    })
+
+    %{id: id} = start!(%{max_events: 1}, save: true)
+    Date.leap_year?(~D[2024-01-01])
+    assert_receive {:session_entries, %{id: ^id, status: :stopped}, _entries}, 2_000
+    create!()
+    view = open(conn, id)
+
+    assert has_element?(view, "#stat-storage", "of 100 MB")
+
+    :ok = Tracer.put_storage_limit_mb(250)
+    settle(view)
+
+    assert has_element?(view, "#stat-storage", "of 250 MB")
+    assert view |> element("#stat-storage-tip-portal") |> render() =~ "10.0 MB"
   end
 
   test "flashes the storage limit instead of starting a saved session with no storage left",
@@ -1022,6 +1137,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     assert has_element?(view, "#session-stats")
     assert has_element?(view, "#stat-events", "/ 1,000")
     assert has_element?(view, "#stat-storage", "Not saved")
+    refute has_element?(view, "#stat-storage-settings")
 
     assert has_element?(
              view,

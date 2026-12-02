@@ -125,6 +125,36 @@ defmodule VoyagerWeb.FormattersTest do
     end
   end
 
+  describe "format_relative_time/2" do
+    @now ~U[2026-03-14 12:00:00Z]
+
+    defp ago(seconds), do: Formatters.format_relative_time(DateTime.add(@now, -seconds), @now)
+
+    test "reads under a minute and the near future as just now" do
+      assert ago(0) == "just now"
+      assert ago(59) == "just now"
+      assert ago(-30) == "just now"
+    end
+
+    test "counts minutes, hours and days" do
+      assert ago(60) == "1m ago"
+      assert ago(3_599) == "59m ago"
+      assert ago(3_600) == "1h ago"
+      assert ago(23 * 3_600) == "23h ago"
+      assert ago(86_400) == "1d ago"
+      assert ago(6 * 86_400) == "6d ago"
+    end
+
+    test "shows the date from a week on" do
+      assert ago(7 * 86_400) == "Mar 07"
+      assert ago(400 * 86_400) == "Feb 07"
+    end
+
+    test "defaults now to the current time" do
+      assert Formatters.format_relative_time(DateTime.utc_now()) == "just now"
+    end
+  end
+
   describe "duration_parts/1" do
     test "returns all zeros for zero duration" do
       assert Formatters.duration_parts(0) == {0, 0, 0, 0, 0}

@@ -10,6 +10,7 @@ defmodule VoyagerWeb.ConnectLive.DirectConnect do
   alias VoyagerWeb.ConnectComponents
   alias VoyagerWeb.ConnectLive.RecentConnections
   alias VoyagerWeb.ConnectLive.SecretVisibility
+  alias VoyagerWeb.Formatters
   alias VoyagerWeb.FormSchemas.ConnectionParams
 
   @id_prefix "direct-"
@@ -171,7 +172,7 @@ defmodule VoyagerWeb.ConnectLive.DirectConnect do
           <ConnectComponents.saved_badge :if={@conn.cookie} label="cookie" title="Cookie saved" />
         </div>
         <span class="font-mono text-base-content/70 ml-auto shrink-0 text-xs">
-          {ConnectComponents.relative_time(@conn.last_connected_at)}
+          {Formatters.format_relative_time(@conn.last_connected_at)}
         </span>
       </button>
 

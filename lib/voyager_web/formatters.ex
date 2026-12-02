@@ -112,6 +112,22 @@ defmodule VoyagerWeb.Formatters do
   def format_time(%DateTime{} = dt), do: Calendar.strftime(dt, "%H:%M:%S")
 
   @doc """
+  Formats how long before `now` a `DateTime` was, e.g. `"5m ago"`; a week or more reads as `"Mar 04"`.
+  """
+  @spec format_relative_time(DateTime.t(), DateTime.t()) :: String.t()
+  def format_relative_time(%DateTime{} = datetime, now \\ DateTime.utc_now()) do
+    diff = DateTime.diff(now, datetime, :second)
+
+    cond do
+      diff < 60 -> "just now"
+      diff < 3_600 -> "#{div(diff, 60)}m ago"
+      diff < 86_400 -> "#{div(diff, 3_600)}h ago"
+      diff < 604_800 -> "#{div(diff, 86_400)}d ago"
+      true -> Calendar.strftime(datetime, "%b %d")
+    end
+  end
+
+  @doc """
   Breaks a duration in milliseconds into `{years, days, hours, minutes, seconds}`.
   """
   @spec duration_parts(non_neg_integer()) :: duration_parts_result()

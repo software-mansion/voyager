@@ -35,6 +35,9 @@ defmodule Voyager.Services.Tracer.Config do
 
   @type t :: %__MODULE__{}
 
+  @spec max_time_ms() :: pos_integer()
+  def max_time_ms, do: @max_time_ms
+
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(config \\ %__MODULE__{}, attrs) do
     config

@@ -12,6 +12,7 @@ defmodule Voyager.MCP.Server do
   component(Voyager.MCP.Tools.ListSshConfigHosts)
   component(Voyager.MCP.Tools.Connect)
   component(Voyager.MCP.Tools.Disconnect)
+  component(Voyager.MCP.Tools.StartDemo)
   component(Voyager.MCP.Tools.NodeInfo)
   component(Voyager.MCP.Tools.ProcessList)
   component(Voyager.MCP.Tools.ProcessInfo)
@@ -19,8 +20,12 @@ defmodule Voyager.MCP.Server do
   component(Voyager.MCP.Tools.EtsReadTableChunk)
   component(Voyager.MCP.Tools.EtsSearchTable)
   component(Voyager.MCP.Tools.CreateTraceSession)
+  component(Voyager.MCP.Tools.TraceConfigure)
   component(Voyager.MCP.Tools.ModuleList)
   component(Voyager.MCP.Tools.TraceHistory)
+  component(Voyager.MCP.Tools.TraceStart)
+  component(Voyager.MCP.Tools.TraceStop)
+  component(Voyager.MCP.Tools.TraceWatch)
 
   @before_compile {Voyager.Services.McpAgents, :track_tool_calls}
 
