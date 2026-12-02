@@ -603,6 +603,8 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
           if (open) for (const el of [list, input, active]) el?.scrollIntoView({ block: "nearest" })
         },
         onKeydown(e) {
+          // WebKit reports the Enter that ends a composition as not composing, with keyCode 229.
+          if (e.isComposing || e.keyCode === 229) return
           const rows = this.rows()
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             if (!rows.length) return

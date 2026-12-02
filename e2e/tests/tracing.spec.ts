@@ -120,6 +120,8 @@ test.describe('TracingSessionLive', () => {
     await expect(topModule).toHaveAttribute('phx-value-pick', 'mock_tracee');
     await expect(topModule).toHaveAttribute('aria-selected', 'true');
     await expect(topModule.locator('kbd')).toBeVisible();
+    await module.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await expect(topModule).toBeVisible();
     await module.press('Escape');
     await expect(topModule).toBeHidden();
     await module.press('ArrowDown');

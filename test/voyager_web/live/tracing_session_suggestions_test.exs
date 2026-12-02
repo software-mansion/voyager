@@ -304,23 +304,25 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
     assert has_element?(view, ~s|#config_function[value="'leap_year?'"]|)
   end
 
-  for syntax <- [:elixir, :erlang] do
+  for {syntax, module} <- [elixir: ~S(:"voy\"odd"), erlang: ~S('voy"odd')] do
     test "takes names that need quotes and escapes, and saves them unchanged in #{syntax} syntax",
          %{view: view} do
-      Module.create(:"voy-odd", quote(do: def(unquote(:"it's\\\t")(), do: :ok)), __ENV__)
+      Module.create(:"voy\"odd", quote(do: def(unquote(:"it's\\\t")(), do: :ok)), __ENV__)
 
       on_exit(fn ->
-        :code.delete(:"voy-odd")
-        :code.purge(:"voy-odd")
+        :code.delete(:"voy\"odd")
+        :code.purge(:"voy\"odd")
       end)
 
       ModuleCatalog.refresh(Node.self())
       {:ok, unquote(syntax)} = TermSyntax.save_setting(unquote(syntax))
 
-      type(view, %{module: "voy-od"})
+      type(view, %{module: unquote(module)})
       pick(view, "#suggest-module-row-0")
       type(view, %{function: "it"})
       pick(view, "#suggest-function-row-0")
+
+      assert has_element?(view, "#suggest-function-row-0")
 
       for _reopened <- 1..2 do
         view
@@ -330,7 +332,8 @@ defmodule VoyagerWeb.TracingSessionSuggestionsTest do
 
         settle(view)
 
-        assert %{config: %{module: "voy-odd", function: "it's\\\t", arity: 0}} = Tracer.active()
+        assert %{config: %{module: "voy\"odd", function: "it's\\\t", arity: 0}} =
+                 Tracer.active()
 
         view
         |> element("#session-edit")

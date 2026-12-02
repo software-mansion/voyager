@@ -266,9 +266,13 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
 
   defp registered_name(_unregistered), do: nil
 
-  # A name as the catalog and the node hold it: without the colon and quotes of either syntax.
-  defp bare(typed),
-    do: typed |> String.trim_leading(":") |> String.trim("\"") |> String.trim("'")
+  # A name as the catalog and the node hold it: a whole quoted atom read like a function name,
+  # the start of one without the colon and quotes of either syntax.
+  defp bare(typed) do
+    with ^typed <- Config.function_name(typed) do
+      typed |> String.trim_leading(":") |> String.trim("\"") |> String.trim("'")
+    end
+  end
 
   # The shown rows stay until the new ones arrive, so the list does not blink on every key.
   defp lookup(socket, list, text, fun) do
