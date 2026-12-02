@@ -11,9 +11,12 @@ defmodule Voyager.MCP.Tools.EtsSearchTable do
   - Must be a valid Erlang term string with one `[{Head, Guards, Body}]` clause.
   - Match variables must be single-quoted atoms: `'$1'`, `'$2'`, `'_'`, `'$_'`.
   - Guards only support Erlang guard BIFs (e.g. `=:=`, `>`, `<`, `is_list`, `is_binary`,
-    `element`, `binary_part`, `byte_size`). Calling other functions fails with `:cannot_read`.
+    `element`, `binary_part`, `byte_size`). Other functions are refused before the search runs.
+  - Atoms the node does not have are refused, body constants included.
   - OTP strings (such as paths in `code_server` tables) are Erlang charlists (list of integers).
-    To match a charlist prefix, use a list pattern like `[47, 104, 111 | '$rest']`.
+    To match a charlist prefix, use a list pattern like `[47, 104, 111 | '_']`.
+  - Elixir strings are binaries: `<<"abc">>`. Non-ASCII text needs its encoding:
+    `<<"zażółć"/utf8>>`.
   - Full syntax: https://www.erlang.org/doc/apps/erts/match_spec.html
 
   Examples:
@@ -70,7 +73,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTable do
       Remote.reply(&fetch(&1, params, spec, continuation), frame)
     else
       {:error, {:invalid_match_spec, detail}} ->
-        {:reply, Response.error(Response.tool(), "Invalid match spec: #{detail}"), frame}
+        {:reply, Response.error(Response.tool(), invalid_match_spec(detail)), frame}
 
       {:error, :cursor_mismatch} ->
         {:reply, Response.error(Response.tool(), "Cursor does not match the query parameters"),
@@ -83,8 +86,16 @@ defmodule Voyager.MCP.Tools.EtsSearchTable do
 
   defp fetch(node, params, spec, continuation) do
     with {:ok, table} <- EtsHelpers.parse_table(node, params.table) do
-      Fetch.select_spec(node, table, spec, params.limit, params.budget, continuation)
-      |> EtsHelpers.format_chunk({params.table, spec})
+      node
+      |> Fetch.select_spec(table, spec, params.limit, params.budget, continuation)
+      |> format_chunk({params.table, spec})
     end
   end
+
+  defp format_chunk({:error, {:unknown_atom, _name} = reason}, _scope),
+    do: {:error, invalid_match_spec(Voyager.MatchSpec.format_error(reason))}
+
+  defp format_chunk(result, scope), do: EtsHelpers.format_chunk(result, scope)
+
+  defp invalid_match_spec(detail), do: "Invalid match spec: " <> detail
 end

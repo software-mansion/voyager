@@ -47,7 +47,7 @@ defmodule Voyager.MCP.Tools.EtsHelpers do
   def encode_cursor(nil, _scope), do: nil
 
   def encode_cursor(continuation, scope),
-    do: Plug.Crypto.sign(secret(), @cursor_salt, {scope, continuation})
+    do: Plug.Crypto.sign(secret(), @cursor_salt, {digest(scope), continuation})
 
   @spec decode_cursor(String.t() | nil, term()) ::
           {:ok, term()} | {:error, :invalid_cursor | :cursor_mismatch}
@@ -55,14 +55,19 @@ defmodule Voyager.MCP.Tools.EtsHelpers do
 
   def decode_cursor(string, scope)
       when is_binary(string) and byte_size(string) <= @max_cursor_bytes do
+    digest = digest(scope)
+
     case Plug.Crypto.verify(secret(), @cursor_salt, string) do
-      {:ok, {^scope, continuation}} -> {:ok, continuation}
+      {:ok, {^digest, continuation}} -> {:ok, continuation}
       {:ok, _other} -> {:error, :cursor_mismatch}
       {:error, _} -> {:error, :invalid_cursor}
     end
   end
 
   def decode_cursor(_string, _scope), do: {:error, :invalid_cursor}
+
+  # Signing the scope itself would outgrow @max_cursor_bytes: a 4 KB match spec encodes to 12 KB.
+  defp digest(scope), do: :crypto.hash(:sha256, :erlang.term_to_binary(scope, [:deterministic]))
 
   # The MAC ensures only host-signed cursors are ever term-decoded. A per-boot
   # key suffices: a continuation never outlives the session that issued it.
