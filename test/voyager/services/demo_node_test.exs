@@ -27,7 +27,7 @@ defmodule Voyager.Services.DemoNodeTest do
   test "returns an error without restarting when the demo node fails to boot" do
     pid = start_demo_node!(exec: {~c"/usr/bin/false", []})
 
-    assert {:error, _reason} = DemoNode.start()
+    assert {:error, _reason} = DemoNode.start(:ui)
     assert Process.whereis(DemoNode) == pid
 
     assert_receive {:telemetry, [:voyager, :demo, :start_failed], %{duration_ms: _},
@@ -81,7 +81,7 @@ defmodule Voyager.Services.DemoNodeTest do
   test "boots a loopback-only demo node with the given cookie and the demo tree" do
     start_demo_node!()
 
-    assert {:ok, %{node_name: "voyager_demo@127.0.0.1", cookie: cookie}} = DemoNode.start()
+    assert {:ok, %{node_name: "voyager_demo@127.0.0.1", cookie: cookie}} = DemoNode.start(:ui)
     assert cookie =~ ~r/^[A-Z2-7]{52}$/
     assert_receive {:telemetry, [:voyager, :demo, :start], %{duration_ms: _}, _}
 
@@ -97,14 +97,15 @@ defmodule Voyager.Services.DemoNodeTest do
     assert is_pid(:peer.call(peer, Process, :whereis, [SupervisionTreeDemo.Supervisor]))
     assert is_reference(:peer.call(peer, :ets, :whereis, [:kv_set]))
     assert is_pid(:peer.call(peer, Process, :whereis, [TracingDemo.Emitter]))
+    assert is_pid(:peer.call(peer, Process, :whereis, [TracingDemo.Analyzer]))
   end
 
   test "a second start replaces the running node with a new cookie" do
     start_demo_node!()
-    {:ok, %{cookie: first_cookie}} = DemoNode.start()
+    {:ok, %{cookie: first_cookie}} = DemoNode.start(:ui)
     first_ref = Process.monitor(demo_peer())
 
-    {:ok, %{cookie: second_cookie}} = DemoNode.start()
+    {:ok, %{cookie: second_cookie}} = DemoNode.start(:ui)
 
     assert_receive {:DOWN, ^first_ref, :process, _pid, _reason}
     assert second_cookie != first_cookie
@@ -117,7 +118,7 @@ defmodule Voyager.Services.DemoNodeTest do
   for event <- [:node_disconnected, :nodedown] do
     test "stops on #{event} of the demo node" do
       start_demo_node!()
-      {:ok, _params} = DemoNode.start()
+      {:ok, _params} = DemoNode.start(:ui)
       ref = Process.monitor(demo_peer())
 
       broadcast({unquote(event), @node, nil})
@@ -130,7 +131,7 @@ defmodule Voyager.Services.DemoNodeTest do
 
   test "keeps running when another node disconnects" do
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:ui)
     peer = demo_peer()
 
     broadcast({:node_disconnected, :"other@127.0.0.1", nil})
@@ -140,7 +141,7 @@ defmodule Voyager.Services.DemoNodeTest do
 
   test "stops when the user connects to another node" do
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:ui)
     ref = Process.monitor(demo_peer())
 
     broadcast({:node_connected, :"other@127.0.0.1"})
@@ -152,7 +153,7 @@ defmodule Voyager.Services.DemoNodeTest do
 
   test "stops when nobody connects within the idle timeout" do
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:ui)
     peer = demo_peer()
     assert is_pid(peer)
     ref = Process.monitor(peer)
@@ -170,7 +171,7 @@ defmodule Voyager.Services.DemoNodeTest do
     Phoenix.PubSub.subscribe(Voyager.PubSub, DemoNode.topic())
     refute DemoNode.running?()
 
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:ui)
     assert_receive :demo_started
     assert DemoNode.running?()
 
@@ -183,7 +184,7 @@ defmodule Voyager.Services.DemoNodeTest do
   @tag :capture_log
   test "connecting to the demo node cancels the idle timeout" do
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:ui)
     %{timer: timer, peer: peer} = :sys.get_state(DemoNode)
     assert is_reference(timer)
 
@@ -197,7 +198,7 @@ defmodule Voyager.Services.DemoNodeTest do
 
   test "clears its state when the demo node halts" do
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:ui)
     peer = demo_peer()
     ref = Process.monitor(peer)
 
@@ -213,7 +214,7 @@ defmodule Voyager.Services.DemoNodeTest do
     Mox.stub_with(Voyager.ErpcMock, Voyager.Erpc.Impl)
     on_exit(fn -> if Node.alive?(), do: :net_kernel.stop() end)
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:mcp)
 
     assert DemoNode.connect() == :ok
     assert %NodeSession.Session{node: @node} = NodeSession.current()
@@ -224,8 +225,9 @@ defmodule Voyager.Services.DemoNodeTest do
     assert %{
              status: :running,
              save: false,
+             origin: :mcp,
              node: @node,
-             config: %{module: "Elixir.TracingDemo.Signal", function: "pulse", arity: 1}
+             config: %{module: "Elixir.TracingDemo.Signal", function: "_", arity: nil}
            } = Tracer.active()
 
     :ok = NodeSession.disconnect()
@@ -239,7 +241,7 @@ defmodule Voyager.Services.DemoNodeTest do
 
   test "forgets the cookie once the demo node stops" do
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:ui)
     ref = Process.monitor(demo_peer())
 
     broadcast({:node_connected, :"other@127.0.0.1"})

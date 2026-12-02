@@ -21,10 +21,12 @@ defmodule Voyager.MCP.Tools.StartDemo do
   processes with links, monitors, a port and a socket, and ETS tables of every
   type and protection.
 
-  Connecting to the demo starts an unsaved tracing session on
-  `TracingDemo.Signal.pulse/1`, which the demo calls at a varying rate; it stops
-  after 15 minutes. Read it with `trace_history` or `trace_watch`. Only one
-  session runs at a time, so call `trace_stop` before `create_trace_session`.
+  Connecting to the demo starts an unsaved tracing session on every function of
+  `TracingDemo.Signal`, with return values; it stops after 15 minutes. The demo
+  calls `pulse/1,2,3` at a varying rate and, every few seconds, `parse/1`,
+  `smooth/1,2`, `spectrum/1` and `calibrate/1`; `parse/1` and `calibrate/1`
+  sometimes raise, and durations range from microseconds to over 150 ms. Read it with `trace_history` or `trace_watch`. Only
+  one session runs at a time, so call `trace_stop` before `create_trace_session`.
   """
 
   use Anubis.Server.Component, type: :tool
@@ -42,7 +44,7 @@ defmodule Voyager.MCP.Tools.StartDemo do
   end
 
   defp start(nil) do
-    case DemoNode.start() do
+    case DemoNode.start(:mcp) do
       {:ok, %{node_name: node}} ->
         Response.json(Response.tool(), %{
           status: "started",

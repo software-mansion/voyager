@@ -34,7 +34,7 @@ defmodule Voyager.MCP.Tools.StartDemoTest do
 
   test "reports the demo it is connected to without restarting it" do
     start_demo_node!()
-    {:ok, _params} = DemoNode.start()
+    {:ok, _params} = DemoNode.start(:mcp)
     peer = :sys.get_state(DemoNode).peer
     Fakes.connect_node!(Fakes.node_session(node: @node, node_name: @node_name))
 

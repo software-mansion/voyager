@@ -26,8 +26,7 @@ defmodule Voyager.Services.DemoNode do
   @load_timeout :timer.seconds(30)
   @trace_attrs %{
     module: "Elixir.TracingDemo.Signal",
-    function: "pulse",
-    arity: 1,
+    function: "_",
     processes: :all,
     capture: :args,
     max_time_ms: :timer.minutes(15),
@@ -66,8 +65,9 @@ defmodule Voyager.Services.DemoNode do
   Boots a fresh demo node, replacing one already running, and returns its connect params.
   Blocks until the node is up.
   """
-  @spec start() :: {:ok, params()} | {:error, term()}
-  def start, do: GenServer.call(__MODULE__, :start, :infinity)
+  @spec start(Tracer.origin()) :: {:ok, params()} | {:error, term()}
+  def start(origin) when origin in [:ui, :mcp],
+    do: GenServer.call(__MODULE__, {:start, origin}, :infinity)
 
   @doc "Connects Voyager to the running demo node, without saving it as a connection."
   @spec connect() :: :ok | {:error, :not_started | term()}
@@ -98,13 +98,14 @@ defmodule Voyager.Services.DemoNode do
        peer: nil,
        node: nil,
        cookie: nil,
+       origin: nil,
        timer: nil,
        started_ms: nil
      }}
   end
 
   @impl GenServer
-  def handle_call(:start, _from, state) do
+  def handle_call({:start, origin}, _from, state) do
     state = stop_demo(state, :restarted)
     cookie = :crypto.strong_rand_bytes(32) |> Base.encode32(padding: false)
     boot_ms = System.monotonic_time(:millisecond)
@@ -124,6 +125,7 @@ defmodule Voyager.Services.DemoNode do
           | peer: peer,
             node: node,
             cookie: cookie,
+            origin: origin,
             timer: timer,
             started_ms: System.monotonic_time(:millisecond)
         }
@@ -158,7 +160,7 @@ defmodule Voyager.Services.DemoNode do
     )
 
     if is_nil(Tracer.active()) do
-      with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, :ui) do
+      with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, state.origin) do
         Logger.warning("Demo tracing session failed to start: #{inspect(reason)}")
       end
     end
@@ -274,7 +276,7 @@ defmodule Voyager.Services.DemoNode do
 
     Phoenix.PubSub.broadcast(Voyager.PubSub, @pubsub_topic, {:demo_stopped, reason})
 
-    %{state | peer: nil, node: nil, cookie: nil, timer: nil, started_ms: nil}
+    %{state | peer: nil, node: nil, cookie: nil, origin: nil, timer: nil, started_ms: nil}
   end
 
   defp since(ms), do: System.monotonic_time(:millisecond) - ms
