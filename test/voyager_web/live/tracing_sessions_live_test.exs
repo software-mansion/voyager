@@ -1106,7 +1106,6 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
 
     :ok = Tracer.close()
-    settle(view)
 
     assert has_element?(view, "#history-#{session.id}")
 
