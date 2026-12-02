@@ -847,6 +847,20 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#active-session-tile", "3 traces")
   end
 
+  test "redraws the storage footer and total once the storage limit changes", %{conn: conn} do
+    insert_saved!()
+    view = open_sessions(conn)
+
+    assert has_element?(view, "#storage-footer", "of 100 MB")
+    assert has_element?(view, "#total-storage", "of 100 MB")
+
+    :ok = Tracer.put_storage_limit_mb(250)
+    _ = :sys.get_state(Tracer)
+
+    assert has_element?(view, "#storage-footer", "of 250 MB")
+    assert has_element?(view, "#total-storage", "of 250 MB")
+  end
+
   test "shows run time only for a saved session with one uninterrupted run", %{conn: conn} do
     single = insert_saved!()
     multi = insert_saved!(%{runs: 2})

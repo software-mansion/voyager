@@ -503,6 +503,12 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> noreply()
   end
 
+  def handle_info({:storage_limit_changed, mb}, socket) do
+    socket
+    |> assign(:storage_limit_mb, mb)
+    |> noreply()
+  end
+
   def handle_info(
         {:session_entries, %Session{} = session, _entries},
         %{assigns: %{loaded?: false}} = socket
