@@ -156,7 +156,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     assigns =
       assign(assigns,
         questions: Enum.map(Survey.questions(), &question_field(&1, assigns.form)),
-        send_hint: if(!assigns.form.source.valid?, do: "Answer question 1 to send"),
+        send_hint: if(!assigns.form.source.valid?, do: "Check your answers to send"),
         close: if(assigns.status != :sending, do: close(assigns.on_close))
       )
 
