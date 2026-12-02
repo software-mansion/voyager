@@ -715,6 +715,43 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
   end
 
+  test "flashes when Trace on this node finds a stored config that no longer loads", %{
+    conn: conn
+  } do
+    foreign = insert_saved!(%{node: "worker@127.0.0.1"})
+
+    TraceSession
+    |> Repo.get!(foreign.id)
+    |> Ecto.Changeset.change(config: %{"module" => "Elixir.Date", "processes" => "everything"})
+    |> Repo.update!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all&session=#{foreign.id}")
+
+    view
+    |> element("#trace-here")
+    |> render_click()
+
+    view
+    |> element("#copy-session-modal-cancel")
+    |> render_click()
+
+    {path, flash} = assert_redirect(view)
+    active = Tracer.active()
+    assert active.config == nil
+    assert flash["error"] =~ "Parameters could not be copied"
+    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
+  end
+
+  test "keeps a reconfigured session's traces and totals visible", %{conn: conn} do
+    row = insert_saved!(%{status: :idle, stop_reason: nil, traces: 42})
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+
+    assert has_element?(view, "#history-#{row.id}", "42 traces")
+    assert has_element?(view, "#overview-totals")
+    refute has_element?(view, "#overview-idle")
+  end
+
   test "flashes, drops the stale row and re-enables actions when Load finds no session", %{
     conn: conn
   } do

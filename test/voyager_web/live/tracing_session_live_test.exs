@@ -897,6 +897,26 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     assert %{"info" => _} = assert_redirect(view, ~p"/node/#{@node_name}/tracing", 2_000)
   end
 
+  test "navigates away from an unsaved session once the Tracer restarts", %{conn: conn} do
+    %{id: id} = start!()
+    view = open(conn, id)
+
+    restart_tracer!()
+
+    assert %{"info" => _} = assert_redirect(view, ~p"/node/#{@node_name}/tracing", 2_000)
+  end
+
+  test "shows a saved session as interrupted once the Tracer restarts", %{conn: conn} do
+    %{id: id} = start!(%{}, save: true)
+    view = open(conn, id)
+    assert has_element?(view, "#session-status[data-tone=running]")
+
+    restart_tracer!()
+    settle(view)
+
+    assert has_element?(view, "#session-status[data-tone=error]")
+  end
+
   test "navigates away with an info flash when an unconfigured saved session is unloaded", %{
     conn: conn
   } do

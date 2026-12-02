@@ -1208,7 +1208,8 @@ defmodule Voyager.Services.TracerTest do
 
   test "an unsaved session ignores the Writer's backlog" do
     on_exit(fn -> :sys.resume(Writer) end)
-    assert {:ok, saved} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
+    assert {:ok, saved} = configure()
     :sys.suspend(Writer)
 
     entry = %{

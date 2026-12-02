@@ -204,7 +204,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
           on_delete="delete-session"
         />
         <TracingBrowserComponents.idle_overview_state :if={
-          @selected_item != nil and @selected_item.status == :idle
+          @selected_item != nil and @selected_item.started_at == nil
         } />
       </section>
 
@@ -577,7 +577,8 @@ defmodule VoyagerWeb.TracingSessionsLive do
       else: execute_confirmed(socket, confirm, false)
   end
 
-  defp copy_config_to_node(_node, nil, _other_node?, session), do: {:ok, session}
+  defp copy_config_to_node(_node, nil, _other_node?, session),
+    do: {:ok, session, :config_dropped}
 
   # Pid strings resolve on any node, so another node's would select unrelated processes.
   defp copy_config_to_node(_node, %Config{processes: :pids}, true, session),
