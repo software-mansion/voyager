@@ -104,6 +104,14 @@ defmodule Voyager.MatchSpecTest do
       end
     end
 
+    test "refuses a fun, whose module and function atoms encode/1 cannot tag" do
+      for input <- ["[{'$1', [], [fun m:f/0]}]", "[{{'$1', fun erlang:abs/1}, [], ['$1']}]"] do
+        assert MatchSpec.parse(input) == {:error, {:syntax, "funs are not allowed"}}, input
+      end
+
+      assert {:ok, [{:"$1", [], [:fun]}]} = MatchSpec.parse("[{'$1', [], ['fun']}]")
+    end
+
     test "rejects invalid UTF-8 without raising" do
       assert MatchSpec.parse(<<"[", 255, "]">>) == {:error, {:syntax, "not valid UTF-8"}}
     end

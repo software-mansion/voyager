@@ -7,10 +7,18 @@ defmodule Voyager.MatchSpec.ErlangParser do
   @spec parse_term(String.t()) :: {:ok, term()} | {:error, MatchSpec.reason()}
   def parse_term(source) do
     with {:ok, tokens} <- scan(source),
+         :ok <- refuse_fun(tokens),
          {:ok, exprs} <- parsed(:erl_parse.parse_exprs(tokens)),
          :ok <- Utils.check_segments(exprs) do
       parsed(:erl_parse.parse_term(tokens))
     end
+  end
+
+  # `:erl_parse` builds `fun m:f/0` into a real fun, whose atoms `MatchSpec.encode/1` cannot tag.
+  defp refuse_fun(tokens) do
+    if List.keymember?(tokens, :fun, 0),
+      do: {:error, {:syntax, "funs are not allowed"}},
+      else: :ok
   end
 
   @spec parse_fun(String.t(), :table | :trace) ::

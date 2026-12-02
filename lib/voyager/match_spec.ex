@@ -65,7 +65,7 @@ defmodule Voyager.MatchSpec do
           | {:unknown_atom, String.t()}
 
   @doc """
-  A missing trailing `.` is added. Calls, operators and variables are syntax errors.
+  A missing trailing `.` is added. Calls, funs, operators and variables are syntax errors.
   """
   @spec parse(String.t()) :: {:ok, term()} | {:error, reason()}
   def parse(source) when is_binary(source) do
