@@ -35,6 +35,10 @@ defmodule VoyagerWeb.Hooks.TermTreeHook do
     update(socket, :term_states, &Map.put(&1, id, TermTree.initial_state(term, opts)))
   end
 
+  @doc "Drops the expansion states of the inspectors `ids`."
+  @spec drop_terms(Socket.t(), [String.t()]) :: Socket.t()
+  def drop_terms(socket, ids), do: update(socket, :term_states, &Map.drop(&1, ids))
+
   defp handle_event("term-toggle", %{"id" => id, "path" => path}, socket) do
     {:halt, update_state(socket, id, path, &TermTree.toggle/2)}
   end

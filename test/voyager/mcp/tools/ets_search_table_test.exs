@@ -44,6 +44,19 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
       assert result["cursor"] == nil
     end
 
+    test "sends the spec with its atoms encoded" do
+      stub_intern()
+
+      expect(Voyager.ErpcMock, :call, fn _node, _agent, :ets_select_spec, args, _t ->
+        assert [_table, [{{:"$1", {:"$voyager_atom", "active"}}, [], [:"$1"]}] | _rest] = args
+        {:ok, %{records: [], continuation: :"$end_of_table", truncated: false}}
+      end)
+
+      assert run(%{"table" => "code", "match_spec" => "[{{'$1', active}, [], ['$1']}]"})[
+               "records"
+             ] == []
+    end
+
     test "returns a cursor for paged results" do
       stub_intern()
       stub_select([{:alice, 30}], continuation: :next_page)
@@ -71,6 +84,22 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
 
       assert page2["records"] == [["bob", 25]]
       assert page2["cursor"] == nil
+    end
+
+    test "resumes from the cursor of a spec near the input cap" do
+      guard = Enum.reduce(2..149, "{'==','$1',a1}", &"{'orelse',#{&2},{'==','$1',a#{&1}}}")
+      match_spec = "[{{'$1','_'}, [#{guard}], ['$_']}]"
+      assert byte_size(match_spec) in 4_000..4_096
+
+      stub_intern()
+      stub_select([{:a1, 30}], continuation: :page_two)
+      page1 = run(%{"table" => "code", "match_spec" => match_spec})
+
+      stub_intern()
+      stub_select([{:a2, 25}], cont: :page_two)
+      page2 = run(%{"table" => "code", "match_spec" => match_spec, "cursor" => page1["cursor"]})
+
+      assert page2["records"] == [["a2", 25]]
     end
 
     test "resumes when the match spec differs only in formatting" do
@@ -103,6 +132,22 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
                "table" => "code",
                "match_spec" => "[{'$1', [], ['$1']}, {'$2', [], ['$2']}]"
              }) =~ "Invalid match spec"
+    end
+
+    test "refuses a spec that does not compile for a table without calling the node" do
+      assert error(%{"table" => "code", "match_spec" => "[{'$1', [], ['$7']}]"}) ==
+               "Invalid match spec: Variable $7 is unbound."
+    end
+
+    test "reports an atom the node does not have" do
+      stub_intern()
+
+      expect(Voyager.ErpcMock, :call, fn _node, _agent, :ets_select_spec, _args, _t ->
+        {:error, {:unknown_atom, "ghost"}}
+      end)
+
+      assert error(%{"table" => "code", "match_spec" => "[{{'$1', ghost}, [], ['$1']}]"}) ==
+               "Invalid match spec: atom 'ghost' does not exist on the node"
     end
 
     test "rejects an invalid cursor" do
