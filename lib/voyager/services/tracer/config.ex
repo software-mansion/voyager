@@ -15,7 +15,7 @@ defmodule Voyager.Services.Tracer.Config do
   @max_budget 100_000
   @max_pids 100
   @elixir_module ~r/^(?:Elixir\.)?((?:[A-Z]\w*\.)*[A-Z]\w*)$/
-  @erlang_module ~r/^:?([a-z]\w*)$/
+  @erlang_module ~r/^:?([a-z][\w@]*)$/
 
   @primary_key false
   embedded_schema do
@@ -58,27 +58,35 @@ defmodule Voyager.Services.Tracer.Config do
   end
 
   @doc """
-  The `module` the agent takes for a typed name: `MyApp.Repo` and `'Elixir.MyApp.Repo'` become
-  `Elixir.MyApp.Repo`; `:lists`, `:"lists"` and `'lists'` become `lists`. `nil` when it is
-  neither an Elixir nor an Erlang module name.
+  The `module` the agent takes for a typed name: `MyApp.Repo` becomes `Elixir.MyApp.Repo` and
+  `:lists` becomes `lists`. A quoted atom (`'my-module'`, `:"Elixir.MyApp.Repo"`) names the
+  module as written. `nil` when it is none of these.
   """
   @spec module_name(String.t()) :: String.t() | nil
   def module_name(module) when is_binary(module) do
-    module = module |> String.trim() |> unquoted()
+    module = String.trim(module)
 
-    case {Regex.run(@elixir_module, module, capture: :all_but_first),
-          Regex.run(@erlang_module, module, capture: :all_but_first)} do
-      {[elixir], _erlang} -> "Elixir." <> elixir
-      {nil, [erlang]} -> erlang
-      {nil, nil} -> nil
+    with nil <- quoted_atom(module) do
+      case {Regex.run(@elixir_module, module, capture: :all_but_first),
+            Regex.run(@erlang_module, module, capture: :all_but_first)} do
+        {[elixir], _erlang} -> "Elixir." <> elixir
+        {nil, [erlang]} -> erlang
+        {nil, nil} -> nil
+      end
     end
   end
 
-  @doc "The `function` the agent takes for a typed name, without the quotes of `'leap_year?'` or `:\"leap_year?\"`."
+  @doc "The `function` the agent takes for a typed name: the atom `'leap_year?'` or `:\"leap_year?\"` quotes."
   @spec function_name(String.t()) :: String.t()
-  def function_name(function) when is_binary(function), do: unquoted(function)
+  def function_name(function) when is_binary(function), do: quoted_atom(function) || function
 
-  defp unquoted(name), do: Regex.replace(~r/^(?:'(.*)'|:"(.*)")$/, name, "\\1\\2")
+  # shortcut: `\n` reads as `n`, decode the control escapes if such a name is ever traced.
+  defp quoted_atom(name) do
+    case Regex.run(~r/^(?:'(.*)'|:"(.*)")$/s, name, capture: :all_but_first) do
+      nil -> nil
+      quoted -> quoted |> Enum.join() |> String.replace(~r/\\(.)/s, "\\1")
+    end
+  end
 
   @doc "Loads a stored config map, returning `nil` when empty or incompatible with this schema."
   @spec from_stored(map() | nil) :: t() | nil

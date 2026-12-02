@@ -87,11 +87,14 @@ defmodule VoyagerWeb.TracingSessionLive.Suggestions do
     {%{"module" => module}, socket}
   end
 
-  def pick(%{assigns: %{suggestions: %{functions: rows}}} = socket, _form, "function", value)
+  def pick(%{assigns: %{suggestions: %{functions: rows}}} = socket, form, "function", value)
       when is_list(rows) do
     case Enum.find(rows, &(&1.value == value)) do
       %{fill: name, arity: arity, private?: private?} ->
         params = %{"function" => name, "arity" => Integer.to_string(arity)}
+
+        # Rows left answering the typed text would never match the filled name, so Enter would wait.
+        socket = lookup_functions(socket, text(form[:module]), name)
         # A global trace never sees a private function: only calls from other modules match.
         {if(private?, do: Map.put(params, "scope", "local"), else: params), socket}
 

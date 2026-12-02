@@ -77,7 +77,8 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
 
   @doc """
   A module's full name (`Elixir.MyApp.Repo`, `lists`) as it is typed in the form: `MyApp.Repo`
-  and `:lists` in Elixir syntax, `'Elixir.MyApp.Repo'` and `lists` in Erlang syntax.
+  and `:lists` in Elixir syntax, `'Elixir.MyApp.Repo'` and `lists` in Erlang syntax. A name
+  the syntax cannot write bare (`my-module`) is a quoted atom.
   """
   @spec typed_module(String.t() | nil) :: String.t() | nil
   def typed_module(nil), do: nil
@@ -85,10 +86,13 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
   def typed_module(name) do
     case {TermSyntax.current(), name} do
       {:erlang, name} -> erlang_atom(name)
-      {:elixir, "Elixir." <> elixir} -> elixir
-      {:elixir, erlang} -> ":" <> erlang
+      {:elixir, "Elixir." <> elixir} -> elixir_module(elixir, name)
+      {:elixir, erlang} -> elixir_module(":" <> erlang, name)
     end
   end
+
+  defp elixir_module(bare, name),
+    do: if(Config.module_name(bare) == name, do: bare, else: ":" <> inspect(name))
 
   @doc "A function's name as it is typed in the form: quoted in Erlang syntax when it has to be."
   @spec typed_function(String.t()) :: String.t()
