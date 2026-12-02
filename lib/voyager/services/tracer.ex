@@ -69,6 +69,12 @@ defmodule Voyager.Services.Tracer do
           | :node_down
           | {:tracer_down, term()}
 
+  @type call :: %{
+          call_event: Entry.t() | nil,
+          outcome: Entry.t() | nil,
+          config: Config.t() | nil
+        }
+
   defstruct session: nil, run: nil, log: %MemoryLog{}
 
   @typep state :: %__MODULE__{
@@ -294,8 +300,30 @@ defmodule Voyager.Services.Tracer do
     if id > 0 do
       with_saved(id, fn _row -> {:ok, TraceEntryQueries.search(id, query, syntax, opts)} end)
     else
-      with {:ok, traces} <- GenServer.call(__MODULE__, {:kept_traces, id}),
-           do: {:ok, Search.filter(traces, query, syntax, opts)}
+      with {:ok, log} <- GenServer.call(__MODULE__, {:memory_log, id}),
+           do: {:ok, Search.filter(log.traces, query, syntax, opts)}
+    end
+  end
+
+  @doc """
+  The call that trace event `seq` of session `id` belongs to: its call event and outcome, either
+  nil when the log lacks it, and the config that traced the event. `{:error, :not_found}` when the
+  session or the event is gone, as an unsaved session keeps only its newest #{@kept_traces}
+  traces. Runs in the caller.
+  """
+  @spec find_call(integer(), non_neg_integer()) :: {:ok, call()} | {:error, :not_found}
+  def find_call(id, seq) do
+    found =
+      if id > 0 do
+        with_saved(id, fn _row -> {:ok, TraceEntryQueries.find_call(id, seq)} end)
+      else
+        with {:ok, log} <- GenServer.call(__MODULE__, {:memory_log, id}),
+             do: {:ok, MemoryLog.find_call(log, seq)}
+      end
+
+    case found do
+      {:ok, nil} -> {:error, :not_found}
+      found -> found
     end
   end
 
@@ -556,10 +584,10 @@ defmodule Voyager.Services.Tracer do
 
   def handle_call({:runs, _id}, _from, state), do: {:reply, {:saved, nil}, state}
 
-  def handle_call({:kept_traces, id}, _from, %{session: %{id: id, save: false}} = state),
-    do: {:reply, {:ok, state.log.traces}, state}
+  def handle_call({:memory_log, id}, _from, %{session: %{id: id, save: false}} = state),
+    do: {:reply, {:ok, state.log}, state}
 
-  def handle_call({:kept_traces, _id}, _from, state), do: {:reply, {:error, :not_found}, state}
+  def handle_call({:memory_log, _id}, _from, state), do: {:reply, {:error, :not_found}, state}
 
   @impl true
   def handle_cast(:storage_limit_changed, state) do
