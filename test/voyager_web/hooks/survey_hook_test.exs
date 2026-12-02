@@ -76,11 +76,11 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
   test "flags an Other answer over the length limit while typing", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/node/demo@localhost/sockets")
     open_survey(view)
-    refute has_element?(view, "#survey_reasons_other.input-error")
+    refute has_element?(view, "#survey_reasons_other[aria-invalid]")
 
     too_long = String.duplicate("a", Survey.other_max_length() + 1)
     view |> form("#survey-form", survey: %{"reasons_other" => too_long}) |> render_change()
-    assert has_element?(view, "#survey_reasons_other.input-error")
+    assert has_element?(view, "#survey_reasons_other.input-error[aria-invalid=true]")
   end
 
   test "closes the Feedback modal", %{conn: conn} do

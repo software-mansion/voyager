@@ -369,6 +369,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           name={@question.other_field.name}
           value={@question.other_field.value}
           errors={@question.other_field.errors}
+          aria-invalid={@question.other_field.errors != [] && "true"}
           maxlength={@question.other_field.max_length}
           placeholder="Tell us more"
           phx-debounce="300"
