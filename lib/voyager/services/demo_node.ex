@@ -194,6 +194,26 @@ defmodule Voyager.Services.DemoNode do
     end
   end
 
+  defp close_tracing(node) do
+    Phoenix.PubSub.subscribe(Voyager.PubSub, Tracer.session_topic())
+
+    with %{save: false, node: ^node} = session <- Tracer.active(),
+         :ok <- await_stopped(session) do
+      Tracer.close()
+    end
+  end
+
+  # Tracer.close/0 refuses a running session, and the demo's stops only once its node is gone.
+  defp await_stopped(%{status: :running, id: id}) do
+    receive do
+      {:session_updated, %{id: ^id, status: :stopped}} -> :ok
+    after
+      :timer.seconds(5) -> :timeout
+    end
+  end
+
+  defp await_stopped(_session), do: :ok
+
   defp boot_args do
     args =
       with root when is_binary(root) <- System.get_env("RELEASE_ROOT"),
@@ -280,6 +300,8 @@ defmodule Voyager.Services.DemoNode do
     )
 
     Phoenix.PubSub.broadcast(Voyager.PubSub, @pubsub_topic, {:demo_stopped, reason})
+    node = state.node
+    Task.Supervisor.start_child(Voyager.TaskSupervisor, fn -> close_tracing(node) end)
 
     %{state | peer: nil, node: nil, cookie: nil, origin: nil, timer: nil, started_ms: nil}
   end

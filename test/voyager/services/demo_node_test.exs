@@ -228,12 +228,33 @@ defmodule Voyager.Services.DemoNodeTest do
     assert_receive {:session_activated, _session}, 1_000
 
     assert %{
+             id: id,
              status: :running,
              save: false,
              origin: :mcp,
              node: @node,
              config: %{module: "Elixir.TracingDemo.Signal", function: "_", arity: nil}
            } = Tracer.active()
+
+    :ok = NodeSession.disconnect()
+
+    assert_receive {:session_closed, ^id}, 5_000
+    assert Tracer.active() == nil
+  end
+
+  test "leaves an active tracing session in place when connecting to the demo node" do
+    Mox.set_mox_global()
+    Mox.stub_with(Voyager.ErpcMock, Voyager.Erpc.Impl)
+    on_exit(fn -> if Node.alive?(), do: :net_kernel.stop() end)
+    start_demo_node!()
+    {:ok, %{id: id}} = Tracer.create(:ui)
+    {:ok, _params} = DemoNode.start(:ui)
+    Phoenix.PubSub.subscribe(Voyager.PubSub, Tracer.topic())
+
+    assert DemoNode.connect() == :ok
+
+    refute_receive {:session_activated, _session}, 500
+    assert %{id: ^id, node: nil} = Tracer.active()
 
     :ok = NodeSession.disconnect()
   end
