@@ -57,16 +57,6 @@ defmodule Voyager.Services.Ets.MatchSpecTest do
       assert detail =~ "longer than"
     end
 
-    test "rejects invalid UTF-8 and an oversized binary segment" do
-      for {input, detail} <- [
-            {<<255>>, "not valid UTF-8"},
-            {"[{'$1', [], [<<0:99999999999999>>]}]",
-             "binary segments must be at most 524288 bits"}
-          ] do
-        assert MatchSpec.parse(input) == {:error, {:invalid_match_spec, detail}}, input
-      end
-    end
-
     test "rejects a spec that does not compile for a table" do
       assert MatchSpec.parse("[{'$1', [], ['$7']}]") ==
                {:error, {:invalid_match_spec, "Variable $7 is unbound."}}

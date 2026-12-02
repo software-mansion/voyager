@@ -46,7 +46,7 @@ defmodule Voyager.MatchSpec do
 
   @max_bytes 4_096
   @atom_tag :"$voyager_atom"
-  @max_variable 1_000
+  @plain_atoms MapSet.new([:_, :"$_", :"$$", :"$*" | for(n <- 0..1_000, do: :"$#{n}")])
   @max_match_spec_bytes 65_536
 
   @type t :: [{term(), [term()], [term()]}]
@@ -154,12 +154,10 @@ defmodule Voyager.MatchSpec do
   the spec before resolving its atoms.
   """
   @spec check_size(term()) :: :ok | {:error, reason()}
-  @spec check_size(term(), pos_integer()) :: :ok | {:error, reason()}
-  def check_size(term, max_bytes \\ @max_match_spec_bytes)
-      when is_integer(max_bytes) and max_bytes > 0 do
-    if :erlang.external_size(term) <= max_bytes,
+  def check_size(term) do
+    if :erlang.external_size(term) <= @max_match_spec_bytes,
       do: :ok,
-      else: {:error, {:encoded_too_large, max_bytes}}
+      else: {:error, {:encoded_too_large, @max_match_spec_bytes}}
   end
 
   @doc """
@@ -206,16 +204,7 @@ defmodule Voyager.MatchSpec do
 
   # ERTS also reads `$1001` and up as variables; tagged, they work only where the node has them.
   # A node has `$*` only once it has loaded `ms_transform`, so a tagged one would be refused.
-  defp plain?(atom) when atom in [:_, :"$_", :"$$", :"$*"], do: true
-
-  defp plain?(atom) do
-    with "$" <> digits <- Atom.to_string(atom),
-         {number, ""} when number in 0..@max_variable <- Integer.parse(digits) do
-      Integer.to_string(number) == digits
-    else
-      _other -> false
-    end
-  end
+  defp plain?(atom), do: MapSet.member?(@plain_atoms, atom)
 
   defp check_input(source) do
     cond do

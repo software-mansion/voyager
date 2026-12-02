@@ -118,9 +118,30 @@ defmodule Voyager.MatchSpecTest do
       end
     end
 
-    test "refuses a segment too big before building it" do
-      assert MatchSpec.parse("<<0:99999999999999>>") ==
-               {:error, {:syntax, "binary segments must be at most 524288 bits"}}
+    test "refuses a segment too big before building it, at any depth" do
+      for input <- [
+            "<<0:524289>>",
+            "<<0:65537/binary>>",
+            "<<0:65537/bytes>>",
+            "<<0:2049/unit:256>>",
+            "<<0:65536/binary-unit:9>>",
+            "<<1, 0:524289>>",
+            "<<(<<0:99999999999999>>)/binary>>",
+            "{1, <<0:99999999999999>>}",
+            "[<<0:99999999999999>>]"
+          ] do
+        assert MatchSpec.parse(input) ==
+                 {:error, {:syntax, "binary segments must be at most 524288 bits"}},
+               input
+      end
+    end
+
+    test "refuses a segment size that is not an integer literal" do
+      for input <- ["<<0:Size>>", "<<0:(1 bsl 40)>>", "<<0:8.0>>"] do
+        assert MatchSpec.parse(input) ==
+                 {:error, {:syntax, "binary segment sizes must be integer literals"}},
+               input
+      end
     end
 
     test "returns an error when the term outgrows the parsing process" do
@@ -822,18 +843,13 @@ defmodule Voyager.MatchSpecTest do
     end
   end
 
-  describe "check_size/2" do
-    test "accepts up to max_bytes in the external term format" do
-      encoded = MatchSpec.encode([{:_, [], [:ok]}])
-      size = :erlang.external_size(encoded)
+  test "check_size/1 accepts up to the agent's cap in the external term format" do
+    room = MatchSpec.max_match_spec_bytes() - :erlang.external_size(<<>>)
 
-      assert MatchSpec.check_size(encoded, size) == :ok
-      assert MatchSpec.check_size(encoded, size - 1) == {:error, {:encoded_too_large, size - 1}}
-    end
+    assert MatchSpec.check_size(:binary.copy(<<0>>, room)) == :ok
 
-    test "measures a term that is not a spec" do
-      assert MatchSpec.check_size(:ok, 1) == {:error, {:encoded_too_large, 1}}
-    end
+    assert MatchSpec.check_size(:binary.copy(<<0>>, room + 1)) ==
+             {:error, {:encoded_too_large, 65_536}}
   end
 
   test "checks compose over a spec from either parser" do
