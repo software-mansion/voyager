@@ -29,7 +29,6 @@ defmodule Voyager.Services.Survey do
       key: :rating,
       number: 1,
       type: :scale,
-      required?: true,
       label: "How would you rate Voyager?",
       options: ~w(1 2 3 4 5),
       scale_labels: %{min: "Very poor", max: "Excellent"}
@@ -95,7 +94,6 @@ defmodule Voyager.Services.Survey do
           required(:label) => String.t(),
           optional(:key) => atom(),
           optional(:number) => pos_integer(),
-          optional(:required?) => boolean(),
           optional(:options) => [String.t()],
           optional(:scale_labels) => %{min: String.t(), max: String.t()},
           optional(:other) => atom(),

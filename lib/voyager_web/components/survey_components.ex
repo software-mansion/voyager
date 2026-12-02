@@ -417,19 +417,12 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   defp question_field(%{type: :text} = question, form),
     do: Map.merge(question, text_field(form[question.key], Survey.feedback_max_length()))
 
-  defp question_field(%{type: :scale} = question, form) do
-    field = form[question.key]
-
-    question
-    |> answer_field(field)
-    |> Map.put(:value, if(is_binary(field.value), do: field.value))
-  end
-
   defp question_field(question, form), do: answer_field(question, form[question.key])
 
   defp answer_field(question, field) do
     Map.merge(question, %{
       name: if(question.type == :multiple, do: field.name <> "[]", else: field.name),
+      value: if(is_binary(field.value), do: field.value),
       errors: shown_errors(field),
       error_id: "#{field.id}-error",
       choices:

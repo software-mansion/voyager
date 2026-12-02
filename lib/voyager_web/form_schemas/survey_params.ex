@@ -24,16 +24,12 @@ defmodule VoyagerWeb.FormSchemas.SurveyParams do
 
   @spec changeset(map()) :: Ecto.Changeset.t()
   def changeset(attrs \\ %{}) do
-    questions = Survey.questions()
-
     changeset =
       %__MODULE__{}
       |> cast(attrs, __schema__(:fields))
-      |> validate_required(for(%{key: key, required?: true} <- questions, do: key),
-        message: "Please pick an answer."
-      )
+      |> validate_required(:rating, message: "Please pick an answer.")
 
-    questions
+    Survey.questions()
     |> Enum.reduce(changeset, &validate_answer/2)
     |> validate_length(:reasons_other, max: Survey.other_max_length())
   end
