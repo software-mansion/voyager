@@ -29,10 +29,10 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
     # The browser marks inputs never typed in as `_unused_`; their errors wait for a submit.
     errors = Enum.filter(form.errors, fn {field, _} -> used_input?(form[field]) end)
 
-    match_spec? = String.trim(to_string(form[:match_spec_source].value)) != ""
+    match_spec_source? = String.trim(to_string(form[:match_spec_source].value)) != ""
 
     # Pids kept for another process set, and a syntax with no match spec, stay out of the config.
-    unchanged = [selected != "pids" && :pids, not match_spec? && :match_spec_syntax]
+    unchanged = [selected != "pids" && :pids, not match_spec_source? && :match_spec_syntax]
 
     assigns =
       assign(assigns,
@@ -43,7 +43,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         pids: form[:pids].value |> TraceConfigParams.split_pids() |> Enum.uniq(),
         module_examples: TraceConfigParams.module_examples(),
         return_trace?: Form.normalize_value("checkbox", form[:return_trace].value),
-        return_trace_locked?:
+        match_spec_return_trace?:
           form.source
           |> Ecto.Changeset.apply_changes()
           |> TraceConfigParams.match_spec_return_trace?(),
@@ -259,19 +259,24 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                     <.capture_row
                       title="Return values"
                       hint={
-                        if @return_trace_locked?,
+                        if @match_spec_return_trace?,
                           do: "Turned on by the match spec.",
                           else: "Also traces returns and exceptions, which gives call durations."
                       }
                     >
-                      <input type="hidden" name={@form[:return_trace].name} value="false" />
+                      <%!-- A disabled checkbox sends nothing, so this carries the choice kept for when the match spec lets go. --%>
+                      <input
+                        type="hidden"
+                        name={@form[:return_trace].name}
+                        value={to_string(@match_spec_return_trace? and @return_trace?)}
+                      />
                       <input
                         type="checkbox"
                         id={@form[:return_trace].id}
                         name={@form[:return_trace].name}
                         value="true"
-                        checked={@return_trace? or @return_trace_locked?}
-                        disabled={@return_trace_locked?}
+                        checked={@return_trace? or @match_spec_return_trace?}
+                        disabled={@match_spec_return_trace?}
                         aria-label="Return values"
                         class="toggle toggle-primary disabled:opacity-60"
                       />

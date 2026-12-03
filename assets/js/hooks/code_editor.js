@@ -53,8 +53,8 @@ const theme = EditorView.theme({
 const CodeEditor = {
   mounted() {
     this.input = this.el.querySelector('textarea');
-    this.language = new Compartment();
-    this.placeholder = new Compartment();
+    this.syntax = new Compartment();
+    this.hint = new Compartment();
 
     this.view = new EditorView({
       parent: this.el.querySelector('[data-editor]'),
@@ -73,8 +73,8 @@ const CodeEditor = {
         EditorView.contentAttributes.of({
           'aria-label': this.el.dataset.label,
         }),
-        this.language.of(this.currentLanguage()),
-        this.placeholder.of(placeholder(this.el.dataset.placeholder)),
+        this.syntax.of(this.language()),
+        this.hint.of(placeholder(this.el.dataset.placeholder)),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
           this.input.value = update.state.doc.toString();
@@ -87,8 +87,8 @@ const CodeEditor = {
   updated() {
     this.view.dispatch({
       effects: [
-        this.language.reconfigure(this.currentLanguage()),
-        this.placeholder.reconfigure(placeholder(this.el.dataset.placeholder)),
+        this.syntax.reconfigure(this.language()),
+        this.hint.reconfigure(placeholder(this.el.dataset.placeholder)),
       ],
     });
   },
@@ -97,7 +97,7 @@ const CodeEditor = {
     this.view.destroy();
   },
 
-  currentLanguage() {
+  language() {
     return languages[this.el.dataset.syntax] ?? [];
   },
 };

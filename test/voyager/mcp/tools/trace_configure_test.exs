@@ -46,7 +46,7 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
     assert {:reply, %InputRequired{} = input, _frame} = execute(%{"session_id" => id})
 
     assert %{"session" => %{"params" => %{"message" => message}}} = input.input_requests
-    assert message =~ "Its match spec fn [d] -> d end stays"
+    assert message =~ "Its match spec fn [d] -> d end is turned off if"
   end
 
   test "applies the accepted form to a stopped session, which goes back to idle" do

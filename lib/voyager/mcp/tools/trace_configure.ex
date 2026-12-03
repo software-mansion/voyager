@@ -125,7 +125,7 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
         ""
 
       source ->
-        " Its match spec #{source} stays while the function and return values do not change."
+        " Its match spec #{source} is turned off if the function or return values change."
     end
   end
 

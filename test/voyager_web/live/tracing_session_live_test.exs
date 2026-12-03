@@ -654,6 +654,26 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     refute has_element?(view, "#config_return_trace[disabled]")
 
     view
+    |> form("#config-form", config: Map.put(spec, :return_trace, "true"))
+    |> render_change()
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "true"))
+    |> render_change()
+
+    assert has_element?(view, "#config_return_trace[checked][disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "false"))
+    |> render_change()
+
+    assert has_element?(view, "#config_return_trace[checked]:not([disabled])")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :return_trace, "false"))
+    |> render_change()
+
+    view
     |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "true"))
     |> put_submitter("#config-save")
     |> render_submit()
