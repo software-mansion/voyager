@@ -55,6 +55,7 @@ const CodeEditor = {
     this.input = this.el.querySelector('textarea');
     this.syntax = new Compartment();
     this.hint = new Compartment();
+    this.editable = new Compartment();
 
     this.view = new EditorView({
       parent: this.el.querySelector('[data-editor]'),
@@ -75,6 +76,7 @@ const CodeEditor = {
         }),
         this.syntax.of(this.language()),
         this.hint.of(placeholder(this.el.dataset.placeholder)),
+        this.editable.of(this.editability()),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
           this.input.value = update.state.doc.toString();
@@ -89,12 +91,21 @@ const CodeEditor = {
       effects: [
         this.syntax.reconfigure(this.language()),
         this.hint.reconfigure(placeholder(this.el.dataset.placeholder)),
+        this.editable.reconfigure(this.editability()),
       ],
     });
   },
 
   destroyed() {
     this.view.destroy();
+  },
+
+  editability() {
+    const disabled = this.el.hasAttribute('data-disabled');
+    return [
+      EditorView.editable.of(!disabled),
+      EditorView.contentAttributes.of({ 'aria-disabled': String(disabled) }),
+    ];
   },
 
   language() {

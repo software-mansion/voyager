@@ -588,7 +588,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> element("#session-edit")
     |> render_click()
 
-    assert has_element?(view, "#config-match-spec-editor.hidden")
+    assert has_element?(view, "#config-match-spec-editor[data-disabled]:not(.hidden)")
     refute has_element?(view, "#config_match_spec_enabled[checked]")
 
     view
@@ -614,7 +614,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> element("#session-edit")
     |> render_click()
 
-    assert has_element?(view, "#config-match-spec-editor.hidden")
+    assert has_element?(view, "#config-match-spec-editor[data-disabled]:not(.hidden)")
     assert has_element?(view, "#config_match_spec_source", "fn [d] -> d end")
 
     view
@@ -645,6 +645,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> render_change()
 
     assert has_element?(view, "#config_return_trace[checked][disabled]")
+    refute has_element?(view, "#config-match-spec-editor[data-disabled]")
 
     view
     |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "false"))
