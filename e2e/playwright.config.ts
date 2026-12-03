@@ -131,6 +131,19 @@ export default defineConfig({
       dependencies: ['recent-connections firefox'],
     },
 
+    {
+      name: 'theme chromium',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/theme.spec.ts',
+      dependencies: ['recent-connections firefox'],
+    },
+    {
+      name: 'theme firefox',
+      use: { ...devices['Desktop Firefox'] },
+      testMatch: '**/theme.spec.ts',
+      dependencies: ['recent-connections firefox'],
+    },
+
     // Supervision Tree tests mutate shared state on the target node, so run them in order.
     {
       name: 'supervision-tree chromium',
@@ -160,6 +173,8 @@ export default defineConfig({
         'sidebar chromium',
         'sidebar firefox',
         'supervision-tree firefox',
+        'theme chromium',
+        'theme firefox',
         'tracing chromium',
       ],
     },

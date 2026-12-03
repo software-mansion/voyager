@@ -9,8 +9,8 @@ defmodule VoyagerWeb.SettingsLive.AppearanceSettings do
         <div>
           <h3 class="text-base-content text-sm font-semibold">Appearance</h3>
           <p class="text-base-content/70 mt-1 text-sm">
-            Choose how Voyager looks on this device. Auto follows your operating system
-            and is the default.
+            Choose how Voyager looks on this device. Dark is the default; Auto follows your
+            operating system.
           </p>
         </div>
 
@@ -43,7 +43,7 @@ defmodule VoyagerWeb.SettingsLive.AppearanceSettings do
             export default {
               mounted() {
                 this.sync = () => {
-                  const active = localStorage.getItem("phx:theme") || "system"
+                  const active = document.documentElement.dataset.themePreference
                   this.el.querySelectorAll("[data-phx-theme]").forEach(btn => {
                     const isActive = btn.dataset.phxTheme === active
                     btn.classList.toggle("btn-primary", isActive)
