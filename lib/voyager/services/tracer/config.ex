@@ -225,7 +225,7 @@ defmodule Voyager.Services.Tracer.Config do
         return_trace? = get_field(changeset, :return_trace) == true
 
         case parse_match_spec(source, syntax, return_trace?, get_field(changeset, :arity)) do
-          {:ok, spec} -> change(changeset, match_spec: spec, capture: :arity)
+          {:ok, spec} -> put_change(changeset, :match_spec, spec)
           {:error, message} -> add_error(changeset, :match_spec_source, message)
         end
     end
@@ -236,6 +236,7 @@ defmodule Voyager.Services.Tracer.Config do
          {:ok, spec} <- MatchSpec.parse_fun(source, syntax, :trace),
          :ok <- check_arity(spec, arity),
          :ok <- MatchSpec.check_clauses(spec, Refusals.max_match_spec_clauses()),
+         :ok <- check_action_atoms(spec),
          :ok <- MatchSpec.check_actions(spec, Refusals.refused_actions(return_trace?)),
          :ok <- MatchSpec.check_body(spec),
          :ok <- MatchSpec.check_compiles(spec, :trace),
@@ -268,6 +269,16 @@ defmodule Voyager.Services.Tracer.Config do
       {:elixir, ["fun"]} -> {:error, {:other_syntax, :erlang}}
       {:erlang, ["fn"]} -> {:error, {:other_syntax, :elixir}}
       _keyword -> :ok
+    end
+  end
+
+  # A bare atom in a body is a constant, so `-> :return_trace` would trace no returns.
+  defp check_action_atoms(spec) do
+    case Enum.find_value(spec, fn {_head, _guards, body} ->
+           Enum.find(body, &(&1 in [:return_trace, :exception_trace]))
+         end) do
+      nil -> :ok
+      action -> {:error, {:refused_action, action}}
     end
   end
 

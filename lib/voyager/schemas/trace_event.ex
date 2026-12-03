@@ -2,11 +2,14 @@ defmodule Voyager.Schemas.TraceEvent do
   @moduledoc """
   Ecto schema for a traced call, return or exception of a `Voyager.Schemas.TraceSession`.
   `pid`, `process`, `args`, `value` and a call's match spec `message` are
-  `Voyager.StoredTerm.encode/1` binaries, so they load back as the traced terms; `search_text` holds them and the MFA inspected, for search.
+  `Voyager.StoredTerm.encode/1` binaries, so they load back as the traced terms; `search_text`
+  holds them and the MFA inspected, for search.
   Shares `seq` with `Voyager.Schemas.TraceSessionEvent`.
   """
 
   use Ecto.Schema
+
+  @term_fields [:args, :value, :message]
 
   @type t :: %__MODULE__{
           __meta__: Ecto.Schema.Metadata.t(),
@@ -45,4 +48,7 @@ defmodule Voyager.Schemas.TraceEvent do
     field :duration_us, :integer
     field :search_text, :string
   end
+
+  @spec term_fields() :: [:args | :value | :message]
+  def term_fields, do: @term_fields
 end

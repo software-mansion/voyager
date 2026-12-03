@@ -119,6 +119,15 @@ defmodule Voyager.Services.Tracer.ConfigTest do
     assert %{match_spec_source: ["turn on Return values instead of return_trace"]} =
              errors(match_spec("fn [a] -> return_trace() end", :elixir))
 
+    assert %{match_spec_source: ["turn on Return values instead of return_trace"]} =
+             errors(match_spec("fn [a] when a > 10 -> :return_trace end", :elixir))
+
+    assert %{match_spec_source: ["turn on Return values instead of exception_trace"]} =
+             errors(match_spec("fun([A]) -> exception_trace end", :erlang))
+
+    assert {:ok, _config} =
+             apply_attrs(match_spec("fn [a] -> message(:return_trace) end", :elixir))
+
     assert {:ok, _config} = apply_attrs(match_spec("fn [a] -> message(false) end", :elixir))
 
     assert %{match_spec_source: ["remove return_trace, Return values already traces returns"]} =
@@ -143,8 +152,8 @@ defmodule Voyager.Services.Tracer.ConfigTest do
              |> errors()
   end
 
-  test "a match spec records only what its message returns, not the arguments" do
-    assert {:ok, %Config{capture: :arity, match_spec: [{_head, _guards, [message: :"$1"]}]}} =
+  test "a match spec keeps the chosen capture" do
+    assert {:ok, %Config{capture: :args, match_spec: [{_head, _guards, [message: :"$1"]}]}} =
              "fn [%{data: data}] when is_list(data) -> message(data) end"
              |> match_spec(:elixir)
              |> Map.put(:capture, :args)
