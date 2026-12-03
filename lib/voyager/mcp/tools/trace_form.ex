@@ -190,7 +190,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
     unchanged? =
       Enum.all?(
         ~w(module function arity return_trace)a,
-        &(attrs[Atom.to_string(&1)] == Map.fetch!(current, &1))
+        &(attrs[Atom.to_string(&1)] == Map.get(current, &1))
       )
 
     %{

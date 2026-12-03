@@ -36,9 +36,10 @@ const sel = {
   returnTrace: '#config_return_trace',
   matchSpecEnabled: '#config_match_spec_enabled',
   matchSpecElixir: '#config_match_spec_syntax_elixir',
-  matchSpecText: '#config-match-spec-editor .cm-content',
+  matchSpecText: '#config-match-spec-editor-content',
   matchSpecSource: '#config_match_spec_source',
   matchSpecChip: '#session-chip-match_spec',
+  sessionEdit: '#session-edit',
 };
 
 test.describe('TracingSessionLive', () => {
@@ -148,7 +149,7 @@ test.describe('TracingSessionLive', () => {
     await expect(page.locator(sel.configModal)).toBeHidden();
     await expect(page.locator(sel.matchSpecChip)).toContainText(spec);
 
-    await page.locator('#session-edit').click();
+    await page.locator(sel.sessionEdit).click();
     await expect(text).toHaveText(spec);
 
     await page.locator(sel.matchSpecEnabled).uncheck();

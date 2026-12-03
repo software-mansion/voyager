@@ -132,7 +132,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     |> Enum.join(", ")
   end
 
-  @doc "The config a valid form describes."
+  @doc "The config the params describe, errors dropped; `match_spec` is nil unless its source parses."
   @spec to_config(t()) :: Config.t()
   def to_config(%__MODULE__{} = params) do
     params
