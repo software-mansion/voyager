@@ -354,12 +354,13 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                         data-syntax={@form[:match_spec_syntax].value}
                         data-placeholder={@match_spec_placeholder}
                         data-label="Match spec"
-                        class={not @match_spec_enabled? && "hidden"}
+                        data-disabled={not @match_spec_enabled?}
                       >
                         <div
                           id="config-match-spec-frame"
                           class={[
                             "textarea font-mono h-auto w-full p-0",
+                            not @match_spec_enabled? && "cursor-not-allowed opacity-60",
                             @form[:match_spec_source].errors != [] && "textarea-error"
                           ]}
                         >

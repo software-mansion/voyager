@@ -129,11 +129,13 @@ test.describe('TracingSessionLive', () => {
     await page.locator(sel.setParameters).click();
     await page.locator(sel.configModule).fill('mock_tracee');
     await page.locator(sel.configTitle).click();
-    await expect(page.locator(sel.matchSpecEditor)).toBeHidden();
+    const text = page.locator(sel.matchSpecText);
+    await expect(text).toHaveAttribute('contenteditable', 'false');
 
     await page.locator(sel.matchSpecEnabled).check();
+    await expect(text).toHaveAttribute('contenteditable', 'true');
     await page.locator(sel.matchSpecElixir).check();
-    await page.locator(sel.matchSpecText).click();
+    await text.click();
     await page.keyboard.insertText(spec);
 
     await expect(page.locator(sel.matchSpecSource)).toHaveValue(spec);
@@ -148,7 +150,11 @@ test.describe('TracingSessionLive', () => {
     await expect(page.locator(sel.matchSpecChip)).toContainText(spec);
 
     await page.locator('#session-edit').click();
-    await expect(page.locator(sel.matchSpecText)).toHaveText(spec);
+    await expect(text).toHaveText(spec);
+
+    await page.locator(sel.matchSpecEnabled).uncheck();
+    await expect(text).toHaveAttribute('contenteditable', 'false');
+    await expect(text).toHaveText(spec);
   });
 
   test('picks the top module and function suggestion with Enter', async ({
