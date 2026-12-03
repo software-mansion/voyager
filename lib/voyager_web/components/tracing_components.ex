@@ -142,14 +142,16 @@ defmodule VoyagerWeb.Components.TracingComponents do
       |> Enum.reject(&is_nil/1)
       |> Enum.join(" · ")
 
-    [
+    chips = [
       {:where, "Where", "#{processes} · #{config.scope}"},
       {:capture, "Capture", capture_chip(config)},
       {:stop_after, "Stop after", limits}
-    ] ++
-      List.wrap(
-        (source = Config.match_spec_source(config)) && {:match_spec, "Match spec", source}
-      )
+    ]
+
+    case Config.match_spec_source(config) do
+      nil -> chips
+      source -> chips ++ [{:match_spec, "Match spec", source}]
+    end
   end
 
   @doc "Every parameter of `config`, the ones that differ from `previous` highlighted with their old value."

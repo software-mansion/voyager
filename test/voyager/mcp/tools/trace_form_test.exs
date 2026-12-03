@@ -34,7 +34,7 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
     end
   end
 
-  test "drops the match spec when the function changes" do
+  test "turns the match spec off, keeping its text, when the function or return values change" do
     current =
       config(%{
         match_spec_enabled: true,
@@ -43,15 +43,18 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
         max_events: 1
       })
 
-    changed = %{TraceForm.defaults(current) | "function" => "Date.utc_today/0"}
+    for changed <- [
+          %{TraceForm.defaults(current) | "function" => "Date.utc_today/0"},
+          %{TraceForm.defaults(current) | "return_trace" => not current.return_trace}
+        ] do
+      assert {:ok, attrs} = TraceForm.config_attrs(changed, current)
 
-    assert {:ok, attrs} = TraceForm.config_attrs(changed, current)
-    refute Map.has_key?(attrs, "match_spec_source")
-
-    flipped = %{TraceForm.defaults(current) | "return_trace" => not current.return_trace}
-
-    assert {:ok, attrs} = TraceForm.config_attrs(flipped, current)
-    refute Map.has_key?(attrs, "match_spec_source")
+      assert %{
+               "match_spec_enabled" => false,
+               "match_spec_source" => "fn [y] -> y end",
+               "match_spec_syntax" => :elixir
+             } = attrs
+    end
   end
 
   test "applies a changed time limit and a cleared process list" do

@@ -141,7 +141,8 @@ defmodule Voyager.MCP.Tools.TraceForm do
   @doc """
   The validated `Config` attrs of an accepted form. What the form cannot show (`budget`,
   `:existing` processes) keeps `current`'s value while its field is left as `defaults/1`
-  prefilled it, and the match spec while the function and `return_trace` stay the same.
+  prefilled it. The match spec stays on while the function and `return_trace` stay the same,
+  and is turned off, keeping its text, when they change.
   """
   @spec config_attrs(term(), Config.t()) ::
           {:ok, map()} | {:error, String.t() | Ecto.Changeset.t()}
@@ -185,17 +186,19 @@ defmodule Voyager.MCP.Tools.TraceForm do
     |> Enum.map_join("; ", fn {field, messages} -> "#{field} #{Enum.join(messages, ", ")}" end)
   end
 
-  defp kept_match_spec(
-         %{"module" => module, "function" => function, "arity" => arity, "return_trace" => rt},
-         %Config{module: module, function: function, arity: arity, return_trace: rt} = current
-       ),
-       do: %{
-         "match_spec_enabled" => current.match_spec_enabled,
-         "match_spec_source" => current.match_spec_source,
-         "match_spec_syntax" => current.match_spec_syntax
-       }
+  defp kept_match_spec(attrs, current) do
+    unchanged? =
+      Enum.all?(
+        ~w(module function arity return_trace)a,
+        &(attrs[Atom.to_string(&1)] == Map.fetch!(current, &1))
+      )
 
-  defp kept_match_spec(_mfa, _current), do: %{}
+    %{
+      "match_spec_enabled" => current.match_spec_enabled and unchanged?,
+      "match_spec_source" => current.match_spec_source,
+      "match_spec_syntax" => current.match_spec_syntax
+    }
+  end
 
   defp limit(default, title),
     do: property("integer", default, %{"title" => title, "minimum" => 1})

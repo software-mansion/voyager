@@ -17,6 +17,7 @@ defmodule Voyager.Services.Tracer.Config do
   @max_pids 100
   @elixir_module ~r/^(?:Elixir\.)?((?:[A-Z]\w*\.)*[A-Z]\w*)$/
   @erlang_module ~r/^:?([a-z][\w@]*)$/
+  # A bare atom in a body is a constant that traces nothing; it is read as the action it names.
   @return_actions [:return_trace, :exception_trace, {:return_trace}, {:exception_trace}]
 
   @primary_key false
@@ -276,8 +277,8 @@ defmodule Voyager.Services.Tracer.Config do
     end
   end
 
-  # The agent refuses these and adds `exception_trace` to every clause itself, so one clause that
-  # asks for returns traces them for all. A bare atom is a constant, read as the action it names.
+  # shortcut: one clause asking for returns traces them for every clause, as the agent adds
+  # `exception_trace` to each; send it a per-clause flag if that matters.
   defp take_return_actions(spec, return_trace) do
     kept =
       for {head, guards, body} <- spec,
