@@ -9,6 +9,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
 
   import Ecto.Changeset
 
+  alias Voyager.Services.TermSyntax
   alias Voyager.Services.Tracer.Config
 
   @primary_key false
@@ -47,7 +48,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
 
     %__MODULE__{
       module: typed_module(config.module),
-      function: if(config.function != "_", do: config.function),
+      function: if(config.function != "_", do: typed_function(config.function)),
       arity: config.arity,
       processes: config.processes,
       pids: Enum.join(config.pids, ", "),
@@ -69,9 +70,60 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     |> validate_change(:module, fn :module, module ->
       if Config.module_name(module),
         do: [],
-        else: [module: "must look like MyApp.Repo or :lists"]
+        else: [module: "must look like #{module_examples()}"]
     end)
     |> validate_config()
+  end
+
+  @doc """
+  A module's full name (`Elixir.MyApp.Repo`, `lists`) as it is typed in the form: `MyApp.Repo`
+  and `:lists` in Elixir syntax, `'Elixir.MyApp.Repo'` and `lists` in Erlang syntax. A name
+  the syntax cannot write bare (`my-module`) is a quoted atom.
+  """
+  @spec typed_module(String.t() | nil) :: String.t() | nil
+  def typed_module(nil), do: nil
+
+  def typed_module(name) do
+    case {TermSyntax.current(), name} do
+      {:erlang, name} -> erlang_atom(name)
+      {:elixir, "Elixir." <> elixir} -> elixir_module(elixir, name)
+      {:elixir, erlang} -> elixir_module(":" <> erlang, name)
+    end
+  end
+
+  defp elixir_module(bare, name),
+    do: if(Config.module_name(bare) == name, do: bare, else: elixir_atom(name))
+
+  @doc "A function's name as it is typed in the form: a quoted atom when it would not read back bare."
+  @spec typed_function(String.t()) :: String.t()
+  def typed_function(name) do
+    cond do
+      TermSyntax.current() == :erlang -> erlang_atom(name)
+      name =~ ~r/\A[[:graph:]]+\z/u and Config.function_name(name) == name -> name
+      true -> elixir_atom(name)
+    end
+  end
+
+  @doc "An Elixir and an Erlang module as `typed_module/1` writes them, for a hint."
+  @spec module_examples() :: String.t()
+  def module_examples, do: "#{typed_module("Elixir.MyApp.Repo")} or #{typed_module("lists")}"
+
+  @doc "The pids in the form's `pids` text, or in what a tampered param sent in its place."
+  @spec split_pids(term()) :: [String.t()]
+  def split_pids(pids) when is_binary(pids), do: String.split(pids, ~r/[\s,]+/, trim: true)
+  def split_pids(_not_text), do: []
+
+  @doc """
+  The `pids` text with `change` applied to its pids. A process is kept once, whether its pid
+  is written as the node prints it (`<0.98.0>`) or as this node does (`<1234.98.0>`).
+  """
+  @spec update_pids(term(), ([String.t()] -> [String.t()])) :: String.t()
+  def update_pids(pids, change) do
+    pids
+    |> split_pids()
+    |> change.()
+    |> Enum.uniq_by(&Voyager.Pid.format(&1, :local))
+    |> Enum.join(", ")
   end
 
   @doc "The config a valid form describes."
@@ -114,14 +166,10 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
   defp time_ms(time, :ms), do: time
   defp time_ms(time, _seconds), do: time && time * 1_000
 
-  defp typed_module(nil), do: nil
-  defp typed_module("Elixir." <> elixir), do: elixir
-  defp typed_module(erlang), do: ":" <> erlang
-
   defp config_attrs(%__MODULE__{} = params) do
     %{
       module: params.module && Config.module_name(params.module),
-      function: params.function || "_",
+      function: (params.function && Config.function_name(params.function)) || "_",
       arity: params.arity,
       processes: params.processes,
       pids: pids(params),
@@ -135,9 +183,20 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     }
   end
 
+  # shortcut: a reserved word (`end`) stays unquoted, quote from the atom if one is ever traced.
+  defp erlang_atom(name) do
+    if name =~ ~r/\A[a-z][\w@]*\z/ do
+      name
+    else
+      name |> String.to_charlist() |> :io_lib.write_string(?') |> IO.chardata_to_string()
+    end
+  end
+
+  # shortcut: U+0080 to U+009F print as `\xHH`, which reads back as a byte; write `\u` if one is ever traced.
+  defp elixir_atom(name), do: ":" <> inspect(name, binaries: :as_strings)
+
   # The hidden pids input keeps its text for another process set; the config must not.
-  defp pids(%__MODULE__{processes: :pids, pids: pids}),
-    do: String.split(pids || "", ~r/[\s,]+/, trim: true)
+  defp pids(%__MODULE__{processes: :pids, pids: pids}), do: split_pids(pids)
 
   defp pids(_params), do: []
 end

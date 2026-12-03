@@ -1,6 +1,10 @@
 defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
-  use ExUnit.Case, async: true
+  # async: false because one test switches the global term syntax.
+  use Voyager.DataCase, async: false
 
+  import Voyager.TestUtils, only: [reset_term_syntax: 1]
+
+  alias Voyager.Services.TermSyntax
   alias Voyager.Services.Tracer.Config
   alias VoyagerWeb.FormSchemas.TraceConfigParams
 
@@ -18,6 +22,25 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
     |> TraceConfigParams.from_config()
     |> TraceConfigParams.changeset(Map.put_new(attrs, "module", "MyApp.Repo"))
     |> Ecto.Changeset.traverse_errors(&VoyagerWeb.CoreComponents.translate_error/1)
+  end
+
+  setup :reset_term_syntax
+
+  test "writes any module and function name so that it reads back unchanged" do
+    modules =
+      ~w(Elixir.Date queue my-module Elixir.My-Mod PKIX1Explicit88 foo@bar) ++
+        ["voy_odd\n", "a'b\\c\"d\t", "a b"]
+
+    functions = ~w(leap_year? + it's\\ 'quoted' :"quoted" \#{x}) ++ ["odd\n", "a\tb", "a b"]
+
+    for syntax <- [:elixir, :erlang], module <- modules, function <- functions do
+      {:ok, ^syntax} = TermSyntax.save_setting(syntax)
+      config = %Config{module: module, function: function, processes: :all, max_events: 1}
+      params = TraceConfigParams.from_config(config)
+
+      assert %Config{module: ^module, function: ^function} = to_config(%{}, params),
+             "#{syntax}: #{inspect(params.module)} #{inspect(params.function)}"
+    end
   end
 
   test "prefills from a config as typed, and gives the same config back" do
