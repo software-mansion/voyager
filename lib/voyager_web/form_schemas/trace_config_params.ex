@@ -9,6 +9,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
 
   import Ecto.Changeset
 
+  alias Voyager.Services.TermSyntax
   alias Voyager.Services.Tracer.Config
 
   @primary_key false
@@ -26,6 +27,8 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     field :max_rate, :integer
     field :max_time, :integer
     field :max_time_unit, Ecto.Enum, values: [:s, :ms]
+    field :match_spec_source, :string
+    field :match_spec_syntax, Ecto.Enum, values: Ecto.Enum.values(Config, :match_spec_syntax)
   end
 
   @type t :: %__MODULE__{}
@@ -58,7 +61,9 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
       max_events: config.max_events,
       max_rate: config.max_rate,
       max_time: max_time,
-      max_time_unit: max_time_unit
+      max_time_unit: max_time_unit,
+      match_spec_source: config.match_spec_source,
+      match_spec_syntax: config.match_spec_syntax || TermSyntax.current()
     }
   end
 
@@ -131,7 +136,9 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
       budget: params.budget,
       max_events: params.max_events,
       max_rate: params.max_rate,
-      max_time_ms: time_ms(params.max_time, params.max_time_unit)
+      max_time_ms: time_ms(params.max_time, params.max_time_unit),
+      match_spec_source: params.match_spec_source,
+      match_spec_syntax: params.match_spec_syntax
     }
   end
 

@@ -331,7 +331,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
             tip="#log-term-tip"
           >
             <span tabindex="0" class="font-mono block min-w-0 truncate text-sm">
-              <span :if={@wildcard? and @entry.type != :call} class="text-base-content/50 mr-1">
+              <span :if={mfa_prefix?(@entry, @wildcard?)} class="text-base-content/50 mr-1">
                 {fun_arity(@entry.mfa)}
               </span>
               <span class={term_class(@entry.type)}>
@@ -560,6 +560,9 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   defp term_class(:exception), do: "text-error"
   defp term_class(_type), do: "text-base-content"
 
+  defp term_text(%{type: :call, message: message}, _wildcard?, query),
+    do: format_term(message, query)
+
   defp term_text(%{type: :call, args: args, mfa: {_module, function, _arity}}, wildcard?, query)
        when is_list(args) do
     name = if wildcard?, do: Atom.to_string(function), else: ""
@@ -575,6 +578,9 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
 
   defp fun_arity({_module, function, arity}), do: "#{function}/#{arity}"
 
+  defp mfa_prefix?(%{message: _message}, _wildcard?), do: true
+  defp mfa_prefix?(entry, wildcard?), do: wildcard? and entry.type != :call
+
   defp format_term(term, nil),
     do: Formatters.format_term(term, limit: 20, printable_limit: @row_cap)
 
@@ -588,10 +594,11 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     Enum.map(terms, fn {label, term} -> tip_term(label, term, max_lines) end)
   end
 
-  defp labelled_terms(%{type: :call, args: args}) when is_list(args),
-    do: Enum.with_index(args, fn arg, index -> {Integer.to_string(index + 1), arg} end)
-
-  defp labelled_terms(%{type: :call}), do: []
+  defp labelled_terms(%{type: :call} = entry) do
+    args = if is_list(entry[:args]), do: entry.args, else: []
+    message = if Map.has_key?(entry, :message), do: [{"Message", entry.message}], else: []
+    Enum.with_index(args, fn arg, index -> {Integer.to_string(index + 1), arg} end) ++ message
+  end
 
   defp labelled_terms(%{type: :exception, value: {class, reason}}),
     do: [{Formatters.format_term(class), reason}]
@@ -617,6 +624,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   defp type_label(:return), do: "Return"
   defp type_label(:exception), do: "Exception"
 
+  defp plain?(%{type: :call, message: _message}), do: false
   defp plain?(%{type: :call, args: args}) when is_list(args), do: false
   defp plain?(%{type: type}), do: type != :return
 

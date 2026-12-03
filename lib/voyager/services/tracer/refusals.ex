@@ -12,6 +12,7 @@ defmodule Voyager.Services.Tracer.Refusals do
           erpc rpc gen_tcp inet ssl net_kernel dist_util proplists persistent_term unicode binary
           telemetry Elixir.Keyword Elixir.Access Elixir.Enumerable Elixir.List)a
   @hot_prefixes ["prim_", "erts_"]
+  @max_match_spec_clauses 10
   @refused_actions ~w(trace enable_trace disable_trace silent set_seq_token process_dump display
                       current_stacktrace caller_line set_tcw return_trace exception_trace)a
 
@@ -21,13 +22,19 @@ defmodule Voyager.Services.Tracer.Refusals do
       TRACE_ALWAYS_REFUSED: @always_refused,
       TRACE_HOT: @hot,
       TRACE_HOT_PREFIXES: Enum.map(@hot_prefixes, &String.to_charlist/1),
-      TRACE_REFUSED_ACTIONS: @refused_actions
+      TRACE_REFUSED_ACTIONS: refused_actions(false),
+      TRACE_RETURN_REFUSED_ACTIONS: refused_actions(true),
+      TRACE_MAX_CLAUSES: @max_match_spec_clauses
     ]
   end
 
-  @doc "Trace match spec actions the agent refuses; with `return_trace` it refuses `message` too."
-  @spec refused_actions() :: [atom()]
-  def refused_actions, do: @refused_actions
+  @doc "Trace match spec actions the agent refuses, `message` too when it adds `return_trace`."
+  @spec refused_actions(boolean()) :: [atom()]
+  def refused_actions(true), do: [:message | @refused_actions]
+  def refused_actions(false), do: @refused_actions
+
+  @spec max_match_spec_clauses() :: pos_integer()
+  def max_match_spec_clauses, do: @max_match_spec_clauses
 
   @doc "Refused even on selected pids. The agent also refuses itself."
   @spec always_refused?(String.t()) :: boolean()

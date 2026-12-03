@@ -656,7 +656,6 @@ bound_records([Record | Rest], Budget, Truncated, Acc) ->
 -define(TRACE_NAMES_CAP, 1_000).
 -define(TRACE_MAX_SESSIONS, 5).
 -define(TRACE_MAX_PIDS, 100).
--define(TRACE_MAX_CLAUSES, 10).
 -define(TRACE_SPEC_FIELDS,
         [module, function, arity, processes, capture, scope, return_trace, match_spec]).
 -define(TRACE_LIMITS, [max_events, max_rate, max_time_ms]).
@@ -937,7 +936,7 @@ return_body(false) ->
 
 %% With `exception_trace', silenced calls grow a tail-recursive loop's stack and no limit fires.
 refused_actions(true) ->
-    [message | ?TRACE_REFUSED_ACTIONS];
+    ?TRACE_RETURN_REFUSED_ACTIONS;
 refused_actions(false) ->
     ?TRACE_REFUSED_ACTIONS.
 

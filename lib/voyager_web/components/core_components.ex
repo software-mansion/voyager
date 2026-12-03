@@ -695,7 +695,7 @@ defmodule VoyagerWeb.CoreComponents do
 
   attr :rest, :global,
     include:
-      ~w(autocomplete disabled form max maxlength min minlength pattern placeholder required spellcheck step)
+      ~w(autocomplete disabled form max maxlength min minlength pattern placeholder required rows spellcheck step)
 
   def input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     assigns
@@ -749,6 +749,20 @@ defmodule VoyagerWeb.CoreComponents do
       >
         {error}
       </p>
+    </div>
+    """
+  end
+
+  def input(%{type: "textarea"} = assigns) do
+    ~H"""
+    <div class={["w-full", @float_errors && "relative"]}>
+      <textarea
+        id={@id}
+        name={@name}
+        class={["textarea w-full", @errors != [] && "textarea-error", @class]}
+        {@rest}
+      >{Phoenix.HTML.Form.normalize_value("textarea", @value)}</textarea>
+      <.field_errors errors={@errors} float={@float_errors} />
     </div>
     """
   end

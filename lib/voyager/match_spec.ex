@@ -4,8 +4,8 @@ defmodule Voyager.MatchSpec do
   else) and checks it in steps the caller composes:
 
       with {:ok, spec} <- MatchSpec.parse_fun(input, :elixir, :trace),
-           :ok <- MatchSpec.check_clauses(spec, 10),
-           :ok <- MatchSpec.check_actions(spec, Tracer.Refusals.refused_actions()),
+           :ok <- MatchSpec.check_clauses(spec, Refusals.max_match_spec_clauses()),
+           :ok <- MatchSpec.check_actions(spec, Refusals.refused_actions(return_trace?)),
            :ok <- MatchSpec.check_body(spec),
            :ok <- MatchSpec.check_compiles(spec, :trace),
            encoded = MatchSpec.encode(spec),

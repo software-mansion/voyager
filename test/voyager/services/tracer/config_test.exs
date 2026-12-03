@@ -79,6 +79,101 @@ defmodule Voyager.Services.Tracer.ConfigTest do
     assert Config.from_stored(%{"arity" => "x"}) == nil
   end
 
+  test "parses a match spec fn in the chosen syntax and sends it encoded" do
+    elixir = Map.merge(@valid, %{match_spec_source: "fn [a] when a > 1 -> :ok end"})
+    erlang = %{elixir | match_spec_source: "fun([A]) when A > 1 -> ok end"}
+
+    for {attrs, syntax} <- [{elixir, :elixir}, {erlang, :erlang}] do
+      assert {:ok, config} = apply_attrs(Map.put(attrs, :match_spec_syntax, syntax))
+      assert config.match_spec == [{[:"$1"], [{:>, :"$1", 1}], [:ok]}]
+
+      assert {%{match_spec: [{[:"$1"], _guards, [{:"$voyager_atom", "ok"}]}]}, _limits} =
+               Config.to_agent(config, [self()])
+    end
+  end
+
+  test "names the other syntax when the fn is written in it" do
+    assert %{match_spec_source: ["this is Erlang syntax, switch to Erlang"]} =
+             errors(match_spec("fun([A]) -> A end", :elixir))
+
+    assert %{match_spec_source: ["this is Elixir syntax, switch to Elixir"]} =
+             errors(match_spec("fn [a] -> a end", :erlang))
+
+    assert %{match_spec_source: ["this is Erlang syntax, switch to Erlang"]} =
+             errors(match_spec("% note\nfun([A] -> A end", :elixir))
+
+    assert %{match_spec_source: ["expected one fn ... end"]} =
+             errors(match_spec("[{'_', [], []}]", :elixir))
+  end
+
+  test "refuses a match spec whose clause heads all miss the arity" do
+    assert %{match_spec_source: ["no clause matches arity 1"]} =
+             errors(match_spec("fn [a, _] -> a end", :elixir))
+
+    assert {:ok, _config} = apply_attrs(match_spec("fn [a] -> a\n[a, _] -> a end", :elixir))
+    assert {:ok, _config} = apply_attrs(match_spec("fun([A | _]) -> A end", :erlang))
+    assert {:ok, _config} = apply_attrs(match_spec("fn args -> args end", :elixir))
+  end
+
+  test "points refused trace actions at the Return values option" do
+    assert %{match_spec_source: ["turn on Return values instead of return_trace"]} =
+             errors(match_spec("fn [a] -> return_trace() end", :elixir))
+
+    assert {:ok, _config} = apply_attrs(match_spec("fn [a] -> message(false) end", :elixir))
+
+    assert %{match_spec_source: ["remove return_trace, Return values already traces returns"]} =
+             "fn [a] -> return_trace() end"
+             |> match_spec(:elixir)
+             |> Map.put(:return_trace, true)
+             |> errors()
+
+    assert %{match_spec_source: ["message is not allowed while Return values is on"]} =
+             "fn [a] -> message(false) end"
+             |> match_spec(:elixir)
+             |> Map.put(:return_trace, true)
+             |> errors()
+
+    assert %{match_spec_source: ["the display action is not allowed"]} =
+             errors(match_spec("fn [a] -> display(a) end", :elixir))
+
+    assert %{return_trace: ["can't be blank"]} =
+             "fn [a] -> message(false) end"
+             |> match_spec(:elixir)
+             |> Map.put(:return_trace, nil)
+             |> errors()
+  end
+
+  test "a match spec records only what its message returns, not the arguments" do
+    assert {:ok, %Config{capture: :arity, match_spec: [{_head, _guards, [message: :"$1"]}]}} =
+             "fn [%{data: data}] when is_list(data) -> message(data) end"
+             |> match_spec(:elixir)
+             |> Map.put(:capture, :args)
+             |> apply_attrs()
+  end
+
+  test "a blank match spec clears the parsed spec and the syntax" do
+    assert {:ok, %Config{match_spec_source: nil, match_spec_syntax: nil, match_spec: nil}} =
+             apply_attrs(match_spec(" \n ", :erlang))
+
+    assert %{match_spec_syntax: ["can't be blank"]} = errors(match_spec("fn [a] -> a end", nil))
+  end
+
+  test "to_stored/1 keeps the parsed match spec through from_stored/1" do
+    {:ok, config} = apply_attrs(match_spec("fn [a] when a > 1 -> :ok end", :elixir))
+
+    assert config
+           |> Config.to_stored()
+           |> JSON.encode!()
+           |> JSON.decode!()
+           |> Config.from_stored() == config
+
+    assert Config.from_stored(%{"module" => "Elixir.Date", "match_spec" => "!"}) == nil
+    assert Config.from_stored(%{"module" => "Elixir.Date", "match_spec" => 5}) == nil
+  end
+
+  defp match_spec(source, syntax),
+    do: Map.merge(@valid, %{match_spec_source: source, match_spec_syntax: syntax})
+
   defp apply_attrs(attrs),
     do: attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate)
 
