@@ -169,8 +169,6 @@ defmodule VoyagerWeb.ConnectComponents do
         field={@field}
         type={@type}
         placeholder={@placeholder}
-        autocomplete="off"
-        spellcheck="false"
         disabled={@disabled}
         class="font-mono text-sm"
         {@rest}
@@ -263,8 +261,6 @@ defmodule VoyagerWeb.ConnectComponents do
           field={@field}
           type={if @shown, do: "text", else: "password"}
           placeholder="••••••••••••••••"
-          autocomplete="off"
-          spellcheck="false"
           disabled={@disabled}
           class="font-mono pr-10 text-sm"
         />

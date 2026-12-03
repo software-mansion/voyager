@@ -461,8 +461,6 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
           aria-autocomplete="list"
           aria-controls={"#{@id}-list"}
           aria-expanded="false"
-          autocomplete="off"
-          spellcheck="false"
           placeholder={@placeholder}
           phx-debounce={@debounce}
           float_errors
