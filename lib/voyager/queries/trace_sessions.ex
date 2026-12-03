@@ -89,6 +89,17 @@ defmodule Voyager.Queries.TraceSessions do
     |> Repo.aggregate(:count)
   end
 
+  @doc "The saved session `id` if it is on `node` (any node when `nil`), with its run count."
+  @spec find_listed(pos_integer(), String.t() | nil) :: listed() | nil
+  def find_listed(id, node) when is_integer(id) and id > 0 do
+    query = TraceSession |> where([s], s.id == ^id) |> filter_node(node)
+
+    case Repo.one(query) do
+      nil -> nil
+      row -> to_listed(row, Map.get(run_counts([id]), id, 0))
+    end
+  end
+
   defp filter_node(query, nil), do: query
   defp filter_node(query, node), do: where(query, [s], s.node == ^node)
 

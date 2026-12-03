@@ -3,11 +3,13 @@ defmodule VoyagerWeb.Components.TracingComponents do
   Presentation shared by every surface that shows a tracing session: its tone and state
   labels for the shell indicator, the traced MFA, and the configured parameters as chips,
   a table, or the differences from the previous configuration. Also the session page's
-  own pieces: the session bar, its empty state and the confirm modal.
+  own pieces: the session bar, its empty state and the confirm modal, and the text for a
+  failed tracer action.
   """
 
   use VoyagerWeb, :component
 
+  alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Session
   alias Voyager.TermFormatter
@@ -15,17 +17,19 @@ defmodule VoyagerWeb.Components.TracingComponents do
 
   @type tone :: :running | :warning | :error | :open
 
-  @spec tone(Session.t()) :: tone()
-  def tone(%Session{status: :running}), do: :running
-  def tone(%Session{status: :stopped, stop_reason: reason}), do: reason_tone(reason)
+  @spec tone(Session.t() | map()) :: tone()
+  def tone(%{status: :running}), do: :running
+  def tone(%{status: :stopped, stop_reason: reason}), do: reason_tone(reason)
   def tone(_session), do: :open
 
-  @spec other_node?(Session.t(), node() | nil) :: boolean()
-  def other_node?(%Session{node: node}, connected_node)
+  @doc "False when either node is unknown; atom and string node names compare equal."
+  @spec other_node?(Session.t() | TraceSessionQueries.listed() | nil, node() | String.t() | nil) ::
+          boolean()
+  def other_node?(%{node: node}, connected_node)
       when not is_nil(node) and not is_nil(connected_node),
-      do: node != connected_node
+      do: to_string(node) != to_string(connected_node)
 
-  def other_node?(_session, _connected_node), do: false
+  def other_node?(_item, _connected_node), do: false
 
   @spec tone_class(tone(), :chip | :dot | :label | :badge | :status_badge) :: String.t()
   @spec tone_class(:other_node, :chip) :: String.t()
@@ -86,6 +90,21 @@ defmodule VoyagerWeb.Components.TracingComponents do
   def stop_reason_label(:write_failed), do: "Saving traces failed"
   def stop_reason_label(:node_down), do: "Node went down"
   def stop_reason_label({:tracer_down, _reason}), do: "Remote tracer crashed"
+
+  @doc "Flash text for a `Tracer` failure; `:exit` is a tracer call that crashed or timed out."
+  @spec format_error(term()) :: String.t()
+  def format_error(:busy), do: "A tracing session is running. Stop it first."
+  def format_error(:not_found), do: "No such tracing session."
+  def format_error(:no_session), do: "This session is no longer active."
+
+  def format_error(:changed),
+    do: "The session was reconfigured or replaced meanwhile. Try again."
+
+  def format_error(:timeout), do: "The node did not respond in time."
+  def format_error(:noconnection), do: "Node is unreachable."
+  def format_error(:invalid_pid), do: "A traced PID is not valid."
+  def format_error(:exit), do: "The tracer did not respond. Try again."
+  def format_error(reason), do: "Tracing failed: #{inspect(reason)}"
 
   @spec format_elapsed(non_neg_integer()) :: String.t()
   def format_elapsed(seconds) do
@@ -529,7 +548,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
         class="btn-primary md:min-w-24"
       />
       <.action_button
-        :if={@mode == :saved}
+        :if={@trace_session.save and @trace_session.status != :running}
         id="session-delete"
         icon="icon-trash"
         label="Delete session"
@@ -605,18 +624,23 @@ defmodule VoyagerWeb.Components.TracingComponents do
   attr :id, :string, required: true
   attr :title, :string, required: true
   attr :confirm_label, :string, required: true
-  attr :on_confirm, :string, required: true
-  attr :on_cancel, :string, required: true
+  attr :on_confirm, :any, required: true
+  attr :on_cancel, :any, required: true
+  attr :on_dismiss, :any, default: nil, doc: "Escape and backdrop click; defaults to `on_cancel`"
+  attr :cancel_label, :string, default: "Cancel"
+  attr :confirm_class, :string, default: "btn-error dark:text-base-100"
   slot :inner_block, required: true
 
   def confirm_modal(assigns) do
+    assigns = assign(assigns, :on_dismiss, assigns.on_dismiss || assigns.on_cancel)
+
     ~H"""
     <div
       id={@id}
       role="dialog"
       aria-modal="true"
       aria-labelledby={"#{@id}-title"}
-      phx-window-keydown={@on_cancel}
+      phx-window-keydown={@on_dismiss}
       phx-key="Escape"
       class="modal modal-open"
     >
@@ -631,18 +655,19 @@ defmodule VoyagerWeb.Components.TracingComponents do
         {render_slot(@inner_block)}
         <div class="modal-action">
           <button type="button" id={"#{@id}-cancel"} phx-click={@on_cancel} class="btn btn-ghost">
-            Cancel
+            {@cancel_label}
           </button>
           <button
             type="button"
             id={"#{@id}-confirm"}
             phx-click={@on_confirm}
-            class="btn btn-error dark:text-base-100"
+            class={["btn", @confirm_class]}
           >
             {@confirm_label}
           </button>
         </div>
       </.focus_wrap>
+      <div id={"#{@id}-backdrop"} class="modal-backdrop" phx-click={@on_dismiss}></div>
     </div>
     """
   end
@@ -700,6 +725,22 @@ defmodule VoyagerWeb.Components.TracingComponents do
   @spec count(non_neg_integer(), String.t(), String.t()) :: String.t()
   def count(1, singular, _plural), do: "1 #{singular}"
   def count(n, _singular, plural), do: "#{Formatters.format_integer(n)} #{plural}"
+
+  @spec format_storage_bytes(non_neg_integer()) :: String.t()
+  def format_storage_bytes(bytes) when bytes < 1_000_000,
+    do: "#{Formatters.format_integer(div(bytes + 999, 1_000))} KB"
+
+  def format_storage_bytes(bytes) when bytes < 100_000_000,
+    do: :erlang.float_to_binary(bytes / 1_000_000, decimals: 1) <> " MB"
+
+  def format_storage_bytes(bytes) when bytes < 1_000_000_000,
+    do: "#{Formatters.format_integer(div(bytes, 1_000_000))} MB"
+
+  def format_storage_bytes(bytes) when bytes < 100_000_000_000,
+    do: :erlang.float_to_binary(bytes / 1_000_000_000, decimals: 1) <> " GB"
+
+  def format_storage_bytes(bytes),
+    do: "#{Formatters.format_integer(div(bytes, 1_000_000_000))} GB"
 
   @spec reason_tone(Voyager.Services.Tracer.stop_reason() | nil) :: tone()
   def reason_tone({:tracer_down, _reason}), do: :error

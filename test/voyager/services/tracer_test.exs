@@ -14,6 +14,7 @@ defmodule Voyager.Services.TracerTest do
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Writer
+  alias Voyager.Test.TracerFixture
   alias Voyager.Test.VoyagerAgentFixture
 
   setup do
@@ -46,7 +47,7 @@ defmodule Voyager.Services.TracerTest do
     assert :ok = Tracer.close()
     assert_receive {:session_closed, ^new_id}
     assert nil == Tracer.active()
-    assert {:ok, %{entries: []}} = Tracer.entries(new_id)
+    assert {:error, :not_found} = Tracer.entries(new_id)
     assert {:error, :not_found} = Tracer.entries(id)
     assert {:error, :no_session} = configure()
     assert {:error, :no_session} = Tracer.start(:ui)
@@ -244,12 +245,13 @@ defmodule Voyager.Services.TracerTest do
 
   test "takes the previous saved session's last writes from the active session's share" do
     {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
-    assert {:ok, previous} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
     on_exit(fn -> :sys.resume(Writer) end)
     :sys.suspend(Writer)
+    assert {:ok, previous} = configure()
 
     entry = %{
-      seq: 0,
+      seq: previous.seq,
       kind: :trace,
       at: 1,
       type: :call,
@@ -349,10 +351,124 @@ defmodule Voyager.Services.TracerTest do
     assert {:ok, %{status: :running}} = Tracer.start(:ui)
   end
 
-  test "loads a saved session that was never configured" do
+  test "keeps a saved session whose stored config no longer loads when it is closed" do
+    row =
+      Repo.insert!(%TraceSession{
+        origin: :ui,
+        status: :stopped,
+        node: Atom.to_string(Node.self()),
+        config: %{"module" => "Elixir.Date", "processes" => "everything"},
+        stop_reason: :stopped,
+        traces: 42
+      })
+
+    TraceEntryActions.insert_all(row.id, [%{seq: 0, kind: :started, at: 1_000_000, origin: :ui}])
+
+    assert {:ok, %{config: nil, traces: 42}} = Tracer.load(row.id)
+    assert :ok = Tracer.close()
+    assert %{traces: 42} = TraceSessionQueries.get(row.id)
+  end
+
+  test "closes only the session it is asked to close", %{session: %{id: id}} do
+    assert {:ok, %{id: new_id}} = Tracer.create(:ui)
+
+    assert {:error, :changed} = Tracer.close(id)
+    assert %{id: ^new_id} = Tracer.active()
+
+    assert :ok = Tracer.close(new_id)
+    assert nil == Tracer.active()
+  end
+
+  test "broadcasts the Writer's late save of a session that is no longer active" do
     assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
-    assert {:ok, _session} = Tracer.create(:ui)
-    assert {:ok, %{id: ^id, node: nil, config: nil}} = Tracer.load(id)
+    on_exit(fn -> :sys.resume(Writer) end)
+    :sys.suspend(Writer)
+    assert {:ok, _session} = configure()
+    assert :ok = Tracer.close()
+    assert %{config: nil} = TraceSessionQueries.get(id)
+
+    :sys.resume(Writer)
+    Writer.flush()
+
+    assert_receive {:session_written, ^id}
+    assert %{config: %{}} = TraceSessionQueries.get(id)
+  end
+
+  test "broadcasts a deleted saved session that was not active" do
+    %{id: other} = Repo.insert!(%TraceSession{origin: :ui, status: :stopped})
+
+    assert {:ok, _row} = Tracer.delete(other)
+    assert_receive {:session_deleted, ^other}
+
+    assert {:error, :not_found} = Tracer.delete(other)
+    refute_received {:session_deleted, ^other}
+  end
+
+  test "deletes an unconfigured saved session when closed" do
+    assert {:ok, %{id: closed_id}} = Tracer.create(:ui, save: true)
+    assert :ok = Tracer.close()
+    assert nil == TraceSessionQueries.get(closed_id)
+    assert {:error, :not_found} = Tracer.load(closed_id)
+  end
+
+  test "deletes an unconfigured saved session when create/2 replaces it" do
+    assert {:ok, %{id: replaced_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
+    assert nil == TraceSessionQueries.get(replaced_id)
+  end
+
+  test "keeps a configured idle saved session when closed" do
+    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert :ok = Tracer.close()
+    assert %{id: ^configured_id} = TraceSessionQueries.get(configured_id)
+  end
+
+  test "deletes an unconfigured saved session when load/1 replaces it, but not when it reloads" do
+    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert :ok = Tracer.close()
+
+    assert {:ok, %{id: empty_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, %{id: ^empty_id}} = Tracer.load(empty_id)
+    assert %{id: ^empty_id} = TraceSessionQueries.get(empty_id)
+    assert {:ok, %{id: ^configured_id}} = Tracer.load(configured_id)
+    assert nil == TraceSessionQueries.get(empty_id)
+  end
+
+  test "keeps an unconfigured saved session on a failed create_and_start/3, deletes it on success" do
+    assert {:ok, %{id: kept_id}} = Tracer.create(:ui, save: true)
+
+    assert {:error, :unknown_function} =
+             Tracer.create_and_start(
+               Node.self(),
+               %{module: "Elixir.Voyager.NoSuchModule", processes: "all", max_events: 1},
+               :mcp
+             )
+
+    assert %{id: ^kept_id} = Tracer.active()
+    assert %{id: ^kept_id} = TraceSessionQueries.get(kept_id)
+
+    assert {:ok, _started} =
+             Tracer.create_and_start(
+               Node.self(),
+               %{module: "Elixir.Date", processes: "all", max_events: 1},
+               :mcp
+             )
+
+    assert nil == TraceSessionQueries.get(kept_id)
+  end
+
+  test "deletes unconfigured saved sessions with delete_unconfigured/0" do
+    assert {:ok, %{id: empty_id}} = TraceSessionActions.create(%{origin: :ui, status: :idle})
+    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    Writer.flush()
+
+    assert :ok = TraceSessionActions.delete_unconfigured()
+
+    assert nil == TraceSessionQueries.get(empty_id)
+    assert %{id: ^configured_id} = TraceSessionQueries.get(configured_id)
   end
 
   test "refuses to load a missing session or while running" do
@@ -1018,14 +1134,20 @@ defmodule Voyager.Services.TracerTest do
     assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
     assert {:ok, _session} = Tracer.start(:ui)
-    old = Process.whereis(Tracer)
-    Process.exit(old, :kill)
-
-    Stream.repeatedly(fn -> Process.whereis(Tracer) end)
-    |> Enum.find(&(&1 && &1 != old))
-
-    _ = :sys.get_state(Tracer)
+    TracerFixture.restart_tracer!()
     assert %{status: :stopped, stop_reason: :interrupted} = TraceSessionQueries.get(id)
+  end
+
+  test "a restarted Tracer deletes unconfigured saved sessions and keeps configured ones" do
+    assert {:ok, %{id: configured_id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert {:ok, %{id: empty_id}} = Tracer.create(:ui, save: true)
+    Writer.flush()
+    assert %{id: ^empty_id} = TraceSessionQueries.get(empty_id)
+
+    TracerFixture.restart_tracer!()
+    assert nil == TraceSessionQueries.get(empty_id)
+    assert %{id: ^configured_id} = TraceSessionQueries.get(configured_id)
   end
 
   test "a restarted Tracer tells the indicator the session is gone" do
@@ -1033,6 +1155,7 @@ defmodule Voyager.Services.TracerTest do
     Process.exit(Process.whereis(Tracer), :kill)
 
     assert_receive {:session_updated, nil}
+    assert_receive {:session_closed, nil}
   end
 
   test "the writer saves what it buffered when it shuts down" do
@@ -1190,7 +1313,8 @@ defmodule Voyager.Services.TracerTest do
 
   test "an unsaved session ignores the Writer's backlog" do
     on_exit(fn -> :sys.resume(Writer) end)
-    assert {:ok, saved} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
+    assert {:ok, saved} = configure()
     :sys.suspend(Writer)
 
     entry = %{
@@ -1316,6 +1440,38 @@ defmodule Voyager.Services.TracerTest do
 
     assert {:error, %Ecto.Changeset{}} = Tracer.create_and_start(Node.self(), %{}, :mcp)
     assert %{id: ^id} = Tracer.active()
+  end
+
+  test "creates a configured session at once", %{session: %{id: old_id}} do
+    attrs = %{module: "Elixir.Date", processes: "all", max_events: 1_000}
+
+    assert {:ok, %{id: id, origin: :ui, save: true, status: :idle, config: %Config{}}} =
+             Tracer.create_configured(Node.self(), attrs, :ui, save: true)
+
+    refute id == old_id
+    assert_receive {:session_activated, %{id: ^id, config: %Config{module: "Elixir.Date"}}}
+    assert_receive {:session_entries, %{id: ^id}, [%{seq: 0, kind: :configured, origin: :ui}]}
+    assert %{id: ^id, node: node} = Tracer.active()
+    assert node == Node.self()
+
+    Writer.flush()
+    assert %TraceSession{config: %{"module" => "Elixir.Date"}} = TraceSessionQueries.get(id)
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    assert {:error, :busy} = Tracer.create_configured(Node.self(), attrs, :ui, save: false)
+  end
+
+  test "keeps the previous session when creating a configured one fails", %{session: %{id: id}} do
+    attrs = %{module: "Elixir.Date", pids: ["<0.45.6>"], max_events: 1}
+
+    assert {:error, :noconnection} =
+             Tracer.create_configured(:other@nohost, attrs, :ui, save: true)
+
+    assert {:error, %Ecto.Changeset{}} =
+             Tracer.create_configured(Node.self(), %{}, :ui, save: true)
+
+    assert %{id: ^id} = Tracer.active()
+    assert TraceSessionQueries.total_count(nil) == 0
   end
 
   test "emits telemetry without the traced function" do
