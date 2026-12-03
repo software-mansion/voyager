@@ -141,11 +141,6 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     |> apply_changes()
   end
 
-  @doc "Whether clauses of the match spec ask for returns, so the Return values input decides nothing."
-  @spec match_spec_return_trace?(t()) :: boolean()
-  def match_spec_return_trace?(%__MODULE__{} = params),
-    do: params |> to_config() |> Config.match_spec_return_trace?()
-
   defp validate_config(changeset) do
     config = changeset |> apply_changes() |> config_attrs() |> Config.changeset()
     Enum.reduce(config.errors, changeset, &copy_error/2)

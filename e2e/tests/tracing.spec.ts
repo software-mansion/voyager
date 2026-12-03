@@ -36,7 +36,6 @@ const sel = {
   returnTrace: '#config_return_trace',
   matchSpecEnabled: '#config_match_spec_enabled',
   matchSpecElixir: '#config_match_spec_syntax_elixir',
-  matchSpecEditor: '#config-match-spec-editor',
   matchSpecText: '#config-match-spec-editor .cm-content',
   matchSpecSource: '#config_match_spec_source',
   matchSpecChip: '#session-chip-match_spec',
