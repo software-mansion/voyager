@@ -582,27 +582,6 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     refute has_element?(view, "#config-save.btn-success")
   end
 
-  test "locks Calls record to arity and explains why while a match spec is set", %{conn: conn} do
-    %{id: id} = create!()
-    {:ok, _session} = configure(%{processes: :all, pids: [], capture: :args})
-    view = open(conn, id)
-
-    view
-    |> element("#session-edit")
-    |> render_click()
-
-    refute has_element?(view, "#config-match-spec-note")
-    refute has_element?(view, "#config_capture_args[disabled]")
-
-    view
-    |> form("#config-form", config: %{match_spec_source: "fn [d] -> message(d) end"})
-    |> render_change()
-
-    assert has_element?(view, "#config-match-spec-note")
-    assert has_element?(view, "#config_capture_args[disabled]")
-    assert has_element?(view, "#config_capture_arity[checked]")
-  end
-
   test "puts a match spec atom the node lacks on the match spec field", %{conn: conn} do
     Application.put_env(:voyager, :erpc, Voyager.ErpcMock)
     Mox.set_mox_global()

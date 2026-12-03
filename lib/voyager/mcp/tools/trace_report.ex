@@ -4,6 +4,7 @@ defmodule Voyager.MCP.Tools.TraceReport do
   alias Anubis.Server.Response
   alias Voyager.MCP.Tools.TraceForm
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
+  alias Voyager.Schemas.TraceEvent
   alias Voyager.Services.TermSyntax
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
@@ -304,7 +305,7 @@ defmodule Voyager.MCP.Tools.TraceReport do
   defp stop_reason(reason, _syntax) when is_atom(reason), do: reason
   defp stop_reason(reason, syntax), do: term(reason, syntax)
 
-  defp payload?(event), do: Enum.any?([:args, :value, :message], &Map.has_key?(event, &1))
+  defp payload?(event), do: Enum.any?(TraceEvent.term_fields(), &Map.has_key?(event, &1))
 
   defp put_present(map, _key, value) when value in [nil, false], do: map
   defp put_present(map, key, value), do: Map.put(map, key, value)

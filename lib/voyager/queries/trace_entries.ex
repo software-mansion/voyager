@@ -336,7 +336,7 @@ defmodule Voyager.Queries.TraceEntries do
 
   defp to_entry(%TraceEvent{} = row) do
     terms =
-      for field <- [:args, :value, :message],
+      for field <- TraceEvent.term_fields(),
           bin = Map.fetch!(row, field),
           into: %{},
           do: {field, StoredTerm.decode(bin)}

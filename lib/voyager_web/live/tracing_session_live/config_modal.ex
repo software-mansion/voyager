@@ -38,7 +38,6 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
       assign(assigns,
         form: %{form | errors: errors},
         changed?: Enum.any?(Map.keys(form.source.changes), &(&1 not in unchanged)),
-        match_spec?: match_spec?,
         processes: @processes,
         selected: selected,
         pids: form[:pids].value |> TraceConfigParams.split_pids() |> Enum.uniq(),
@@ -227,18 +226,10 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                 <section>
                   <.section_title>Capture</.section_title>
                   <div class="border-base-300 divide-base-300 rounded-box divide-y border">
-                    <.capture_row
-                      title="Calls record"
-                      hint={
-                        if @match_spec?,
-                          do: "Set by the match spec.",
-                          else: "Arguments cost more than arity."
-                      }
-                    >
+                    <.capture_row title="Calls record" hint="Arguments cost more than arity.">
                       <.segmented
                         name={@form[:capture].name}
-                        value={if @match_spec?, do: "arity", else: @form[:capture].value}
-                        disabled={@match_spec?}
+                        value={@form[:capture].value}
                         size="sm"
                         options={[
                           %{value: "arity", label: "Arity", id: "config_capture_arity"},
@@ -341,13 +332,6 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                         placeholder={@match_spec_placeholder}
                         class="font-mono"
                       />
-                      <p
-                        :if={@match_spec?}
-                        id="config-match-spec-note"
-                        class="text-base-content/60 mt-1 text-xs"
-                      >
-                        The match spec filters the calls, and each call records only what message(…) returns.
-                      </p>
                     </div>
                   </div>
                 </section>
