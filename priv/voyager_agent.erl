@@ -889,7 +889,8 @@ trace_match_spec(Encoded, ReturnTrace) ->
     maybe
         {ok, MatchSpec} ?= decode_atoms(Encoded),
         Clauses = [return_clause(Clause, ReturnTrace) || Clause <- MatchSpec],
-        false ?= refused_in(Clauses),
+        false ?= refused_action([{G, B} || {false, {_, G, B}} <- Clauses], refused_actions(false)),
+        false ?= refused_action([{G, B} || {true, {_, G, B}} <- Clauses], refused_actions(true)),
         %% `match_spec_test' runs the body here (`enable_trace' segfaults); `false' keeps it compile-only.
         {ok, _, _, _} ?=
             erlang:match_spec_test([], [{H, [false | G], B} || {_, {H, G, B}} <- Clauses], trace),
@@ -947,16 +948,6 @@ take_return_actions([Term | Rest]) ->
     {Asked, [Term | Kept]};
 take_return_actions(Tail) ->
     {false, Tail}.
-
-refused_in([{Returns, {_Head, Guards, Body}} | Rest]) ->
-    case refused_action({Guards, Body}, refused_actions(Returns)) of
-        false ->
-            refused_in(Rest);
-        Found ->
-            Found
-    end;
-refused_in([]) ->
-    false.
 
 %% `exception_trace' also closes a frame on a raise, so a call never stays open in Voyager.
 %% The message marks the call as one whose return will come; no clause that gets it has its own.
