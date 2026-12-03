@@ -887,7 +887,11 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       assign(assigns,
         total: total,
         returns_traced?: returns_traced?,
-        process_count: map_size(assigns.summary.processes)
+        process_count:
+          key_count(
+            map_size(assigns.summary.processes),
+            Summary.capped?(assigns.summary.processes)
+          )
       )
 
     ~H"""
@@ -927,7 +931,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       <div class="border-base-200 font-mono flex items-baseline justify-between border-t pt-3 text-sm">
         <span class="text-base-content/60">Processes</span>
         <span id="outcome-processes" class="text-base-content tabular-nums">
-          {Formatters.format_integer(@process_count)}
+          {@process_count}
         </span>
       </div>
     </.chart_card>
@@ -952,7 +956,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
   attr :total_calls, :integer, required: true
 
   defp overview_functions_card(assigns) do
-    {_, max_count, _} = List.first(assigns.functions)
+    max_count = assigns.functions |> Enum.map(&elem(&1, 1)) |> Enum.max()
     assigns = assign(assigns, :max_count, max(max_count, 1))
 
     ~H"""
@@ -1156,8 +1160,15 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
   defp span_label(ms) when rem(ms, 60_000) == 0, do: "#{div(ms, 60_000)}m"
   defp span_label(ms), do: "#{div(ms, 1_000)}s"
 
-  defp rate_unit(max_count, bucket_ms) when max_count * 1_000 < bucket_ms, do: {60_000, "/min"}
-  defp rate_unit(_max_count, _bucket_ms), do: {1_000, "/s"}
+  @rate_units [{1_000, "/s"}, {60_000, "/min"}, {3_600_000, "/h"}, {86_400_000, "/d"}]
+
+  defp rate_unit(0, _bucket_ms), do: {60_000, "/min"}
+
+  defp rate_unit(max_count, bucket_ms) do
+    Enum.find(@rate_units, List.last(@rate_units), fn {unit_ms, _unit} ->
+      max_count * unit_ms >= bucket_ms
+    end)
+  end
 
   defp nice_ceil(value) do
     base = :math.pow(10, Float.floor(:math.log10(value)))
@@ -1242,7 +1253,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   @top_functions_limit 5
 
-  defp top_function_rows(config, %Summary{functions: functions}) do
+  defp top_function_rows(config, %Summary{functions: functions, calls: calls}) do
     wildcard? = match?(%Config{function: "_"}, config) or match?(%Config{arity: nil}, config)
 
     if map_size(functions) == 0 or (not wildcard? and map_size(functions) <= 1) do
@@ -1262,11 +1273,15 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
           rows
 
         others ->
-          other_calls = others |> Enum.map(&elem(&1, 1)) |> Enum.sum()
-          rows ++ [{"others (#{length(others)})", other_calls, true}]
+          top_calls = top |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+          label = "others (#{key_count(length(others), Summary.capped?(functions))})"
+          rows ++ [{label, max(calls - top_calls, 0), true}]
       end
     end
   end
+
+  defp key_count(count, true), do: Formatters.format_integer(count) <> "+"
+  defp key_count(count, false), do: Formatters.format_integer(count)
 
   defp single_module?(entries) do
     entries

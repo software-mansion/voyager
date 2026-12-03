@@ -45,6 +45,16 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     if queued < count, do: await_queued_creates(count)
   end
 
+  # A reply Tracer.overview/1 cannot use raises in the fetch task, which the view sees as an exit.
+  defp fail_queued_overview do
+    {:messages, messages} = Process.info(Process.whereis(Tracer), :messages)
+
+    case Enum.find(messages, &match?({:"$gen_call", _from, {:overview, _id}}, &1)) do
+      {:"$gen_call", from, _request} -> GenServer.reply(from, {:saved, :unusable})
+      nil -> fail_queued_overview()
+    end
+  end
+
   defp insert_saved!(overrides \\ %{}) do
     config =
       Map.get(overrides, :config, %Config{
@@ -758,6 +768,27 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     assert has_element?(view, "#history-#{row.id}", "42 traces")
     assert has_element?(view, "#overview-totals")
+    assert has_element?(view, "#overview-runs", "1 run")
+    refute has_element?(view, "#overview-idle")
+  end
+
+  test "keeps the charts of the active session once it is reconfigured after a run", %{
+    conn: conn
+  } do
+    start!()
+    call_traced!(1, 1)
+    :ok = Tracer.stop(:ui)
+
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-runs", "1 run")
+
+    {:ok, _session} = configure(%{max_events: 5})
+    settle(view)
+    render_async(view)
+
+    assert has_element?(view, "#overview-status", "Ready")
+    assert has_element?(view, "#overview-runs", "1 run")
+    assert has_element?(view, "#overview-activity")
     refute has_element?(view, "#overview-idle")
   end
 
@@ -1287,6 +1318,62 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#overview-activity", "latest 60 of 61 runs · 2s slices")
     assert has_element?(view, "#overview-activity [title='8s without a run']")
     refute has_element?(view, "#overview-activity [title='8s without a run']", "+8s")
+  end
+
+  @tag capture_log: true
+  test "keeps the charts and flags the failure when a running session's refresh fails", %{
+    conn: conn
+  } do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-runs", "1 run")
+    refute has_element?(view, "#overview-error")
+
+    :ok = :sys.suspend(Tracer)
+    send(view.pid, :tick)
+    fail_queued_overview()
+    render_async(view)
+
+    assert has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs", "1 run")
+
+    :ok = :sys.resume(Tracer)
+    send(view.pid, :tick)
+    render_async(view)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs", "1 run")
+  end
+
+  @tag capture_log: true
+  test "retries a stopped session's failed overview on request", %{conn: conn} do
+    saved = insert_saved!(%{runs: 0})
+    insert_runs!(saved.id, [{1, 61}])
+    other = insert_saved!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    fail_queued_overview()
+    render_async(view)
+
+    assert has_element?(view, "#overview-error")
+    refute has_element?(view, "#overview-runs")
+
+    :ok = :sys.resume(Tracer)
+
+    view
+    |> element("#retry-overview")
+    |> render_click()
+
+    render_async(view)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs", "1 run")
   end
 
   test "keeps an active unconfigured saved session loaded and deletes it when unloaded", %{

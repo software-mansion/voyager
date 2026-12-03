@@ -208,17 +208,26 @@ defmodule VoyagerWeb.TracingSessionsLive do
         <TracingBrowserComponents.idle_overview_state :if={
           @selected_item != nil and @selected_item.started_at == nil
         } />
+        <div
+          :if={@overview.failed}
+          id="overview-error"
+          role="alert"
+          class="alert alert-error flex-none"
+        >
+          <.icon name="icon-circle-alert" class="text-error size-5" />
+          <span>Could not load session overview.</span>
+          <button type="button" id="retry-overview" phx-click="retry-overview" class="btn btn-sm">
+            Retry
+          </button>
+        </div>
         <.async_result
           :let={overview}
-          :if={@selected_item != nil and @selected_item.status != :idle}
+          :if={@selected_item != nil and @selected_item.started_at != nil}
           assign={@overview}
         >
           <:loading>
             <.loading_state id="overview-loading" message="Loading session overview…" />
           </:loading>
-          <:failed>
-            <.error_state id="overview-error" message="Could not load session overview." />
-          </:failed>
           <TracingBrowserComponents.overview_charts
             :if={overview}
             item={@selected_item}
@@ -422,6 +431,12 @@ defmodule VoyagerWeb.TracingSessionsLive do
     end
   end
 
+  def handle_event("retry-overview", _params, socket) do
+    socket
+    |> fetch_overview()
+    |> noreply()
+  end
+
   def handle_event("cancel-confirm", _params, socket) do
     socket
     |> assign(:confirm, nil)
@@ -484,7 +499,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   def handle_async(:overview, {:exit, reason}, socket) do
     socket
-    |> assign(:overview, AsyncResult.failed(%AsyncResult{}, reason))
+    |> assign(:overview, AsyncResult.failed(socket.assigns.overview, reason))
     |> noreply()
   end
 
@@ -909,13 +924,13 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   defp fetch_overview(socket) do
     case selected_item(socket.assigns) do
-      %{status: status, id: id} when status != :idle ->
+      %{started_at: %DateTime{}, id: id} ->
         socket
         |> cancel_async(:overview)
         |> assign(:overview, loading_overview(socket.assigns.overview))
         |> start_async(:overview, fn -> {id, Tracer.overview(id)} end)
 
-      _none_or_idle ->
+      _none_or_not_started ->
         socket
         |> cancel_async(:overview)
         |> assign(:overview, AsyncResult.ok(nil))
