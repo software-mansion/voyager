@@ -16,6 +16,10 @@ paths:
   hover colours
 - Form inputs use `<.input>` from `core_components.ex`. A custom `class` replaces the default
   classes, so it must style the input fully
+- A pid is shown with `<.display_pid pid={pid}>`, or `<.pid_link>` when it links to the process
+- A term the user sees or types (module, function, registered name) follows the term syntax
+  setting: print it with `Formatters.format_term/1`, read typed text in the syntax
+  `Voyager.Services.TermSyntax.current/0` returns
 - `<.flash_group>` is called only from `layouts.ex`
 - Key elements (forms, buttons, panels) get unique DOM ids; tests select on them
 

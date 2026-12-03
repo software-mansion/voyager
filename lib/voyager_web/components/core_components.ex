@@ -754,6 +754,9 @@ defmodule VoyagerWeb.CoreComponents do
   end
 
   def input(assigns) do
+    # WebKit lays its own completions over a text input, in the desktop app too.
+    assigns = update(assigns, :rest, &Map.merge(%{autocomplete: "off", spellcheck: "false"}, &1))
+
     ~H"""
     <div class={["w-full", @float_errors && "relative"]}>
       <input
