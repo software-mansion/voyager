@@ -4,6 +4,7 @@ defmodule Voyager.Schemas.TraceEvent do
   `pid`, `process`, `args`, `value` and a call's match spec `message` are
   `Voyager.StoredTerm.encode/1` binaries, so they load back as the traced terms; `search_text`
   holds them and the MFA inspected, for search.
+  `returns` is `false` on a call that traces no return in a session that traces them.
   Shares `seq` with `Voyager.Schemas.TraceSessionEvent`.
   """
 
@@ -28,6 +29,7 @@ defmodule Voyager.Schemas.TraceEvent do
           message: binary() | nil,
           truncated: boolean() | nil,
           duration_us: non_neg_integer() | nil,
+          returns: boolean() | nil,
           search_text: String.t() | nil
         }
 
@@ -46,6 +48,7 @@ defmodule Voyager.Schemas.TraceEvent do
     field :message, :binary
     field :truncated, :boolean
     field :duration_us, :integer
+    field :returns, :boolean
     field :search_text, :string
   end
 

@@ -115,47 +115,64 @@ defmodule Voyager.Services.Tracer.ConfigTest do
     assert {:ok, _config} = apply_attrs(match_spec("fn args -> args end", :elixir))
   end
 
-  test "a match spec that asks for returns turns Return values on for every clause" do
-    for {source, syntax} <- [
-          {"fn [a] when a > 10 -> return_trace() end", :elixir},
-          {"fn [a] when a > 10 -> :return_trace end", :elixir},
-          {"fun([A]) when A > 10 -> exception_trace() end", :erlang},
-          {"fun([A]) when A > 10 -> exception_trace end", :erlang}
-        ] do
-      assert {:ok, config} = apply_attrs(match_spec(source, syntax))
-      assert %Config{return_trace: true, match_spec: [{[:"$1"], [{:>, :"$1", 10}], []}]} = config
+  test "a clause that asks for returns traces them alone, whatever Return values says" do
+    for {source, syntax, action} <- [
+          {"fn [a] when a > 10 -> return_trace() end", :elixir, :return_trace},
+          {"fn [a] when a > 10 -> :return_trace end", :elixir, :return_trace},
+          {"fun([A]) when A > 10 -> exception_trace() end", :erlang, :exception_trace},
+          {"fun([A]) when A > 10 -> exception_trace end", :erlang, :exception_trace}
+        ],
+        return_trace <- [false, true] do
+      attrs = source |> match_spec(syntax) |> Map.put(:return_trace, return_trace)
 
-      assert {%{return_trace: true, match_spec: [{[:"$1"], [_guard], []}]}, _limits} =
+      assert {:ok, %Config{return_trace: true} = config} = apply_attrs(attrs)
+      assert config.match_spec == [{[:"$1"], [{:>, :"$1", 10}], [{action}]}]
+      assert Config.match_spec_return_trace?(config)
+
+      assert {%{return_trace: false, match_spec: [{_head, _guards, [{encoded}]}]}, _limits} =
                Config.to_agent(config, [self()])
+
+      assert encoded == {:"$voyager_atom", Atom.to_string(action)}
     end
 
-    assert {:ok, %Config{return_trace: true, match_spec: [{[:"$1"], [], [:"$1"]}, {:_, [], []}]}} =
-             apply_attrs(match_spec("fn [a] -> a\n_ -> return_trace() end", :elixir))
+    assert {:ok, %Config{return_trace: true, match_spec: spec}} =
+             apply_attrs(match_spec("fn [a] -> message(a)\n_ -> return_trace() end", :elixir))
 
-    assert {:ok, %Config{return_trace: true, match_spec: [{[:"$1"], [], []}]}} =
-             "fn [a] -> return_trace() end"
-             |> match_spec(:elixir)
-             |> Map.put(:return_trace, true)
-             |> apply_attrs()
+    assert spec == [{[:"$1"], [], [message: :"$1"]}, {:_, [], [{:return_trace}]}]
 
-    assert {:ok, %Config{return_trace: false, match_spec: nil}} =
-             "fn [a] -> return_trace() end"
-             |> match_spec(:elixir)
-             |> Map.put(:match_spec_enabled, false)
-             |> apply_attrs()
+    assert {:ok, %Config{return_trace: true}} =
+             apply_attrs(match_spec("fn _ -> return_trace()\nreturn_trace() end", :elixir))
   end
 
-  test "refuses message while returns are traced, and actions the agent refuses" do
+  test "Return values traces every clause of a match spec that asks for no returns" do
+    attrs = "fn [a] -> a end" |> match_spec(:elixir) |> Map.put(:return_trace, true)
+
+    assert {:ok, %Config{return_trace: true} = config} = apply_attrs(attrs)
+    refute Config.match_spec_return_trace?(config)
+    assert {%{return_trace: true}, _limits} = Config.to_agent(config, [self()])
+
+    off =
+      "fn [a] -> return_trace() end" |> match_spec(:elixir) |> Map.put(:match_spec_enabled, false)
+
+    assert {:ok, %Config{return_trace: false, match_spec: nil} = config} = apply_attrs(off)
+    refute Config.match_spec_return_trace?(config)
+  end
+
+  test "refuses message in a clause that traces returns, and actions the agent refuses" do
     assert {:ok, %Config{return_trace: false}} =
              apply_attrs(match_spec("fn [a] -> message(:return_trace) end", :elixir))
 
     for attrs <- [
           "fn [a] -> message(false) end" |> match_spec(:elixir) |> Map.put(:return_trace, true),
-          match_spec("fn [a] -> message(false)\nreturn_trace() end", :elixir)
+          match_spec("fn [a] -> message(false)\nreturn_trace() end", :elixir),
+          match_spec("fn [a] -> a\n_ -> message(false)\nexception_trace() end", :elixir)
         ] do
-      assert %{match_spec_source: ["message is not allowed while returns are traced"]} =
+      assert %{match_spec_source: ["message is not allowed in a clause that traces returns"]} =
                errors(attrs)
     end
+
+    assert %{match_spec_source: ["the return_trace action is not allowed"]} =
+             errors(match_spec("fn [a] -> message(return_trace()) end", :elixir))
 
     assert %{match_spec_source: ["the display action is not allowed"]} =
              errors(match_spec("fn [a] -> display(a) end", :elixir))

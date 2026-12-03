@@ -214,6 +214,17 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     refute has_element?(view, "#entry-1 [phx-click]")
   end
 
+  test "misses no outcome of a call that traces no return", %{conn: conn} do
+    %{id: id} = start!(%{return_trace: true})
+    trace!(%{type: :call, at: 10, returns: false})
+
+    {:ok, view, _html} = live(conn, ~p"/node/#{node_name()}/tracing/#{id}?seq=2")
+    render_async(view)
+
+    assert has_element?(view, "#event-panel-mfa", "Date.leap_year?/1")
+    refute has_element?(view, "#event-panel-no-outcome")
+  end
+
   test "shows an outcome that arrives while its call is open", %{conn: conn} do
     %{id: id} = start!(%{return_trace: true})
     trace!(%{type: :call, at: 10, args: [~D[2024-01-01]]})
@@ -271,7 +282,7 @@ defmodule VoyagerWeb.TracingSessionEventTest do
 
     evicting =
       for at <- 1..Tracer.kept_traces(),
-          do: Map.merge(@event, %{type: :call, at: 10 + at, mfa: {Date, :new, 3}})
+          do: event(%{type: :call, at: 10 + at, mfa: {Date, :new, 3}})
 
     send(Tracer, {:voyager_trace_events, Tracer.active().tracer, evicting, 0})
     trace!(%{type: :return, at: 1_000, value: true})
@@ -429,7 +440,11 @@ defmodule VoyagerWeb.TracingSessionEventTest do
   end
 
   defp trace!(fields) do
-    send(Tracer, {:voyager_trace_events, Tracer.active().tracer, [Map.merge(@event, fields)], 0})
+    send(Tracer, {:voyager_trace_events, Tracer.active().tracer, [event(fields)], 0})
     _ = :sys.get_state(Tracer)
   end
+
+  # The agent marks a call whose return it traces, which every session here does.
+  defp event(%{type: :call} = fields), do: @event |> Map.put(:returns, true) |> Map.merge(fields)
+  defp event(fields), do: Map.merge(@event, fields)
 end

@@ -260,7 +260,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                       title="Return values"
                       hint={
                         if @match_spec_return_trace?,
-                          do: "Turned on by the match spec.",
+                          do: "Traced by the match spec clauses that ask for them.",
                           else: "Also traces returns and exceptions, which gives call durations."
                       }
                     >

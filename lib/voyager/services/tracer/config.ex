@@ -17,8 +17,7 @@ defmodule Voyager.Services.Tracer.Config do
   @max_pids 100
   @elixir_module ~r/^(?:Elixir\.)?((?:[A-Z]\w*\.)*[A-Z]\w*)$/
   @erlang_module ~r/^:?([a-z][\w@]*)$/
-  # A bare atom in a body is a constant that traces nothing; it is read as the action it names.
-  @return_actions [:return_trace, :exception_trace, {:return_trace}, {:exception_trace}]
+  @return_actions [{:return_trace}, {:exception_trace}]
 
   @primary_key false
   embedded_schema do
@@ -139,6 +138,14 @@ defmodule Voyager.Services.Tracer.Config do
 
   def match_spec_source(%__MODULE__{}), do: nil
 
+  @doc """
+  Whether clauses of the match spec ask for returns themselves. Then only they trace returns,
+  and the Return values input decides nothing.
+  """
+  @spec match_spec_return_trace?(t()) :: boolean()
+  def match_spec_return_trace?(%__MODULE__{match_spec: spec}),
+    do: Enum.any?(spec || [], fn {_head, _guards, body} -> asks_returns?(body) end)
+
   @doc "The `{spec, limits}` pair `trace_start` takes on the agent; `pids` are the resolved `:pids`."
   @spec to_agent(t(), [pid()]) :: {map(), map()}
   def to_agent(%__MODULE__{} = config, pids) do
@@ -149,7 +156,8 @@ defmodule Voyager.Services.Tracer.Config do
       processes: if(config.processes == :pids, do: pids, else: config.processes),
       capture: config.capture,
       scope: config.scope,
-      return_trace: config.return_trace,
+      # The agent traces returns of every clause on this flag, and of a clause that asks for them.
+      return_trace: config.return_trace and not match_spec_return_trace?(config),
       match_spec: if(config.match_spec, do: MatchSpec.encode(config.match_spec), else: :undefined)
     }
 
@@ -253,17 +261,19 @@ defmodule Voyager.Services.Tracer.Config do
   defp parse_match_spec(changeset, source, syntax) do
     with :ok <- check_syntax(source, syntax),
          {:ok, spec} <- MatchSpec.parse_fun(source, syntax, :trace),
-         {spec, return_trace?} = take_return_actions(spec, get_field(changeset, :return_trace)),
+         spec = Enum.map(spec, &return_actions/1),
+         asked? = match_spec_return_trace?(%__MODULE__{match_spec: spec}),
+         return_trace? = asked? or get_field(changeset, :return_trace) == true,
          :ok <- check_arity(spec, get_field(changeset, :arity)),
          :ok <- MatchSpec.check_clauses(spec, Refusals.max_match_spec_clauses()),
-         :ok <- MatchSpec.check_actions(spec, Refusals.refused_actions(return_trace?)),
+         :ok <- check_actions(spec, return_trace? and not asked?),
          :ok <- MatchSpec.check_body(spec),
          :ok <- MatchSpec.check_compiles(spec, :trace),
          :ok <- spec |> MatchSpec.encode() |> MatchSpec.check_size() do
       {:ok, spec, return_trace?}
     else
       {:error, {:refused_action, :message}} ->
-        {:error, "message is not allowed while returns are traced"}
+        {:error, "message is not allowed in a clause that traces returns"}
 
       {:error, {:other_syntax, other}} ->
         name = other |> Atom.to_string() |> String.capitalize()
@@ -277,14 +287,28 @@ defmodule Voyager.Services.Tracer.Config do
     end
   end
 
-  # shortcut: one clause asking for returns traces them for every clause, as the agent adds
-  # `exception_trace` to each; send it a per-clause flag if that matters.
-  defp take_return_actions(spec, return_trace) do
-    kept =
-      for {head, guards, body} <- spec,
-          do: {head, guards, Enum.reject(body, &(&1 in @return_actions))}
+  # A bare atom in a body is a constant that traces nothing; it is read as the action it names.
+  defp return_actions({head, guards, body}) do
+    body =
+      Enum.map(body, fn
+        action when action in [:return_trace, :exception_trace] -> {action}
+        term -> term
+      end)
 
-    {kept, return_trace == true or kept != spec}
+    {head, guards, body}
+  end
+
+  defp asks_returns?(body), do: Enum.any?(body, &(&1 in @return_actions))
+
+  # As the agent checks: a clause that traces returns takes no `message`, and a return action is
+  # one only as a whole body term.
+  defp check_actions(spec, every_clause?) do
+    Enum.find_value(spec, :ok, fn {head, guards, body} ->
+      refused = Refusals.refused_actions(every_clause? or asks_returns?(body))
+      kept = Enum.reject(body, &(&1 in @return_actions))
+
+      with :ok <- MatchSpec.check_actions([{head, guards, kept}], refused), do: nil
+    end)
   end
 
   # The other syntax's keyword would get a parse error about this syntax's grammar instead.

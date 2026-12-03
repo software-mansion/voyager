@@ -90,6 +90,7 @@ defmodule Voyager.Actions.TraceEntries do
       message: if(Map.has_key?(entry, :message), do: StoredTerm.encode(entry.message)),
       truncated: entry[:truncated],
       duration_us: entry[:duration_us],
+      returns: entry[:returns],
       search_text: Search.text(entry)
     })
   end
