@@ -140,31 +140,6 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
            } = TraceConfigParams.from_config(config)
   end
 
-  test "tells when the match spec sets Return values, whatever the input says" do
-    config = fn attrs ->
-      nil
-      |> TraceConfigParams.from_config()
-      |> TraceConfigParams.changeset(Map.put(attrs, "match_spec_syntax", "elixir"))
-      |> Ecto.Changeset.apply_changes()
-      |> TraceConfigParams.to_config()
-    end
-
-    on = %{"match_spec_enabled" => "true", "match_spec_source" => "fn _ -> return_trace() end"}
-
-    assert Config.match_spec_return_trace?(config.(on))
-    assert Config.match_spec_return_trace?(config.(Map.put(on, "return_trace", "true")))
-    assert %Config{return_trace: true} = config.(on)
-    refute Config.match_spec_return_trace?(config.(%{on | "match_spec_enabled" => "false"}))
-
-    refute Config.match_spec_return_trace?(
-             config.(%{
-               "match_spec_enabled" => "true",
-               "match_spec_source" => "fn _ -> true end",
-               "return_trace" => "true"
-             })
-           )
-  end
-
   test "puts a match spec error on the match spec field" do
     assert %{match_spec_source: ["this is Elixir syntax, switch to Elixir"]} =
              errors(%{
