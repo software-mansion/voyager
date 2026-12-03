@@ -22,6 +22,8 @@ paths:
 
 - Assert the exact value that proves the behaviour (the field, status or error), so the defect
   cannot pass; check state before and after a transition
+- A function that reads typed text and the one that writes it back are a pair: one test sends
+  awkward values (quotes, escapes, whitespace, non-ASCII) through both and expects them unchanged
 - Don't assert on `hd(changeset.errors)` or query-param order; neither is ordered
 - Pull pure logic into a module and unit-test it directly instead of only through a LiveView
 
