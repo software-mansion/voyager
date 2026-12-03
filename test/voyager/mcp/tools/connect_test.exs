@@ -105,7 +105,7 @@ defmodule Voyager.MCP.Tools.ConnectTest do
       Mox.stub_with(Voyager.ErpcMock, Voyager.Erpc.Impl)
       on_exit(fn -> if Node.alive?(), do: :net_kernel.stop() end)
       start_demo_node!()
-      {:ok, _params} = DemoNode.start()
+      {:ok, _params} = DemoNode.start(:mcp)
 
       assert %{"status" => "connected", "node" => "voyager_demo@127.0.0.1"} =
                %{"node_name" => "voyager_demo@127.0.0.1"} |> execute() |> run()
