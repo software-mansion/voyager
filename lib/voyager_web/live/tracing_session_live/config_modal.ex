@@ -4,6 +4,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
   use VoyagerWeb, :html
 
   alias Phoenix.HTML.Form
+  alias Voyager.Services.Tracer.Config
   alias VoyagerWeb.FormSchemas.TraceConfigParams
 
   @processes [
@@ -46,7 +47,8 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         match_spec_return_trace?:
           form.source
           |> Ecto.Changeset.apply_changes()
-          |> TraceConfigParams.match_spec_return_trace?(),
+          |> TraceConfigParams.to_config()
+          |> Config.match_spec_return_trace?(),
         match_spec_enabled?: Form.normalize_value("checkbox", form[:match_spec_enabled].value),
         match_spec_placeholder: match_spec_placeholder(form[:match_spec_syntax].value)
       )

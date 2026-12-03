@@ -291,7 +291,7 @@ defmodule Voyager.Services.Tracer.Config do
   defp return_actions({head, guards, body}) do
     body =
       Enum.map(body, fn
-        action when action in [:return_trace, :exception_trace] -> {action}
+        action when {action} in @return_actions -> {action}
         term -> term
       end)
 
