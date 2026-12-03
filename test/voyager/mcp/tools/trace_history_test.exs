@@ -111,6 +111,13 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     refute Map.has_key?(call, "args")
   end
 
+  test "reports the match spec as typed, with its syntax" do
+    %{id: id} = configure(%{match_spec_source: "fn [d] -> d end", match_spec_syntax: :elixir})
+
+    assert %{"match_spec_source" => "fn [d] -> d end", "match_spec_syntax" => "elixir"} =
+             history(%{"session_id" => id})
+  end
+
   test "reports each run, with its config changes, and the last run's summary" do
     %{id: id} = configure(%{max_events: 2})
     {:ok, _session} = Tracer.start(:ui)

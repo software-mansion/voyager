@@ -8,6 +8,7 @@ defmodule Voyager.Services.Tracer.Config do
 
   import Ecto.Changeset
 
+  alias Voyager.MatchSpec
   alias Voyager.Services.Tracer.Refusals
 
   @limits [:max_events, :max_rate, :max_time_ms]
@@ -31,6 +32,9 @@ defmodule Voyager.Services.Tracer.Config do
     field :max_events, :integer
     field :max_rate, :integer
     field :max_time_ms, :integer
+    field :match_spec_source, :string
+    field :match_spec_syntax, Ecto.Enum, values: [:elixir, :erlang]
+    field :match_spec, Voyager.JsonTerm
   end
 
   @type t :: %__MODULE__{}
@@ -41,8 +45,16 @@ defmodule Voyager.Services.Tracer.Config do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(config \\ %__MODULE__{}, attrs) do
     config
-    |> cast(attrs, __schema__(:fields))
-    |> validate_required([:module, :function, :processes, :capture, :scope, :budget])
+    |> cast(attrs, __schema__(:fields) -- [:match_spec])
+    |> validate_required([
+      :module,
+      :function,
+      :processes,
+      :capture,
+      :scope,
+      :return_trace,
+      :budget
+    ])
     |> validate_length(:module, max: 255)
     |> validate_length(:function, max: 255)
     |> validate_exclusion(:module, ["_"], message: "cannot be a wildcard")
@@ -55,6 +67,7 @@ defmodule Voyager.Services.Tracer.Config do
     |> validate_limits()
     |> validate_pids()
     |> validate_module_allowed()
+    |> put_match_spec()
   end
 
   @doc """
@@ -112,6 +125,10 @@ defmodule Voyager.Services.Tracer.Config do
 
   def from_stored(_data), do: nil
 
+  @doc "The map `from_stored/1` loads back, for a JSON column."
+  @spec to_stored(t()) :: map()
+  def to_stored(%__MODULE__{} = config), do: Ecto.embedded_dump(config, :json)
+
   @doc "The `{spec, limits}` pair `trace_start` takes on the agent; `pids` are the resolved `:pids`."
   @spec to_agent(t(), [pid()]) :: {map(), map()}
   def to_agent(%__MODULE__{} = config, pids) do
@@ -123,7 +140,7 @@ defmodule Voyager.Services.Tracer.Config do
       capture: config.capture,
       scope: config.scope,
       return_trace: config.return_trace,
-      match_spec: :undefined
+      match_spec: if(config.match_spec, do: MatchSpec.encode(config.match_spec), else: :undefined)
     }
 
     limits =
@@ -191,6 +208,78 @@ defmodule Voyager.Services.Tracer.Config do
       true ->
         changeset
     end
+  end
+
+  defp put_match_spec(changeset) do
+    source = get_field(changeset, :match_spec_source)
+    syntax = get_field(changeset, :match_spec_syntax)
+
+    cond do
+      is_nil(source) ->
+        put_change(changeset, :match_spec_syntax, nil)
+
+      is_nil(syntax) ->
+        add_error(changeset, :match_spec_syntax, "can't be blank")
+
+      true ->
+        return_trace? = get_field(changeset, :return_trace) == true
+
+        case parse_match_spec(source, syntax, return_trace?, get_field(changeset, :arity)) do
+          {:ok, spec} -> change(changeset, match_spec: spec, capture: :arity)
+          {:error, message} -> add_error(changeset, :match_spec_source, message)
+        end
+    end
+  end
+
+  defp parse_match_spec(source, syntax, return_trace?, arity) do
+    with :ok <- check_syntax(source, syntax),
+         {:ok, spec} <- MatchSpec.parse_fun(source, syntax, :trace),
+         :ok <- check_arity(spec, arity),
+         :ok <- MatchSpec.check_clauses(spec, Refusals.max_match_spec_clauses()),
+         :ok <- MatchSpec.check_actions(spec, Refusals.refused_actions(return_trace?)),
+         :ok <- MatchSpec.check_body(spec),
+         :ok <- MatchSpec.check_compiles(spec, :trace),
+         :ok <- spec |> MatchSpec.encode() |> MatchSpec.check_size() do
+      {:ok, spec}
+    else
+      {:error, {:refused_action, action}} when action in [:return_trace, :exception_trace] ->
+        if return_trace?,
+          do: {:error, "remove #{action}, Return values already traces returns"},
+          else: {:error, "turn on Return values instead of #{action}"}
+
+      {:error, {:refused_action, :message}} when return_trace? ->
+        {:error, "message is not allowed while Return values is on"}
+
+      {:error, {:other_syntax, other}} ->
+        name = other |> Atom.to_string() |> String.capitalize()
+        {:error, "this is #{name} syntax, switch to #{name}"}
+
+      {:error, {:arity, arity}} ->
+        {:error, "no clause matches arity #{arity}"}
+
+      {:error, reason} ->
+        {:error, MatchSpec.format_error(reason)}
+    end
+  end
+
+  # The other syntax's keyword would get a parse error about this syntax's grammar instead.
+  defp check_syntax(source, syntax) do
+    case {syntax, Regex.run(~r/^(?:\s|[#%][^\n]*)*(fn|fun)\b/, source, capture: :all_but_first)} do
+      {:elixir, ["fun"]} -> {:error, {:other_syntax, :erlang}}
+      {:erlang, ["fn"]} -> {:error, {:other_syntax, :elixir}}
+      _keyword -> :ok
+    end
+  end
+
+  # A list head of another length than the traced arity never matches a call.
+  defp check_arity(_spec, nil), do: :ok
+
+  defp check_arity(spec, arity) do
+    if Enum.any?(spec, fn {head, _guards, _body} ->
+         not is_list(head) or List.improper?(head) or length(head) == arity
+       end),
+       do: :ok,
+       else: {:error, {:arity, arity}}
   end
 
   defp pid_string?(pid), do: is_binary(pid) and Voyager.Pid.parse(pid) != nil

@@ -110,13 +110,19 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
     InputRequired.new()
     |> InputRequired.elicit(
       @form,
-      "Change tracing session #{session.id} to trace this on #{node}?" <> warning,
+      "Change tracing session #{session.id} to trace this on #{node}?" <>
+        match_spec_note(session.config) <> warning,
       TraceForm.schema(defaults(params, session), save?: false)
     )
     |> InputRequired.state(
       {@form_state, node, connected_at, session.id, warning, System.unique_integer()}
     )
   end
+
+  defp match_spec_note(%Config{match_spec_source: source}) when is_binary(source),
+    do: " Its match spec #{source} stays while the function and return values do not change."
+
+  defp match_spec_note(_config), do: ""
 
   defp defaults(params, session) do
     current = if session.config, do: TraceForm.defaults(session.config), else: %{}

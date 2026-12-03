@@ -29,16 +29,22 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
     # The browser marks inputs never typed in as `_unused_`; their errors wait for a submit.
     errors = Enum.filter(form.errors, fn {field, _} -> used_input?(form[field]) end)
 
+    match_spec? = String.trim(to_string(form[:match_spec_source].value)) != ""
+
+    # Pids kept for another process set, and a syntax with no match spec, stay out of the config.
+    unchanged = [selected != "pids" && :pids, not match_spec? && :match_spec_syntax]
+
     assigns =
       assign(assigns,
         form: %{form | errors: errors},
-        # Pids kept for another process set stay out of the config, so they change nothing.
-        changed?: Enum.any?(Map.keys(form.source.changes), &(&1 != :pids or selected == "pids")),
+        changed?: Enum.any?(Map.keys(form.source.changes), &(&1 not in unchanged)),
+        match_spec?: match_spec?,
         processes: @processes,
         selected: selected,
         pids: form[:pids].value |> TraceConfigParams.split_pids() |> Enum.uniq(),
         module_examples: TraceConfigParams.module_examples(),
-        return_trace?: Form.normalize_value("checkbox", form[:return_trace].value)
+        return_trace?: Form.normalize_value("checkbox", form[:return_trace].value),
+        match_spec_placeholder: match_spec_placeholder(form[:match_spec_syntax].value)
       )
 
     ~H"""
@@ -221,10 +227,18 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                 <section>
                   <.section_title>Capture</.section_title>
                   <div class="border-base-300 divide-base-300 rounded-box divide-y border">
-                    <.capture_row title="Calls record" hint="Arguments cost more than arity.">
+                    <.capture_row
+                      title="Calls record"
+                      hint={
+                        if @match_spec?,
+                          do: "Set by the match spec.",
+                          else: "Arguments cost more than arity."
+                      }
+                    >
                       <.segmented
                         name={@form[:capture].name}
-                        value={@form[:capture].value}
+                        value={if @match_spec?, do: "arity", else: @form[:capture].value}
+                        disabled={@match_spec?}
                         size="sm"
                         options={[
                           %{value: "arity", label: "Arity", id: "config_capture_arity"},
@@ -300,19 +314,40 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                       </div>
                       <.input field={@form[:budget]} type="number" min="0" float_errors />
                     </div>
-                    <div>
-                      <label
-                        for="config-match-spec"
-                        class="mb-1 flex items-center gap-1.5 text-sm font-medium"
-                      >
-                        Match spec <span class="badge badge-ghost badge-xs">Coming soon</span>
-                      </label>
-                      <input
-                        id="config-match-spec"
-                        disabled
-                        placeholder="fn [a, _] when a > 10 -> :return_trace end"
-                        class="input font-mono w-full"
+                    <div class="col-span-2">
+                      <div class="mb-1 flex items-center justify-between gap-2">
+                        <label for={@form[:match_spec_source].id} class="text-sm font-medium">
+                          Match spec
+                        </label>
+                        <.segmented
+                          name={@form[:match_spec_syntax].name}
+                          value={@form[:match_spec_syntax].value}
+                          options={[
+                            %{
+                              value: "elixir",
+                              label: "Elixir",
+                              id: "config_match_spec_syntax_elixir"
+                            },
+                            %{value: "erlang", label: "Erlang", id: "config_match_spec_syntax_erlang"}
+                          ]}
+                        />
+                      </div>
+                      <.input
+                        field={@form[:match_spec_source]}
+                        type="textarea"
+                        rows="3"
+                        spellcheck="false"
+                        phx-debounce="300"
+                        placeholder={@match_spec_placeholder}
+                        class="font-mono"
                       />
+                      <p
+                        :if={@match_spec?}
+                        id="config-match-spec-note"
+                        class="text-base-content/60 mt-1 text-xs"
+                      >
+                        The match spec filters the calls, and each call records only what message(…) returns.
+                      </p>
                     </div>
                   </div>
                 </section>
@@ -366,6 +401,11 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
     </div>
     """
   end
+
+  defp match_spec_placeholder(syntax) when syntax in [:erlang, "erlang"],
+    do: "fun([A, _]) when A > 10 -> true end"
+
+  defp match_spec_placeholder(_elixir), do: "fn [a, _] when a > 10 -> true end"
 
   attr :hint, :string, default: nil
   slot :inner_block, required: true

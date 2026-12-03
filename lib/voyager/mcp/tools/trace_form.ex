@@ -141,7 +141,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
   @doc """
   The validated `Config` attrs of an accepted form. What the form cannot show (`budget`,
   `:existing` processes) keeps `current`'s value while its field is left as `defaults/1`
-  prefilled it.
+  prefilled it, and the match spec while the function and `return_trace` stay the same.
   """
   @spec config_attrs(term(), Config.t()) ::
           {:ok, map()} | {:error, String.t() | Ecto.Changeset.t()}
@@ -164,6 +164,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "max_rate" => content["max_rate"],
           "max_time_ms" => content["max_time_ms"]
         })
+        |> then(&Map.merge(&1, kept_match_spec(&1, current)))
 
       with {:ok, _config} <-
              attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
@@ -183,6 +184,17 @@ defmodule Voyager.MCP.Tools.TraceForm do
     end)
     |> Enum.map_join("; ", fn {field, messages} -> "#{field} #{Enum.join(messages, ", ")}" end)
   end
+
+  defp kept_match_spec(
+         %{"module" => module, "function" => function, "arity" => arity, "return_trace" => rt},
+         %Config{module: module, function: function, arity: arity, return_trace: rt} = current
+       ),
+       do: %{
+         "match_spec_source" => current.match_spec_source,
+         "match_spec_syntax" => current.match_spec_syntax
+       }
+
+  defp kept_match_spec(_mfa, _current), do: %{}
 
   defp limit(default, title),
     do: property("integer", default, %{"title" => title, "minimum" => 1})

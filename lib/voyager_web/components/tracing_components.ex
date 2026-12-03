@@ -146,15 +146,22 @@ defmodule VoyagerWeb.Components.TracingComponents do
       {:where, "Where", "#{processes} · #{config.scope}"},
       {:capture, "Capture", capture_chip(config)},
       {:stop_after, "Stop after", limits}
-    ]
+    ] ++
+      List.wrap(config.match_spec_source && {:match_spec, "Match spec", config.match_spec_source})
   end
 
   @doc "Every parameter of `config`, the ones that differ from `previous` highlighted with their old value."
   attr :config, Config, required: true
   attr :previous, Config, default: nil
 
-  def config_table(assigns) do
-    assigns = assign(assigns, :rows, config_rows(assigns.config, assigns.previous))
+  def config_table(%{config: config} = assigns) do
+    term =
+      List.wrap(
+        config.match_spec &&
+          %{label: "As term", value: TermFormatter.inspect(config.match_spec), old: nil}
+      )
+
+    assigns = assign(assigns, :rows, config_rows(config, assigns.previous) ++ term)
 
     ~H"""
     <table class="font-mono">
@@ -166,10 +173,13 @@ defmodule VoyagerWeb.Components.TracingComponents do
           {row.label}
         </td>
         <td class="break-all py-0.5 pr-1">
-          <span :if={row.old} class="text-base-content/50 mr-1 font-normal line-through">
+          <span
+            :if={row.old}
+            class="text-base-content/50 mr-1 whitespace-pre-wrap font-normal line-through"
+          >
             {row.old}
           </span>
-          {row.value}
+          <span class="whitespace-pre-wrap">{row.value}</span>
         </td>
       </tr>
     </table>
@@ -695,7 +705,8 @@ defmodule VoyagerWeb.Components.TracingComponents do
       {"Returns", returns(config)},
       {"Max events", config.max_events && Formatters.format_integer(config.max_events)},
       {"Max rate", config.max_rate && "#{Formatters.format_integer(config.max_rate)}/s"},
-      {"Max time", config.max_time_ms && format_time_limit(config.max_time_ms)}
+      {"Max time", config.max_time_ms && format_time_limit(config.max_time_ms)},
+      {"Match spec", config.match_spec_source}
     ]
     |> Enum.map(fn {label, value} -> {label, value || "None"} end)
   end
