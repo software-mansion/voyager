@@ -15,10 +15,7 @@ defmodule VoyagerWeb.Components.ComingSoon do
     assigns = assign(assigns, :voyager_website_url, @voyager_website_url)
 
     ~H"""
-    <div
-      id="coming-soon-panel"
-      class="mx-auto flex h-full max-w-screen-2xl flex-col items-center justify-center p-6 sm:p-8"
-    >
+    <div class="mx-auto flex h-full max-w-screen-2xl flex-col items-center justify-center p-6 sm:p-8">
       <div class="border-base-300 bg-base-100 relative flex w-full max-w-xl flex-col items-center gap-4 rounded-2xl border p-10 text-center shadow-sm">
         <span class="badge badge-primary badge-soft badge-sm absolute top-4 right-4">
           Coming soon
