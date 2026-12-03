@@ -1313,4 +1313,15 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     refute has_element?(view, "#session-delete")
   end
+
+  test "leaves a saved session that is deleted from elsewhere", %{conn: conn} do
+    %{id: id} = saved_inactive!()
+    view = open(conn, id)
+
+    assert has_element?(view, "#session-load")
+
+    {:ok, _row} = Tracer.delete(id)
+
+    assert %{"info" => _} = assert_redirect(view, ~p"/node/#{@node_name}/tracing", 2_000)
+  end
 end
