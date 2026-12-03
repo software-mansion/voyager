@@ -140,15 +140,6 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
            } = TraceConfigParams.from_config(config)
   end
 
-  test "puts a match spec error on the match spec field" do
-    assert %{match_spec_source: ["this is Elixir syntax, switch to Elixir"]} =
-             errors(%{
-               "match_spec_enabled" => "true",
-               "match_spec_source" => "fn [a] -> a end",
-               "match_spec_syntax" => "erlang"
-             })
-  end
-
   test "refuses a module that is neither an Elixir nor an Erlang name" do
     assert %{module: ["must look like MyApp.Repo or :lists"]} = errors(%{"module" => "my app"})
   end

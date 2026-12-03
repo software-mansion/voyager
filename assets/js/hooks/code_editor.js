@@ -73,6 +73,7 @@ const CodeEditor = {
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({
           'aria-label': this.el.dataset.label,
+          id: `${this.el.id}-content`,
         }),
         this.syntax.of(this.language()),
         this.hint.of(placeholder(this.el.dataset.placeholder)),
