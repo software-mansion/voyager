@@ -6,6 +6,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
   import Voyager.Test.TracerFixture
 
   alias Voyager.Actions.TraceEntries, as: TraceEntryActions
+  alias Voyager.Erpc.Impl, as: ErpcImpl
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceSession
@@ -355,6 +356,42 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     assert has_element?(view, "#config_max_time_unit-ms-option input[checked]")
   end
 
+  test "saves a match spec, shows it in the summary and flags a syntax mismatch", %{conn: conn} do
+    %{id: id} = create!()
+    view = open(conn, id)
+
+    view
+    |> element("#session-set-parameters")
+    |> render_click()
+
+    view
+    |> form("#config-form",
+      config: %{
+        module: "Date",
+        match_spec_syntax: "elixir",
+        match_spec_source: "fun([Y]) -> ok end"
+      }
+    )
+    |> render_change()
+
+    assert has_element?(view, "#config_match_spec_source.textarea-error")
+
+    view
+    |> form("#config-form", config: %{match_spec_syntax: "erlang"})
+    |> put_submitter("#config-save")
+    |> render_submit()
+
+    settle(view)
+
+    assert %{
+             match_spec_source: "fun([Y]) -> ok end",
+             match_spec_syntax: :erlang,
+             match_spec: [{[:"$1"], [], [:ok]}]
+           } = Tracer.active().config
+
+    assert has_element?(view, "#session-chip-match_spec")
+  end
+
   test "saves the parameters from the form and closes it", %{conn: conn} do
     %{id: id} = create!()
     view = open(conn, id)
@@ -524,6 +561,83 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> render_change()
 
     refute has_element?(view, "#config-save.btn-success")
+  end
+
+  test "does not count a match spec syntax picked without a match spec as a change", %{
+    conn: conn
+  } do
+    %{id: id} = create!()
+    {:ok, _session} = configure(%{processes: :all, pids: []})
+    view = open(conn, id)
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    view
+    |> form("#config-form", config: %{match_spec_syntax: "erlang"})
+    |> render_change()
+
+    assert has_element?(view, "#config_match_spec_source[placeholder^='fun(']")
+    refute has_element?(view, "#config-save.btn-success")
+  end
+
+  test "locks Calls record to arity and explains why while a match spec is set", %{conn: conn} do
+    %{id: id} = create!()
+    {:ok, _session} = configure(%{processes: :all, pids: [], capture: :args})
+    view = open(conn, id)
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    refute has_element?(view, "#config-match-spec-note")
+    refute has_element?(view, "#config_capture_args[disabled]")
+
+    view
+    |> form("#config-form", config: %{match_spec_source: "fn [d] -> message(d) end"})
+    |> render_change()
+
+    assert has_element?(view, "#config-match-spec-note")
+    assert has_element?(view, "#config_capture_args[disabled]")
+    assert has_element?(view, "#config_capture_arity[checked]")
+  end
+
+  test "puts a match spec atom the node lacks on the match spec field", %{conn: conn} do
+    Application.put_env(:voyager, :erpc, Voyager.ErpcMock)
+    Mox.set_mox_global()
+
+    Mox.stub(Voyager.ErpcMock, :call, fn
+      _node, _agent, :trace_start, _args, _timeout -> {:error, {:unknown_atom, "absent"}}
+      node, mod, fun, args, timeout -> ErpcImpl.call(node, mod, fun, args, timeout)
+    end)
+
+    Mox.stub(Voyager.ErpcMock, :call, &ErpcImpl.call/4)
+
+    %{id: id} = create!()
+    view = open(conn, id)
+
+    view
+    |> element("#session-set-parameters")
+    |> render_click()
+
+    view
+    |> form("#config-form",
+      config: %{
+        module: "Date",
+        function: "leap_year?",
+        arity: "1",
+        match_spec_syntax: "elixir",
+        match_spec_source: "fn [d] -> d end"
+      }
+    )
+    |> put_submitter("#config-start")
+    |> render_submit()
+
+    settle(view)
+
+    assert has_element?(view, "#config_match_spec_source.textarea-error")
+    refute has_element?(view, "#config_module.input-error")
   end
 
   test "keeps the typed pids while another process set is picked", %{conn: conn} do

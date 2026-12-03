@@ -17,7 +17,8 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
             max_rate: 5
           },
           %{processes: :new, function: "_", arity: nil, max_time_ms: 60_000},
-          %{module: "calendar", function: "is_leap_year", max_events: 1}
+          %{module: "calendar", function: "is_leap_year", max_events: 1},
+          %{match_spec_source: "fun([Y]) -> Y end", match_spec_syntax: :erlang, max_events: 1}
         ] do
       current = config(attrs)
 
@@ -26,6 +27,21 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
 
       assert apply_attrs(accepted) == current
     end
+  end
+
+  test "drops the match spec when the function changes" do
+    current =
+      config(%{match_spec_source: "fn [y] -> y end", match_spec_syntax: :elixir, max_events: 1})
+
+    changed = %{TraceForm.defaults(current) | "function" => "Date.utc_today/0"}
+
+    assert {:ok, attrs} = TraceForm.config_attrs(changed, current)
+    refute Map.has_key?(attrs, "match_spec_source")
+
+    flipped = %{TraceForm.defaults(current) | "return_trace" => not current.return_trace}
+
+    assert {:ok, attrs} = TraceForm.config_attrs(flipped, current)
+    refute Map.has_key?(attrs, "match_spec_source")
   end
 
   test "applies a changed time limit and a cleared process list" do

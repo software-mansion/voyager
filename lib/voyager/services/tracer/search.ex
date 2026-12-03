@@ -25,7 +25,7 @@ defmodule Voyager.Services.Tracer.Search do
 
   defp line(%{mfa: mfa} = entry, format_term, format_mfa) do
     terms =
-      for key <- [:args, :value],
+      for key <- [:args, :value, :message],
           Map.has_key?(entry, key),
           do: term_text(key, entry[key], format_term)
 
