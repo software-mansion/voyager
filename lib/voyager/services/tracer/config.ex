@@ -17,6 +17,7 @@ defmodule Voyager.Services.Tracer.Config do
   @max_pids 100
   @elixir_module ~r/^(?:Elixir\.)?((?:[A-Z]\w*\.)*[A-Z]\w*)$/
   @erlang_module ~r/^:?([a-z][\w@]*)$/
+  @return_actions [:return_trace, :exception_trace, {:return_trace}, {:exception_trace}]
 
   @primary_key false
   embedded_schema do
@@ -32,6 +33,7 @@ defmodule Voyager.Services.Tracer.Config do
     field :max_events, :integer
     field :max_rate, :integer
     field :max_time_ms, :integer
+    field :match_spec_enabled, :boolean, default: false
     field :match_spec_source, :string
     field :match_spec_syntax, Ecto.Enum, values: [:elixir, :erlang]
     field :match_spec, Voyager.JsonTerm
@@ -129,6 +131,13 @@ defmodule Voyager.Services.Tracer.Config do
   @spec to_stored(t()) :: map()
   def to_stored(%__MODULE__{} = config), do: Ecto.embedded_dump(config, :json)
 
+  @doc "The match spec as typed, `nil` while it is turned off."
+  @spec match_spec_source(t()) :: String.t() | nil
+  def match_spec_source(%__MODULE__{match_spec_enabled: true, match_spec_source: source}),
+    do: source
+
+  def match_spec_source(%__MODULE__{}), do: nil
+
   @doc "The `{spec, limits}` pair `trace_start` takes on the agent; `pids` are the resolved `:pids`."
   @spec to_agent(t(), [pid()]) :: {map(), map()}
   def to_agent(%__MODULE__{} = config, pids) do
@@ -210,46 +219,50 @@ defmodule Voyager.Services.Tracer.Config do
     end
   end
 
+  # Turned off, the text stays for the next edit and only the parsed spec, which the agent gets, goes.
   defp put_match_spec(changeset) do
     source = get_field(changeset, :match_spec_source)
     syntax = get_field(changeset, :match_spec_syntax)
+    enabled? = get_field(changeset, :match_spec_enabled) == true
 
     cond do
+      is_nil(source) and enabled? ->
+        add_error(changeset, :match_spec_source, "can't be blank")
+
       is_nil(source) ->
-        put_change(changeset, :match_spec_syntax, nil)
+        change(changeset, match_spec_syntax: nil, match_spec: nil)
 
       is_nil(syntax) ->
         add_error(changeset, :match_spec_syntax, "can't be blank")
 
-      true ->
-        return_trace? = get_field(changeset, :return_trace) == true
+      not enabled? ->
+        put_change(changeset, :match_spec, nil)
 
-        case parse_match_spec(source, syntax, return_trace?, get_field(changeset, :arity)) do
-          {:ok, spec} -> put_change(changeset, :match_spec, spec)
-          {:error, message} -> add_error(changeset, :match_spec_source, message)
+      true ->
+        case parse_match_spec(changeset, source, syntax) do
+          {:ok, spec, return_trace?} ->
+            change(changeset, match_spec: spec, return_trace: return_trace?)
+
+          {:error, message} ->
+            add_error(changeset, :match_spec_source, message)
         end
     end
   end
 
-  defp parse_match_spec(source, syntax, return_trace?, arity) do
+  defp parse_match_spec(changeset, source, syntax) do
     with :ok <- check_syntax(source, syntax),
          {:ok, spec} <- MatchSpec.parse_fun(source, syntax, :trace),
-         :ok <- check_arity(spec, arity),
+         {spec, return_trace?} = take_return_actions(spec, get_field(changeset, :return_trace)),
+         :ok <- check_arity(spec, get_field(changeset, :arity)),
          :ok <- MatchSpec.check_clauses(spec, Refusals.max_match_spec_clauses()),
-         :ok <- check_action_atoms(spec),
          :ok <- MatchSpec.check_actions(spec, Refusals.refused_actions(return_trace?)),
          :ok <- MatchSpec.check_body(spec),
          :ok <- MatchSpec.check_compiles(spec, :trace),
          :ok <- spec |> MatchSpec.encode() |> MatchSpec.check_size() do
-      {:ok, spec}
+      {:ok, spec, return_trace?}
     else
-      {:error, {:refused_action, action}} when action in [:return_trace, :exception_trace] ->
-        if return_trace?,
-          do: {:error, "remove #{action}, Return values already traces returns"},
-          else: {:error, "turn on Return values instead of #{action}"}
-
-      {:error, {:refused_action, :message}} when return_trace? ->
-        {:error, "message is not allowed while Return values is on"}
+      {:error, {:refused_action, :message}} ->
+        {:error, "message is not allowed while returns are traced"}
 
       {:error, {:other_syntax, other}} ->
         name = other |> Atom.to_string() |> String.capitalize()
@@ -263,22 +276,22 @@ defmodule Voyager.Services.Tracer.Config do
     end
   end
 
+  # The agent refuses these and adds `exception_trace` to every clause itself, so one clause that
+  # asks for returns traces them for all. A bare atom is a constant, read as the action it names.
+  defp take_return_actions(spec, return_trace) do
+    kept =
+      for {head, guards, body} <- spec,
+          do: {head, guards, Enum.reject(body, &(&1 in @return_actions))}
+
+    {kept, return_trace == true or kept != spec}
+  end
+
   # The other syntax's keyword would get a parse error about this syntax's grammar instead.
   defp check_syntax(source, syntax) do
     case {syntax, Regex.run(~r/^(?:\s|[#%][^\n]*)*(fn|fun)\b/, source, capture: :all_but_first)} do
       {:elixir, ["fun"]} -> {:error, {:other_syntax, :erlang}}
       {:erlang, ["fn"]} -> {:error, {:other_syntax, :elixir}}
       _keyword -> :ok
-    end
-  end
-
-  # A bare atom in a body is a constant, so `-> :return_trace` would trace no returns.
-  defp check_action_atoms(spec) do
-    case Enum.find_value(spec, fn {_head, _guards, body} ->
-           Enum.find(body, &(&1 in [:return_trace, :exception_trace]))
-         end) do
-      nil -> :ok
-      action -> {:error, {:refused_action, action}}
     end
   end
 

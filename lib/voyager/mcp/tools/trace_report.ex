@@ -287,8 +287,8 @@ defmodule Voyager.MCP.Tools.TraceReport do
         |> Map.take([:max_events, :max_rate, :max_time_ms])
         |> Map.reject(fn {_limit, value} -> is_nil(value) end)
     }
-    |> put_present(:match_spec_source, config.match_spec_source)
-    |> put_present(:match_spec_syntax, config.match_spec_syntax)
+    |> put_present(:match_spec_source, Config.match_spec_source(config))
+    |> put_present(:match_spec_syntax, config.match_spec_enabled && config.match_spec_syntax)
   end
 
   # Averaged since the first start, so pauses between runs lower it.

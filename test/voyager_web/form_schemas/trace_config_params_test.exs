@@ -116,14 +116,68 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
     assert %Config{match_spec_syntax: :erlang, match_spec: [{[:"$1"], [], [:"$1"]}]} =
              to_config(%{
                "module" => "Date",
+               "match_spec_enabled" => "true",
                "match_spec_source" => "fun([A]) -> A end",
                "match_spec_syntax" => "erlang"
              })
   end
 
+  test "keeps a match spec that is turned off and prefills it for the next edit" do
+    config =
+      to_config(%{
+        "module" => "Date",
+        "match_spec_enabled" => "false",
+        "match_spec_source" => "fun([A]) -> A end",
+        "match_spec_syntax" => "erlang"
+      })
+
+    assert %Config{match_spec_enabled: false, match_spec: nil} = config
+
+    assert %TraceConfigParams{
+             match_spec_enabled: false,
+             match_spec_source: "fun([A]) -> A end",
+             match_spec_syntax: :erlang
+           } = TraceConfigParams.from_config(config)
+  end
+
+  test "tells when the match spec sets Return values, whatever the input says" do
+    params = fn attrs ->
+      nil
+      |> TraceConfigParams.from_config()
+      |> TraceConfigParams.changeset(Map.put(attrs, "match_spec_syntax", "elixir"))
+      |> Ecto.Changeset.apply_changes()
+    end
+
+    on = %{"match_spec_enabled" => "true", "match_spec_source" => "fn _ -> return_trace() end"}
+
+    assert TraceConfigParams.match_spec_return_trace?(params.(on))
+
+    assert TraceConfigParams.match_spec_return_trace?(
+             params.(Map.put(on, "return_trace", "true"))
+           )
+
+    assert %Config{return_trace: true} = TraceConfigParams.to_config(params.(on))
+
+    refute TraceConfigParams.match_spec_return_trace?(
+             params.(%{on | "match_spec_enabled" => "false"})
+           )
+
+    refute TraceConfigParams.match_spec_return_trace?(
+             params.(%{
+               "match_spec_enabled" => "true",
+               "match_spec_source" => "fn _ -> true end",
+               "return_trace" => "true"
+             })
+           )
+  end
+
   test "puts a match spec error on the match spec field" do
     assert %{match_spec_source: ["this is Elixir syntax, switch to Elixir"]} =
-             errors(%{"match_spec_source" => "fn [a] -> a end", "match_spec_syntax" => "erlang"})
+             errors(%{
+               "match_spec_enabled" => "true",
+               "match_spec_source" => "fn [a] -> a end",
+               "match_spec_syntax" => "erlang"
+             })
   end
 
   test "refuses a module that is neither an Elixir nor an Erlang name" do

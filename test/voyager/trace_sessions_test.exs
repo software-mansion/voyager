@@ -52,6 +52,7 @@ defmodule Voyager.TraceSessionsTest do
       pids: ["<0.1.0>"],
       capture: :args,
       max_events: 5,
+      match_spec_enabled: true,
       match_spec_source: "fn [a] -> a end",
       match_spec_syntax: :elixir,
       match_spec: [{[:"$1"], [], [:"$1"]}]

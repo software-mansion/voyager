@@ -80,7 +80,7 @@ defmodule Voyager.Services.Tracer.ConfigTest do
   end
 
   test "parses a match spec fn in the chosen syntax and sends it encoded" do
-    elixir = Map.merge(@valid, %{match_spec_source: "fn [a] when a > 1 -> :ok end"})
+    elixir = match_spec("fn [a] when a > 1 -> :ok end", nil)
     erlang = %{elixir | match_spec_source: "fun([A]) when A > 1 -> ok end"}
 
     for {attrs, syntax} <- [{elixir, :elixir}, {erlang, :erlang}] do
@@ -115,32 +115,47 @@ defmodule Voyager.Services.Tracer.ConfigTest do
     assert {:ok, _config} = apply_attrs(match_spec("fn args -> args end", :elixir))
   end
 
-  test "points refused trace actions at the Return values option" do
-    assert %{match_spec_source: ["turn on Return values instead of return_trace"]} =
-             errors(match_spec("fn [a] -> return_trace() end", :elixir))
+  test "a match spec that asks for returns turns Return values on for every clause" do
+    for {source, syntax} <- [
+          {"fn [a] when a > 10 -> return_trace() end", :elixir},
+          {"fn [a] when a > 10 -> :return_trace end", :elixir},
+          {"fun([A]) when A > 10 -> exception_trace() end", :erlang},
+          {"fun([A]) when A > 10 -> exception_trace end", :erlang}
+        ] do
+      assert {:ok, config} = apply_attrs(match_spec(source, syntax))
+      assert %Config{return_trace: true, match_spec: [{[:"$1"], [{:>, :"$1", 10}], []}]} = config
 
-    assert %{match_spec_source: ["turn on Return values instead of return_trace"]} =
-             errors(match_spec("fn [a] when a > 10 -> :return_trace end", :elixir))
+      assert {%{return_trace: true, match_spec: [{[:"$1"], [_guard], []}]}, _limits} =
+               Config.to_agent(config, [self()])
+    end
 
-    assert %{match_spec_source: ["turn on Return values instead of exception_trace"]} =
-             errors(match_spec("fun([A]) -> exception_trace end", :erlang))
+    assert {:ok, %Config{return_trace: true, match_spec: [{[:"$1"], [], [:"$1"]}, {:_, [], []}]}} =
+             apply_attrs(match_spec("fn [a] -> a\n_ -> return_trace() end", :elixir))
 
-    assert {:ok, _config} =
-             apply_attrs(match_spec("fn [a] -> message(:return_trace) end", :elixir))
-
-    assert {:ok, _config} = apply_attrs(match_spec("fn [a] -> message(false) end", :elixir))
-
-    assert %{match_spec_source: ["remove return_trace, Return values already traces returns"]} =
+    assert {:ok, %Config{return_trace: true, match_spec: [{[:"$1"], [], []}]}} =
              "fn [a] -> return_trace() end"
              |> match_spec(:elixir)
              |> Map.put(:return_trace, true)
-             |> errors()
+             |> apply_attrs()
 
-    assert %{match_spec_source: ["message is not allowed while Return values is on"]} =
-             "fn [a] -> message(false) end"
+    assert {:ok, %Config{return_trace: false, match_spec: nil}} =
+             "fn [a] -> return_trace() end"
              |> match_spec(:elixir)
-             |> Map.put(:return_trace, true)
-             |> errors()
+             |> Map.put(:match_spec_enabled, false)
+             |> apply_attrs()
+  end
+
+  test "refuses message while returns are traced, and actions the agent refuses" do
+    assert {:ok, %Config{return_trace: false}} =
+             apply_attrs(match_spec("fn [a] -> message(:return_trace) end", :elixir))
+
+    for attrs <- [
+          "fn [a] -> message(false) end" |> match_spec(:elixir) |> Map.put(:return_trace, true),
+          match_spec("fn [a] -> message(false)\nreturn_trace() end", :elixir)
+        ] do
+      assert %{match_spec_source: ["message is not allowed while returns are traced"]} =
+               errors(attrs)
+    end
 
     assert %{match_spec_source: ["the display action is not allowed"]} =
              errors(match_spec("fn [a] -> display(a) end", :elixir))
@@ -162,9 +177,34 @@ defmodule Voyager.Services.Tracer.ConfigTest do
 
   test "a blank match spec clears the parsed spec and the syntax" do
     assert {:ok, %Config{match_spec_source: nil, match_spec_syntax: nil, match_spec: nil}} =
-             apply_attrs(match_spec(" \n ", :erlang))
+             " \n " |> match_spec(:erlang) |> Map.put(:match_spec_enabled, false) |> apply_attrs()
 
     assert %{match_spec_syntax: ["can't be blank"]} = errors(match_spec("fn [a] -> a end", nil))
+  end
+
+  test "a match spec turned off keeps its text and reaches neither the checks nor the agent" do
+    source = "fn [a, _] -> display(a) end"
+    off = source |> match_spec(:elixir) |> Map.put(:match_spec_enabled, false)
+
+    assert {:ok,
+            %Config{
+              match_spec_enabled: false,
+              match_spec_source: ^source,
+              match_spec_syntax: :elixir,
+              match_spec: nil
+            } = config} = apply_attrs(off)
+
+    assert {%{match_spec: :undefined}, _limits} = Config.to_agent(config, [self()])
+
+    {:ok, on} = apply_attrs(match_spec("fn [a] -> a end", :elixir))
+    assert on.match_spec != nil
+
+    assert %Config{match_spec: nil, match_spec_source: "fn [a] -> a end"} =
+             on
+             |> Config.changeset(%{match_spec_enabled: false})
+             |> Ecto.Changeset.apply_changes()
+
+    assert %{match_spec_source: ["can't be blank"]} = errors(match_spec(nil, :elixir))
   end
 
   test "to_stored/1 keeps the parsed match spec through from_stored/1" do
@@ -181,7 +221,12 @@ defmodule Voyager.Services.Tracer.ConfigTest do
   end
 
   defp match_spec(source, syntax),
-    do: Map.merge(@valid, %{match_spec_source: source, match_spec_syntax: syntax})
+    do:
+      Map.merge(@valid, %{
+        match_spec_enabled: true,
+        match_spec_source: source,
+        match_spec_syntax: syntax
+      })
 
   defp apply_attrs(attrs),
     do: attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate)

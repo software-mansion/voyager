@@ -119,10 +119,15 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
     )
   end
 
-  defp match_spec_note(%Config{match_spec_source: source}) when is_binary(source),
-    do: " Its match spec #{source} stays while the function and return values do not change."
+  defp match_spec_note(config) do
+    case config && Config.match_spec_source(config) do
+      nil ->
+        ""
 
-  defp match_spec_note(_config), do: ""
+      source ->
+        " Its match spec #{source} stays while the function and return values do not change."
+    end
+  end
 
   defp defaults(params, session) do
     current = if session.config, do: TraceForm.defaults(session.config), else: %{}

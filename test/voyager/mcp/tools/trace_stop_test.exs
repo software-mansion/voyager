@@ -37,6 +37,7 @@ defmodule Voyager.MCP.Tools.TraceStopTest do
     configure(%{
       return_trace: false,
       capture: :args,
+      match_spec_enabled: true,
       match_spec_source: "fn [date] -> message(map_get(:year, date)) end",
       match_spec_syntax: :elixir
     })

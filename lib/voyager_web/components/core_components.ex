@@ -695,7 +695,7 @@ defmodule VoyagerWeb.CoreComponents do
 
   attr :rest, :global,
     include:
-      ~w(autocomplete disabled form max maxlength min minlength pattern placeholder required rows spellcheck step)
+      ~w(autocomplete disabled form max maxlength min minlength pattern placeholder required spellcheck step)
 
   def input(%{field: %Phoenix.HTML.FormField{} = field} = assigns) do
     assigns

@@ -27,6 +27,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     field :max_rate, :integer
     field :max_time, :integer
     field :max_time_unit, Ecto.Enum, values: [:s, :ms]
+    field :match_spec_enabled, :boolean
     field :match_spec_source, :string
     field :match_spec_syntax, Ecto.Enum, values: Ecto.Enum.values(Config, :match_spec_syntax)
   end
@@ -62,6 +63,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
       max_rate: config.max_rate,
       max_time: max_time,
       max_time_unit: max_time_unit,
+      match_spec_enabled: config.match_spec_enabled,
       match_spec_source: config.match_spec_source,
       match_spec_syntax: config.match_spec_syntax || TermSyntax.current()
     }
@@ -139,6 +141,11 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
     |> apply_changes()
   end
 
+  @doc "Whether the match spec traces returns, so the Return values input changes nothing."
+  @spec match_spec_return_trace?(t()) :: boolean()
+  def match_spec_return_trace?(%__MODULE__{} = params),
+    do: to_config(%{params | return_trace: false}).return_trace
+
   defp validate_config(changeset) do
     config = changeset |> apply_changes() |> config_attrs() |> Config.changeset()
     Enum.reduce(config.errors, changeset, &copy_error/2)
@@ -184,6 +191,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
       max_events: params.max_events,
       max_rate: params.max_rate,
       max_time_ms: time_ms(params.max_time, params.max_time_unit),
+      match_spec_enabled: params.match_spec_enabled,
       match_spec_source: params.match_spec_source,
       match_spec_syntax: params.match_spec_syntax
     }

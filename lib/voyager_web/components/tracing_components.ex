@@ -147,7 +147,9 @@ defmodule VoyagerWeb.Components.TracingComponents do
       {:capture, "Capture", capture_chip(config)},
       {:stop_after, "Stop after", limits}
     ] ++
-      List.wrap(config.match_spec_source && {:match_spec, "Match spec", config.match_spec_source})
+      List.wrap(
+        (source = Config.match_spec_source(config)) && {:match_spec, "Match spec", source}
+      )
   end
 
   @doc "Every parameter of `config`, the ones that differ from `previous` highlighted with their old value."
@@ -706,7 +708,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
       {"Max events", config.max_events && Formatters.format_integer(config.max_events)},
       {"Max rate", config.max_rate && "#{Formatters.format_integer(config.max_rate)}/s"},
       {"Max time", config.max_time_ms && format_time_limit(config.max_time_ms)},
-      {"Match spec", config.match_spec_source}
+      {"Match spec", Config.match_spec_source(config)}
     ]
     |> Enum.map(fn {label, value} -> {label, value || "None"} end)
   end
