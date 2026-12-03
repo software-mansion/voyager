@@ -11,6 +11,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
   alias Voyager.Schemas.TraceSession
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
+  alias Voyager.Services.Tracer.Session
   alias Voyager.Services.Tracer.Writer
 
   @node_name node_name()
@@ -34,8 +35,14 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
   defp await_queued_creates(count) do
     {:messages, messages} = Process.info(Process.whereis(Tracer), :messages)
 
-    if Enum.count(messages, &match?({:"$gen_call", _from, {:create, :ui, _save?}}, &1)) < count,
-      do: await_queued_creates(count)
+    queued =
+      Enum.count(messages, fn
+        {:"$gen_call", _from, {:create, :ui, _save?}} -> true
+        {:"$gen_call", _from, {:create_configured, :ui, _save?, _node, _config}} -> true
+        _other -> false
+      end)
+
+    if queued < count, do: await_queued_creates(count)
   end
 
   defp insert_saved!(overrides \\ %{}) do
@@ -131,6 +138,22 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     settle(view)
     view
+  end
+
+  defp assert_trace_here_drops_config(view) do
+    view
+    |> element("#trace-here")
+    |> render_click()
+
+    view
+    |> element("#copy-session-modal-cancel")
+    |> render_click()
+
+    {path, flash} = assert_redirect(view)
+    active = Tracer.active()
+    assert active.config == nil
+    assert flash["error"] =~ "Parameters could not be copied"
+    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
   end
 
   test "renders empty state with other-node count and switches to all nodes", %{conn: conn} do
@@ -691,19 +714,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     view =
       open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all&session=#{foreign.id}")
 
-    view
-    |> element("#trace-here")
-    |> render_click()
-
-    view
-    |> element("#copy-session-modal-cancel")
-    |> render_click()
-
-    {path, flash} = assert_redirect(view)
-    active = Tracer.active()
-    assert active.config == nil
-    assert flash["error"] =~ "Parameters could not be copied"
-    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
+    assert_trace_here_drops_config(view)
   end
 
   test "flashes when Trace on this node drops a pid-scoped session's parameters", %{conn: conn} do
@@ -722,19 +733,32 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all&session=#{foreign.id}")
 
-    view
-    |> element("#trace-here")
-    |> render_click()
+    assert_trace_here_drops_config(view)
+  end
 
-    view
-    |> element("#copy-session-modal-cancel")
-    |> render_click()
+  test "flashes when Trace on this node finds a stored config that no longer loads", %{
+    conn: conn
+  } do
+    foreign = insert_saved!(%{node: "worker@127.0.0.1"})
 
-    {path, flash} = assert_redirect(view)
-    active = Tracer.active()
-    assert active.config == nil
-    assert flash["error"] =~ "Parameters could not be copied"
-    assert path == ~p"/node/#{@node_name}/tracing/#{active.id}"
+    TraceSession
+    |> Repo.get!(foreign.id)
+    |> Ecto.Changeset.change(config: %{"module" => "Elixir.Date", "processes" => "everything"})
+    |> Repo.update!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all&session=#{foreign.id}")
+
+    assert_trace_here_drops_config(view)
+  end
+
+  test "keeps a reconfigured session's traces and totals visible", %{conn: conn} do
+    row = insert_saved!(%{status: :idle, stop_reason: nil, traces: 42})
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+
+    assert has_element?(view, "#history-#{row.id}", "42 traces")
+    assert has_element?(view, "#overview-totals")
+    refute has_element?(view, "#overview-idle")
   end
 
   test "flashes, drops the stale row and re-enables actions when Load finds no session", %{
@@ -747,7 +771,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     assert has_element?(view, "#session-count", "2")
 
-    {:ok, _deleted} = Tracer.delete(saved.id)
+    Repo.delete!(saved)
 
     view
     |> element("#load-session")
@@ -769,7 +793,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{saved.id}")
 
-    {:ok, _deleted} = Tracer.delete(saved.id)
+    Repo.delete!(saved)
 
     view
     |> element("#delete-session")
@@ -796,7 +820,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     assert has_element?(view, "#flash-error", "Node is unreachable.")
     refute has_element?(view, "#duplicate-session[disabled]")
-    assert Tracer.active().config == nil
+    assert Tracer.active() == nil
   end
 
   test "flashes when the node fails while resolving a duplicated session's pids", %{conn: conn} do
@@ -806,7 +830,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     refute has_element?(view, "#duplicate-session[disabled]")
   end
 
-  test "keeps duplicated parameters off a session that replaced the new one meanwhile", %{
+  test "keeps duplicated parameters off a session that replaces the new one meanwhile", %{
     conn: conn
   } do
     saved =
@@ -840,16 +864,9 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     :ok = :sys.resume(Tracer)
     {:ok, %{id: other_id}} = Task.await(other)
-    settle(view)
 
-    assert has_element?(
-             view,
-             "#flash-error",
-             "The session was reconfigured or replaced meanwhile."
-           )
-
-    refute has_element?(view, "#duplicate-session[disabled]")
-    assert has_element?(view, "#session-card[data-session-id='#{saved.id}']")
+    {path, _flash} = assert_redirect(view)
+    refute path == ~p"/node/#{@node_name}/tracing/#{other_id}"
     assert %{id: ^other_id, config: nil} = Tracer.active()
   end
 
@@ -1328,5 +1345,168 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     assert has_element?(view, "#active-session-tile")
     refute has_element?(view, "#delete-session")
+  end
+
+  test "lists an unloaded saved session as stopped once the Writer catches up", %{conn: conn} do
+    session = start!(%{}, save: true)
+    Writer.flush()
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Writer)
+    on_exit(fn -> :sys.resume(Writer) end)
+
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+
+    :ok = Tracer.close()
+
+    assert has_element?(view, "#history-#{session.id}")
+
+    :ok = :sys.resume(Writer)
+    Writer.flush()
+    settle(view)
+
+    assert has_element?(view, "#history-#{session.id}[data-tone=open]")
+  end
+
+  test "drops a saved session deleted from its own page", %{conn: conn} do
+    kept = insert_saved!()
+    deleted = insert_saved!()
+    view = open_sessions(conn)
+
+    assert has_element?(view, "#session-card[data-session-id='#{deleted.id}']")
+
+    page = open(conn, deleted.id)
+
+    page
+    |> element("#session-delete")
+    |> render_click()
+
+    page
+    |> element("#delete-session-modal-confirm")
+    |> render_click()
+
+    assert_redirect(page)
+    settle(view)
+
+    refute has_element?(view, "#history-#{deleted.id}")
+    assert has_element?(view, "#session-count", "1")
+    assert has_element?(view, "#session-card[data-session-id='#{kept.id}']")
+  end
+
+  test "drops the unload confirmation once another session replaces the active one", %{
+    conn: conn
+  } do
+    create!(save: false)
+    {:ok, _session} = configure()
+    view = open_sessions(conn)
+
+    view
+    |> element("#unload-session")
+    |> render_click()
+
+    assert has_element?(view, "#unload-session-modal")
+
+    %{id: replacement_id} = create!(save: false)
+    {:ok, _session} = configure()
+    settle(view)
+
+    refute has_element?(view, "#unload-session-modal")
+    assert %{id: ^replacement_id} = Tracer.active()
+  end
+
+  test "leaves a session that replaced the one being unloaded", %{conn: conn} do
+    create!(save: true)
+    {:ok, _session} = configure()
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Tracer)
+    other = Task.async(fn -> Tracer.create(:ui, save: false) end)
+    await_queued_creates(1)
+
+    view
+    |> element("#unload-session")
+    |> render_click()
+
+    :ok = :sys.resume(Tracer)
+    {:ok, %{id: other_id}} = Task.await(other)
+    settle(view)
+
+    assert has_element?(
+             view,
+             "#flash-error",
+             "The session was reconfigured or replaced meanwhile."
+           )
+
+    assert %{id: ^other_id} = Tracer.active()
+  end
+
+  test "keeps the active session when a duplicated session's pids cannot be resolved", %{
+    conn: conn
+  } do
+    %{id: active_id} = create!(save: true)
+    {:ok, _session} = configure()
+
+    view =
+      duplicate_with_failing_pid_resolve(conn, fn -> :erlang.error({:erpc, :noconnection}) end)
+
+    assert has_element?(view, "#flash-error", "Node is unreachable.")
+    assert %{id: ^active_id, config: %Config{}} = Tracer.active()
+    assert TraceSessionQueries.total_count(nil) == 2
+  end
+
+  test "keeps the tile picked while a load was pending selected and in its place", %{conn: conn} do
+    [oldest, middle, picked, loaded] = for _ <- 1..4, do: insert_saved!()
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{loaded.id}")
+
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#load-session")
+    |> render_click()
+
+    view
+    |> element("#history-#{picked.id}")
+    |> render_click()
+
+    :ok = :sys.resume(Tracer)
+    settle(view)
+
+    assert Tracer.active().id == loaded.id
+    assert tile_ids(view) == Enum.map([picked, middle, oldest], &"history-#{&1.id}")
+    assert has_element?(view, "#history-#{picked.id}[data-selected]")
+    assert has_element?(view, "#session-card[data-session-id='#{picked.id}']")
+  end
+
+  @tag capture_log: true
+  test "lists a session once when its broadcast follows a failed initial load", %{conn: conn} do
+    saved = insert_saved!(%{status: :running, stop_reason: nil})
+
+    :ok = Supervisor.terminate_child(Voyager.Services.Tracer.Supervisor, Tracer)
+    on_exit(fn -> Supervisor.restart_child(Voyager.Services.Tracer.Supervisor, Tracer) end)
+
+    view = open_sessions(conn)
+
+    assert has_element?(view, "#history-tiles #history-#{saved.id}")
+    assert has_element?(view, "#session-count", "1")
+
+    running = %Session{
+      id: saved.id,
+      origin: :ui,
+      created_at: DateTime.utc_now(),
+      save: true,
+      status: :running,
+      node: Node.self(),
+      config: Config.from_stored(saved.config),
+      started_at: saved.started_at,
+      run_started_at: saved.started_at,
+      runs: 1
+    }
+
+    send(view.pid, {:session_entries, running, []})
+
+    assert has_element?(view, "#active-session-tile[data-tone='running']")
+    refute has_element?(view, "#history-tiles #history-#{saved.id}")
+    assert has_element?(view, "#session-count", "1")
   end
 end

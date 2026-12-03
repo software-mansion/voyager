@@ -454,6 +454,20 @@ defmodule VoyagerWeb.TracingSessionLive do
     |> noreply()
   end
 
+  def handle_info({:session_deleted, id}, %{assigns: %{id: id, pending: pending}} = socket)
+      when pending != :delete do
+    socket
+    |> leave(:info, "The tracing session was deleted.")
+    |> noreply()
+  end
+
+  def handle_info({:session_closed, nil}, %{assigns: %{mode: mode}} = socket)
+      when mode != :saved do
+    socket
+    |> gone()
+    |> noreply()
+  end
+
   def handle_info({:session_activated, _other}, %{assigns: %{mode: mode}} = socket)
       when mode != :saved do
     socket

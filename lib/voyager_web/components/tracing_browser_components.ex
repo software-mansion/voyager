@@ -30,27 +30,21 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
         </span>
       </div>
       <div class="flex items-center gap-2">
-        <.tooltip :if={@busy?} id="create-session-tip" position="bottom">
+        <.tooltip id="create-session-tip" position="bottom">
           <button
             type="button"
             id="create-session"
-            aria-disabled="true"
+            phx-click={!@busy? && @on_create}
+            aria-disabled={@busy? && "true"}
+            disabled={@pending?}
             class="btn btn-primary btn-sm"
           >
             <.icon name="icon-plus" class="size-3.5" /> New session
           </button>
-          <:content>Stop the running session first</:content>
+          <:content>
+            {if @busy?, do: "Stop the running session first", else: "Create a tracing session"}
+          </:content>
         </.tooltip>
-        <button
-          :if={!@busy?}
-          type="button"
-          id="create-session"
-          phx-click={@on_create}
-          disabled={@pending?}
-          class="btn btn-primary btn-sm"
-        >
-          <.icon name="icon-plus" class="size-3.5" /> New session
-        </button>
       </div>
     </div>
     """
@@ -367,7 +361,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
         module: module,
         function: function,
         saved?: item_saved?(assigns.item),
-        ran?: assigns.item.status != :idle,
+        ran?: assigns.item.started_at != nil,
         chips:
           if(assigns.item.config,
             do: TracingComponents.config_chips(assigns.item.config),
@@ -1083,7 +1077,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   defp tile_state_label(_item), do: "Stopped"
 
-  defp tile_meta(%{status: :idle}), do: "not run yet"
+  defp tile_meta(%{started_at: nil}), do: "not run yet"
 
   defp tile_meta(%{traces: traces, runs: runs}) when runs > 1,
     do: "#{TracingComponents.count(traces, "trace", "traces")} · #{runs} runs"
