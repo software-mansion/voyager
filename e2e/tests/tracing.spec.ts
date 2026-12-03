@@ -9,6 +9,9 @@ const sel = {
   rows: '#session-log-rows tr[id^="entry-"]',
   liveBadge: '#session-log .badge-success',
   indicator: '#tracing-indicator',
+  back: '#session-header-back',
+  traceTimes: '#session-log-rows td[id$="-time"][phx-click]',
+  eventPanelClose: '#event-panel-close',
   search: '#log-search',
   setParameters: '#session-set-parameters',
   configModal: '#config-modal',
@@ -17,6 +20,17 @@ const sel = {
   configFunction: '#config_function',
   configArity: '#config_arity',
   configStart: '#config-start',
+  maxEvents: '#config_max_events',
+  sessionMfa: '#session-mfa',
+  moduleOptions: '#suggest-module-list [role=option]',
+  functionList: '#suggest-function-list',
+  lookupOption: '#suggest-function-list [phx-value-pick="lookup/1"]',
+  selectedProcesses: '#config_processes_pids',
+  configPids: '#config_pids',
+  processQuery: '#process_query',
+  processList: '#suggest-process-list',
+  processOptions: '#suggest-process-list [role=option]',
+  processChips: '#config-pids-chips li',
 };
 
 test.describe('TracingSessionLive', () => {
@@ -95,6 +109,121 @@ test.describe('TracingSessionLive', () => {
     await expect(page.locator(sel.stop)).toBeVisible();
   });
 
+  test('picks the top module and function suggestion with Enter', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+    await page.locator(sel.setParameters).click();
+
+    const module = page.locator(sel.configModule);
+    await module.pressSequentially('mock_tracee');
+    const topModule = page.locator(sel.moduleOptions).first();
+    await expect(topModule).toHaveAttribute('phx-value-pick', 'mock_tracee');
+    await expect(topModule).toHaveAttribute('aria-selected', 'true');
+    await expect(topModule.locator('kbd')).toBeVisible();
+    await module.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+    await expect(topModule).toBeVisible();
+    await module.press('Escape');
+    await expect(topModule).toBeHidden();
+    await module.press('ArrowDown');
+    await expect(topModule).toHaveAttribute('aria-selected', 'true');
+    await module.press('Enter');
+    await expect(module).toHaveValue('mock_tracee');
+    await expect(page.locator(sel.moduleOptions)).toHaveCount(0);
+    await expect(page.locator(sel.configModal)).toBeVisible();
+
+    const fn = page.locator(sel.configFunction);
+    const functions = page.locator(sel.functionList + ' [role=option]');
+    await fn.focus();
+    await expect(functions.first()).toBeVisible();
+    await expect(
+      page.locator(sel.functionList + ' [aria-selected=true]')
+    ).toHaveCount(0);
+    await fn.pressSequentially('lookup');
+    await expect(functions).toHaveCount(1);
+    await expect(page.locator(sel.lookupOption)).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    await fn.press('Enter');
+    await expect(fn).toHaveValue('lookup');
+    await expect(page.locator(sel.functionList)).toBeHidden();
+    await expect(page.locator(sel.configModal)).toBeVisible();
+
+    await fn.press('ArrowDown');
+    await expect(page.locator(sel.functionList)).toBeVisible();
+    await fn.press('Escape');
+    await expect(page.locator(sel.functionList)).toBeHidden();
+    await expect(page.locator(sel.configModal)).toBeVisible();
+    await fn.press('Enter');
+    await expect(page.locator(sel.configModal)).toBeHidden();
+    await expect(page.locator(sel.sessionMfa)).toContainText('lookup/1');
+  });
+
+  test('keeps a closed list closed when Enter fails to save', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+    await page.locator(sel.setParameters).click();
+
+    for (const limit of ['max_events', 'max_rate', 'max_time']) {
+      await page.locator(`#config_${limit}`).fill('');
+    }
+    const module = page.locator(sel.configModule);
+    await module.pressSequentially('mock_t');
+    await expect(page.locator(sel.moduleOptions).first()).toBeVisible();
+    await module.press('Escape');
+    await module.press('Enter');
+    await expect(page.locator(sel.maxEvents)).toHaveClass(/input-error/);
+    await expect(page.locator(sel.moduleOptions).first()).toBeHidden();
+    await module.press('Enter');
+    await expect(module).toHaveValue('mock_t');
+    await expect(page.locator(sel.configModal)).toBeVisible();
+  });
+
+  test('adds a process with Enter, which never saves the form', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+    await page.locator(sel.setParameters).click();
+
+    await page.locator(sel.configModule).pressSequentially('mock_tracee');
+    await expect(page.locator(sel.moduleOptions).first()).toBeVisible();
+    await page.locator(sel.selectedProcesses).check();
+    await expect(page.locator(sel.configPids)).toBeHidden();
+
+    const query = page.locator(sel.processQuery);
+    await query.pressSequentially('mock_');
+    await expect(page.locator(sel.processOptions).nth(1)).toBeVisible();
+    await expect(page.locator(sel.processList)).toBeInViewport({ ratio: 1 });
+    const options = page.locator(sel.processOptions);
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    const best = await options.first().boundingBox();
+    const second = await options.nth(1).boundingBox();
+    expect(best!.y).toBeGreaterThan(second!.y);
+    await query.press('ArrowUp');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await query.pressSequentially('ets_owner');
+    await expect(page.locator(sel.processOptions)).toHaveCount(1);
+    await query.press('Enter');
+    await expect(page.locator(sel.processChips)).toHaveCount(1);
+    await expect(query).toHaveValue('');
+    await expect(query).toBeFocused();
+
+    await query.press('Enter');
+    await expect(page.locator(sel.configModal)).toBeVisible();
+
+    await page.locator(sel.processChips).getByRole('button').click();
+    await expect(page.locator(sel.processChips)).toHaveCount(0);
+    await expect(page.locator(sel.configModal)).toBeVisible();
+  });
+
   test('aligns a row tooltip to the call / result column', async ({ page }) => {
     const id = rpc('mock_app_ctl trace_session [false]');
     await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
@@ -153,5 +282,76 @@ test.describe('TracingSessionLive', () => {
 
     await page.keyboard.press('/');
     await expect(page.locator(sel.search)).toHaveValue('/');
+  });
+
+  test('goes back to the page before, past every opened event', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_session [false]');
+    const processesUrl = `/node/${encodeURIComponent(NODE_NAME)}/processes`;
+    const sessionUrl = `/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`;
+    await page.goto(processesUrl);
+    await waitForLiveView(page);
+    await page.locator(sel.indicator).click();
+    await expect(page).toHaveURL(sessionUrl);
+
+    const times = page.locator(sel.traceTimes);
+    await expect(async () => {
+      expect(await times.count()).toBeGreaterThan(2);
+    }).toPass();
+    await page.locator(sel.stop).click();
+    await page.locator(sel.confirmStop).click();
+    await expect(page.locator(sel.resume)).toBeVisible();
+    await expect(page.locator(sel.rows, { hasText: 'Stopped' })).toBeVisible();
+
+    await times.last().click();
+    await expect(page).toHaveURL(/seq=/);
+    const opened = page.url();
+    await times.first().click();
+    await expect(page).not.toHaveURL(opened);
+    await expect(page).toHaveURL(/seq=/);
+    await times.first().click();
+    await expect(page).toHaveURL(sessionUrl);
+    await times.first().click();
+    await expect(page).toHaveURL(/seq=/);
+    await page.locator(sel.eventPanelClose).click();
+    await expect(page).toHaveURL(sessionUrl);
+    await times.first().click();
+    await expect(page).toHaveURL(/seq=/);
+
+    await page.locator(sel.back).click();
+    await expect(page).toHaveURL(processesUrl);
+  });
+
+  test('selects text in a row without opening its event', async ({ page }) => {
+    const id = rpc('mock_app_ctl trace_session [false]');
+    const sessionUrl = `/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`;
+    await page.goto(sessionUrl);
+    await waitForLiveView(page);
+
+    const term = page.locator(`${sel.rows} [id$="-term"]`).first();
+    await expect(term).toBeVisible();
+    await page.locator(sel.stop).click();
+    await page.locator(sel.confirmStop).click();
+    await expect(page.locator(sel.resume)).toBeVisible();
+    await expect(page.locator(sel.rows, { hasText: 'Stopped' })).toBeVisible();
+
+    const box = (await term.boundingBox())!;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(box.x + 2, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, y, { steps: 5 });
+    await page.mouse.up();
+    expect(
+      await page.evaluate(() => window.getSelection()!.toString())
+    ).not.toBe('');
+
+    // The server answers in order, so a click from the drag would be in the URL by now.
+    await page.locator(sel.search).fill('lookup');
+    await expect(page.locator('#log-footer')).toContainText('matches in');
+    await expect(page).toHaveURL(sessionUrl);
+
+    await term.click();
+    await expect(page).toHaveURL(/seq=/);
   });
 });

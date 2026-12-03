@@ -148,6 +148,25 @@ defmodule VoyagerWeb.CoreComponentsTest do
     end
   end
 
+  describe "input/1" do
+    test "turns the browser's completions off unless the caller sets them" do
+      html = render_component(&CoreComponents.input/1, id: "plain", name: "plain", value: "")
+
+      assert attr(html, "#plain", "autocomplete") == ["off"]
+      assert attr(html, "#plain", "spellcheck") == ["false"]
+
+      html =
+        render_component(&CoreComponents.input/1,
+          id: "email",
+          name: "email",
+          value: "",
+          autocomplete: "email"
+        )
+
+      assert attr(html, "#email", "autocomplete") == ["email"]
+    end
+  end
+
   describe "bytes/1" do
     test "shows the rounded size" do
       html = render_component(&CoreComponents.bytes/1, id: "mem", value: 8_736)

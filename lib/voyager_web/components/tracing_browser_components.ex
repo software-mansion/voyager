@@ -538,7 +538,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       <.overview_action
         :if={!@active? and @other_node?}
         id="trace-here"
-        icon="icon-copy"
+        icon="icon-copy-plus"
         label="Trace on this node"
         tip={
           if @busy?,
@@ -554,7 +554,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
         <.overview_action
           :if={@item.config != nil and !@other_node?}
           id="duplicate-session"
-          icon="icon-copy"
+          icon="icon-copy-plus"
           label="Duplicate session"
           tip={
             if @busy?,

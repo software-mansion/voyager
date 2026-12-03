@@ -71,6 +71,12 @@ defmodule Voyager.PidTest do
       assert Pid.format(pid, :local) == distribution(pid)
     end
 
+    test "shortens the start of a pid, as a search holds it" do
+      connect(@node)
+
+      assert Pid.format("<#{Pid.cached_node_id()}.4", :local) == "<0.4"
+    end
+
     test "leaves text that is not a pid unchanged" do
       connect(@node)
       not_pid = "<#{Pid.cached_node_id()}.not a pid>"

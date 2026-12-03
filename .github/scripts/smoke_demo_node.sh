@@ -17,5 +17,6 @@ export SECRET_KEY_BASE VOYAGER_VAULT_KEY
 peer = :sys.get_state(Voyager.Services.DemoNode).peer
 true = List.keymember?(:peer.call(peer, :application, :which_applications, []), :supervision_tree_demo, 0)
 true = is_reference(:peer.call(peer, :ets, :whereis, [:kv_set]))
+true = is_pid(:peer.call(peer, Process, :whereis, [TracingDemo.Emitter]))
 IO.puts("Demo node started from the release")
 '

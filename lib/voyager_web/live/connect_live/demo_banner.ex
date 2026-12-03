@@ -117,7 +117,7 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
   defp start_demo(%{assigns: %{disabled?: false, starting?: false}} = socket) do
     socket
     |> assign(:starting?, true)
-    |> start_async(:start_demo, &DemoNode.start/0)
+    |> start_async(:start_demo, fn -> DemoNode.start(:ui) end)
   end
 
   defp start_demo(socket), do: socket

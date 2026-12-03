@@ -79,7 +79,7 @@ defmodule Voyager.Pid do
 
   @doc """
   Formats a PID for display. Omitting the format uses `get_setting/0`.
-  `:local` shortens only the connected node's pids.
+  `:local` shortens only the connected node's pids, and the start of one as a search holds it.
 
       iex> Voyager.Pid.format("<123.23.423>", :distribution)
       "<123.23.423>"
@@ -136,7 +136,7 @@ defmodule Voyager.Pid do
   defp maybe_localize(pid_string, :local) do
     node_id = cached_node_id()
 
-    if node_id && Regex.match?(~r/^<\d+\.\d+\.\d+>$/, pid_string) do
+    if node_id && Regex.match?(~r/^<\d+\.[\d.]*>?$/, pid_string) do
       String.replace_prefix(pid_string, "<#{node_id}.", "<0.")
     else
       pid_string

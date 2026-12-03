@@ -41,7 +41,8 @@ defmodule Voyager.TraceToolCase do
   end
 
   # Other test modules leave their sessions active, and a running one cannot close.
-  defp reset_tracer do
+  @spec reset_tracer() :: :ok
+  def reset_tracer do
     Task.await(Task.async(&stop_running/0))
     Writer.flush()
     :ok = Tracer.close()

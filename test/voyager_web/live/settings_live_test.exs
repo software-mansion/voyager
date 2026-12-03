@@ -87,7 +87,7 @@ defmodule VoyagerWeb.SettingsLiveTest do
 
     test "offers a restart while the demo node runs, until it stops", %{conn: conn} do
       start_demo_node!()
-      {:ok, _params} = DemoNode.start()
+      {:ok, _params} = DemoNode.start(:ui)
 
       {:ok, view, _html} = live(conn, ~p"/settings")
       render_async(view)

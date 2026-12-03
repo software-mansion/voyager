@@ -12,6 +12,7 @@ defmodule Voyager.Services.DemoNode do
   alias Voyager.NodeSession
   alias Voyager.Queries.Connections, as: ConnectionQueries
   alias Voyager.Queries.SshConnections, as: SshConnectionQueries
+  alias Voyager.Services.Tracer
   alias Voyager.Settings
 
   require Logger
@@ -23,6 +24,14 @@ defmodule Voyager.Services.DemoNode do
   @node_name "#{@name}@#{@host}"
   @idle_timeout :timer.minutes(5)
   @load_timeout :timer.seconds(30)
+  @trace_attrs %{
+    module: "Elixir.TracingDemo.Signal",
+    function: "_",
+    processes: :all,
+    capture: :args,
+    max_time_ms: :timer.minutes(15),
+    return_trace: true
+  }
 
   @type params :: %{node_name: String.t(), cookie: String.t()}
   @type offer :: :hidden | :sticky | :dismissible
@@ -56,8 +65,9 @@ defmodule Voyager.Services.DemoNode do
   Boots a fresh demo node, replacing one already running, and returns its connect params.
   Blocks until the node is up.
   """
-  @spec start() :: {:ok, params()} | {:error, term()}
-  def start, do: GenServer.call(__MODULE__, :start, :infinity)
+  @spec start(Tracer.origin()) :: {:ok, params()} | {:error, term()}
+  def start(origin) when origin in [:ui, :mcp],
+    do: GenServer.call(__MODULE__, {:start, origin}, :infinity)
 
   @doc "Connects Voyager to the running demo node, without saving it as a connection."
   @spec connect() :: :ok | {:error, :not_started | term()}
@@ -88,13 +98,14 @@ defmodule Voyager.Services.DemoNode do
        peer: nil,
        node: nil,
        cookie: nil,
+       origin: nil,
        timer: nil,
        started_ms: nil
      }}
   end
 
   @impl GenServer
-  def handle_call(:start, _from, state) do
+  def handle_call({:start, origin}, _from, state) do
     state = stop_demo(state, :restarted)
     cookie = :crypto.strong_rand_bytes(32) |> Base.encode32(padding: false)
     boot_ms = System.monotonic_time(:millisecond)
@@ -114,6 +125,7 @@ defmodule Voyager.Services.DemoNode do
           | peer: peer,
             node: node,
             cookie: cookie,
+            origin: origin,
             timer: timer,
             started_ms: System.monotonic_time(:millisecond)
         }
@@ -147,6 +159,9 @@ defmodule Voyager.Services.DemoNode do
       measurements: %{time_to_connect_ms: since(state.started_ms)}
     )
 
+    origin = state.origin
+    Task.Supervisor.start_child(Voyager.TaskSupervisor, fn -> start_tracing(node, origin) end)
+
     {:noreply, %{state | timer: nil}}
   end
 
@@ -170,6 +185,34 @@ defmodule Voyager.Services.DemoNode do
   def handle_info(_msg, state), do: {:noreply, state}
 
   defp saved_connections?, do: ConnectionQueries.any?() or SshConnectionQueries.any?()
+
+  defp start_tracing(node, origin) do
+    if is_nil(Tracer.active()) do
+      with {:error, reason} <- Tracer.create_and_start(node, @trace_attrs, origin) do
+        Logger.warning("Demo tracing session failed to start: #{inspect(reason)}")
+      end
+    end
+  end
+
+  defp close_tracing(node) do
+    Phoenix.PubSub.subscribe(Voyager.PubSub, Tracer.session_topic())
+
+    with %{save: false, node: ^node} = session <- Tracer.active(),
+         :ok <- await_stopped(session) do
+      Tracer.close()
+    end
+  end
+
+  # Tracer.close/0 refuses a running session, and the demo's stops only once its node is gone.
+  defp await_stopped(%{status: :running, id: id}) do
+    receive do
+      {:session_updated, %{id: ^id, status: :stopped}} -> :ok
+    after
+      :timer.seconds(5) -> :timeout
+    end
+  end
+
+  defp await_stopped(_session), do: :ok
 
   defp boot_args do
     args =
@@ -257,8 +300,10 @@ defmodule Voyager.Services.DemoNode do
     )
 
     Phoenix.PubSub.broadcast(Voyager.PubSub, @pubsub_topic, {:demo_stopped, reason})
+    node = state.node
+    Task.Supervisor.start_child(Voyager.TaskSupervisor, fn -> close_tracing(node) end)
 
-    %{state | peer: nil, node: nil, cookie: nil, timer: nil, started_ms: nil}
+    %{state | peer: nil, node: nil, cookie: nil, origin: nil, timer: nil, started_ms: nil}
   end
 
   defp since(ms), do: System.monotonic_time(:millisecond) - ms

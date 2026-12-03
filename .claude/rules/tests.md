@@ -22,6 +22,8 @@ paths:
 
 - Assert the exact value that proves the behaviour (the field, status or error), so the defect
   cannot pass; check state before and after a transition
+- A function that reads typed text and the one that writes it back are a pair: one test sends
+  awkward values (quotes, escapes, whitespace, non-ASCII) through both and expects them unchanged
 - Don't assert on `hd(changeset.errors)` or query-param order; neither is ordered
 - Pull pure logic into a module and unit-test it directly instead of only through a LiveView
 
@@ -40,6 +42,6 @@ Use what `test/support/` has before writing a helper, and put new shared helpers
 
 - `Voyager.ErpcMock` (Mox, `test/test_helper.exs`) for remote calls
 - `ssh_server.ex`, `ssh_keys.ex` for SSH
-- `remote_fixture.ex`, `fixture_app.ex` for a real peer node; start one only when the test needs
-  real distribution
+- `erpc_case.ex` for a real peer node; use it only when the test needs real distribution
+- `remote_fixture.ex`, `fixture_app.ex` for a deterministic supervision tree
 - `mcp_case.ex` for MCP tools; `fakes.ex`, `ets_fakes.ex`

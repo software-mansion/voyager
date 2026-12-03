@@ -60,8 +60,6 @@ defmodule VoyagerWeb.SettingsLive.DistributionSettings do
               field={@form[:distribution_suffix]}
               type="text"
               placeholder="_dev"
-              autocomplete="off"
-              spellcheck="false"
               disabled={@locked? or @connected?}
               class="font-mono text-sm"
             />
