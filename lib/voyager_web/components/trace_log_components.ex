@@ -321,7 +321,11 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     assigns =
       assigns
       |> assign(:open?, assigns.seq != nil)
-      |> assign(:return_trace?, match?(%{config: %{return_trace: true}}, assigns.call.result))
+      |> assign(
+        :return_trace?,
+        match?(%{config: %{return_trace: true}}, assigns.call.result) and
+          call_event[:returns] != false
+      )
       |> assign(:call_event, call_event)
       |> assign(:outcome, outcome)
       |> assign(:event, event)

@@ -656,6 +656,7 @@ bound_records([Record | Rest], Budget, Truncated, Acc) ->
 -define(TRACE_NAMES_CAP, 1_000).
 -define(TRACE_MAX_SESSIONS, 5).
 -define(TRACE_MAX_PIDS, 100).
+-define(TRACE_RETURNS, '$voyager_returns').
 -define(TRACE_SPEC_FIELDS,
         [module, function, arity, processes, capture, scope, return_trace, match_spec]).
 -define(TRACE_LIMITS, [max_events, max_rate, max_time_ms]).
@@ -887,13 +888,12 @@ trace_match_spec(undefined, ReturnTrace) ->
 trace_match_spec(Encoded, ReturnTrace) ->
     maybe
         {ok, MatchSpec} ?= decode_atoms(Encoded),
-        false ?= refused_action([{Guards, Body} || {_Head, Guards, Body} <- MatchSpec],
-                                refused_actions(ReturnTrace)),
+        Clauses = [return_clause(Clause, ReturnTrace) || Clause <- MatchSpec],
+        false ?= refused_in(Clauses),
         %% `match_spec_test' runs the body here (`enable_trace' segfaults); `false' keeps it compile-only.
         {ok, _, _, _} ?=
-            erlang:match_spec_test([], [{H, [false | G], B} || {H, G, B} <- MatchSpec], trace),
-        {ok,
-         [{Head, Guards, Body ++ return_body(ReturnTrace)} || {Head, Guards, Body} <- MatchSpec]}
+            erlang:match_spec_test([], [{H, [false | G], B} || {_, {H, G, B}} <- Clauses], trace),
+        {ok, [{H, G, B ++ return_body(Returns)} || {Returns, {H, G, B}} <- Clauses]}
     else
         {value, Action} ->
             {error, {refused_action, Action}};
@@ -912,9 +912,13 @@ decode_atoms(Term) ->
             {error, Reason}
     end.
 
+%% Only the agent puts the mark of a returning call in a message, or a typed one would pair returns wrongly.
 decode_atom({'$voyager_atom', Name}) when is_binary(Name) ->
-    try
-        binary_to_existing_atom(Name)
+    try binary_to_existing_atom(Name) of
+        ?TRACE_RETURNS ->
+            throw({unknown_atom, Name});
+        Atom ->
+            Atom
     catch
         error:badarg ->
             throw({unknown_atom, Name})
@@ -928,9 +932,36 @@ decode_atom(Map) when is_map(Map) ->
 decode_atom(Term) ->
     Term.
 
+%% A clause traces returns when the session does or its own body asks, with either action.
+return_clause({Head, Guards, Body}, ReturnTrace) ->
+    {Asked, Kept} = take_return_actions(Body),
+    {ReturnTrace orelse Asked, {Head, Guards, Kept}}.
+
+%% Only a whole body term asks: nested in another term the action stays refused.
+take_return_actions([Action | Rest])
+    when Action =:= {return_trace}; Action =:= {exception_trace} ->
+    {_Asked, Kept} = take_return_actions(Rest),
+    {true, Kept};
+take_return_actions([Term | Rest]) ->
+    {Asked, Kept} = take_return_actions(Rest),
+    {Asked, [Term | Kept]};
+take_return_actions(Tail) ->
+    {false, Tail}.
+
+refused_in([{Returns, {_Head, Guards, Body}} | Rest]) ->
+    case refused_action({Guards, Body}, refused_actions(Returns)) of
+        false ->
+            refused_in(Rest);
+        Found ->
+            Found
+    end;
+refused_in([]) ->
+    false.
+
 %% `exception_trace' also closes a frame on a raise, so a call never stays open in Voyager.
+%% The message marks the call as one whose return will come; no clause that gets it has its own.
 return_body(true) ->
-    [{exception_trace}];
+    [{message, ?TRACE_RETURNS}, {exception_trace}];
 return_body(false) ->
     [].
 
@@ -1080,6 +1111,9 @@ tracer_receive(#tracer{budget = Budget} = T) ->
     receive
         {trace_ts, Pid, call, MFA, Ts} ->
             tracer_event(T, Pid, Ts, call_event(MFA, Budget));
+        {trace_ts, Pid, call, MFA, ?TRACE_RETURNS, Ts} ->
+            {CallMFA, Event} = call_event(MFA, Budget),
+            tracer_event(T, Pid, Ts, {CallMFA, Event#{returns => true}});
         {trace_ts, Pid, call, MFA, Message, Ts} ->
             {CallMFA, Event} = call_event(MFA, Budget),
             tracer_event(T, Pid, Ts, {CallMFA, with_message(Event, Message, Budget)});

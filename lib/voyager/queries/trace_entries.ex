@@ -113,7 +113,7 @@ defmodule Voyager.Queries.TraceEntries do
       e.pid == ^row.pid and e.module == ^row.module and e.function == ^row.function and
         e.arity == ^row.arity
     )
-    |> select([e], map(e, [:seq, :type]))
+    |> select([e], map(e, [:seq, :type, :returns]))
     |> in_window(row.session_id, opts)
   end
 
@@ -342,7 +342,7 @@ defmodule Voyager.Queries.TraceEntries do
           do: {field, StoredTerm.decode(bin)}
 
     row
-    |> Map.take([:truncated, :duration_us])
+    |> Map.take([:truncated, :duration_us, :returns])
     |> Map.reject(fn {_field, value} -> is_nil(value) end)
     |> Map.merge(terms)
     |> Map.merge(%{

@@ -627,7 +627,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     assert %{match_spec: [{[:"$1"], [], [:"$1"]}]} = Tracer.active().config
   end
 
-  test "locks Return values on while the match spec traces returns", %{conn: conn} do
+  test "locks Return values on while a match spec clause asks for returns", %{conn: conn} do
     %{id: id} = create!()
     {:ok, _session} = configure(%{processes: :all, pids: []})
     view = open(conn, id)
@@ -680,7 +680,8 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     settle(view)
 
-    assert %{return_trace: true, match_spec: [{:_, [], []}]} = Tracer.active().config
+    assert %{return_trace: true, match_spec: [{:_, [], [{:return_trace}]}]} =
+             Tracer.active().config
   end
 
   test "does not count a match spec syntax picked without a match spec as a change", %{
