@@ -445,6 +445,13 @@ defmodule VoyagerWeb.Components.Shell do
       path: "memory-allocators",
       label: "Memory Allocators",
       icon: "icon-memory-stick"
+    },
+    %{feature: :logs, path: "logs", label: "Logs", icon: "icon-scroll-text"},
+    %{
+      feature: :cluster_view,
+      path: "cluster-view",
+      label: "Cluster View",
+      icon: "icon-graph-star"
     }
   ]
 

@@ -66,6 +66,8 @@ defmodule VoyagerWeb.Router do
       live "/node/:node/ports", ComingSoon.PortsLive, :index
       live "/node/:node/charts", ComingSoon.ChartsLive, :index
       live "/node/:node/memory-allocators", ComingSoon.MemoryAllocatorsLive, :index
+      live "/node/:node/logs", ComingSoon.LogsLive, :index
+      live "/node/:node/cluster-view", ComingSoon.ClusterViewLive, :index
     end
   end
 
