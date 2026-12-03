@@ -463,14 +463,6 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> noreply()
   end
 
-  def handle_async(:load, {:ok, {:ok, %Session{id: id} = session}}, socket) do
-    socket
-    |> assign(:pending, nil)
-    |> apply_active_change(session)
-    |> update_selected_tile(id)
-    |> noreply()
-  end
-
   def handle_async(name, result, socket) when name in @actions do
     socket = assign(socket, :pending, nil)
 
@@ -569,11 +561,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp execute_confirmed(socket, {:copy, {config, other_node?}}, save?) do
     node = socket.assigns.session.node
 
-    run_action(socket, :copy, fn ->
-      with {:ok, session} <- Tracer.create(:ui, save: save?) do
-        copy_config_to_node(node, config, other_node?, session)
-      end
-    end)
+    run_action(socket, :copy, fn -> copy_session(node, config, other_node?, save?) end)
   end
 
   defp execute_confirmed(socket, {:stop, id}, _save?),
@@ -596,19 +584,21 @@ defmodule VoyagerWeb.TracingSessionsLive do
       else: execute_confirmed(socket, confirm, false)
   end
 
-  defp copy_config_to_node(_node, nil, _other_node?, session),
-    do: {:ok, session, :config_dropped}
+  defp copy_session(_node, nil, _other_node?, save?), do: create_without_config(save?)
 
   # Pid strings resolve on any node, so another node's would select unrelated processes.
-  defp copy_config_to_node(_node, %Config{processes: :pids}, true, session),
-    do: {:ok, session, :config_dropped}
+  defp copy_session(_node, %Config{processes: :pids}, true, save?),
+    do: create_without_config(save?)
 
-  defp copy_config_to_node(node, %Config{} = config, _other_node?, session) do
-    case Tracer.configure(node, Map.from_struct(config), :ui, session.id) do
-      {:ok, configured} -> {:ok, configured}
-      {:error, %Ecto.Changeset{}} -> {:ok, session, :config_dropped}
-      {:error, reason} -> {:error, reason}
+  defp copy_session(node, %Config{} = config, _other_node?, save?) do
+    case Tracer.create_configured(node, Map.from_struct(config), :ui, save: save?) do
+      {:error, %Ecto.Changeset{}} -> create_without_config(save?)
+      result -> result
     end
+  end
+
+  defp create_without_config(save?) do
+    with {:ok, session} <- Tracer.create(:ui, save: save?), do: {:ok, session, :config_dropped}
   end
 
   defp run_action(socket, name, fun) do
@@ -659,7 +649,10 @@ defmodule VoyagerWeb.TracingSessionsLive do
     assign(socket, :queued_active, session)
   end
 
-  defp queue_or_put_active(socket, %Session{} = session) do
+  defp queue_or_put_active(
+         %{assigns: %{active_session: %Session{id: id}}} = socket,
+         %Session{id: id} = session
+       ) do
     socket
     |> assign(:active_session, session)
     |> assign(:queued_active, nil)
@@ -667,6 +660,10 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> drop_stale_confirm(session)
     |> schedule_tick()
   end
+
+  # The view missed this session's activation, so history may still list its row.
+  defp queue_or_put_active(socket, %Session{} = session),
+    do: apply_active_change(socket, session)
 
   defp put_queued_active(%{assigns: %{queued_active: nil}} = socket), do: socket
 

@@ -1372,6 +1372,38 @@ defmodule Voyager.Services.TracerTest do
     assert %{id: ^id} = Tracer.active()
   end
 
+  test "creates a configured session at once", %{session: %{id: old_id}} do
+    attrs = %{module: "Elixir.Date", processes: "all", max_events: 1_000}
+
+    assert {:ok, %{id: id, origin: :ui, save: true, status: :idle, config: %Config{}}} =
+             Tracer.create_configured(Node.self(), attrs, :ui, save: true)
+
+    refute id == old_id
+    assert_receive {:session_activated, %{id: ^id, config: %Config{module: "Elixir.Date"}}}
+    assert_receive {:session_entries, %{id: ^id}, [%{seq: 0, kind: :configured, origin: :ui}]}
+    assert %{id: ^id, node: node} = Tracer.active()
+    assert node == Node.self()
+
+    Writer.flush()
+    assert %TraceSession{config: %{"module" => "Elixir.Date"}} = TraceSessionQueries.get(id)
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    assert {:error, :busy} = Tracer.create_configured(Node.self(), attrs, :ui, save: false)
+  end
+
+  test "keeps the previous session when creating a configured one fails", %{session: %{id: id}} do
+    attrs = %{module: "Elixir.Date", pids: ["<0.45.6>"], max_events: 1}
+
+    assert {:error, :noconnection} =
+             Tracer.create_configured(:other@nohost, attrs, :ui, save: true)
+
+    assert {:error, %Ecto.Changeset{}} =
+             Tracer.create_configured(Node.self(), %{}, :ui, save: true)
+
+    assert %{id: ^id} = Tracer.active()
+    assert TraceSessionQueries.total_count(nil) == 0
+  end
+
   test "emits telemetry without the traced function" do
     events = [
       [:voyager, :trace, :start],

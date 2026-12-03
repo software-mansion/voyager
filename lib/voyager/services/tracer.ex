@@ -83,6 +83,7 @@ defmodule Voyager.Services.Tracer do
             when is_tuple(request) and
                    elem(request, 0) in [
                      :create,
+                     :create_configured,
                      :create_and_start,
                      :load,
                      :close,
@@ -103,6 +104,21 @@ defmodule Voyager.Services.Tracer do
   @spec create(origin(), save: boolean()) :: {:ok, Session.t()} | {:error, :busy}
   def create(origin, opts \\ []) when origin in [:ui, :mcp],
     do: GenServer.call(__MODULE__, {:create, origin, Keyword.get(opts, :save, false)})
+
+  @doc """
+  Replaces the active session with a new one set to trace `node` with `attrs`, not started;
+  unsaved unless `save: true`. Selected pids are resolved on `node` in the caller. On any
+  failure the previous session stays active. Returns `{:error, :busy}` while one runs.
+  """
+  @spec create_configured(node(), map(), origin(), save: boolean()) ::
+          {:ok, Session.t()} | {:error, :busy | Ecto.Changeset.t() | term()}
+  def create_configured(node, attrs, origin, opts) when origin in [:ui, :mcp] do
+    with {:ok, config} <- attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
+         {:ok, _pids} <- resolve_pids(node, config) do
+      save = Keyword.get(opts, :save, false)
+      GenServer.call(__MODULE__, {:create_configured, origin, save, node, config})
+    end
+  end
 
   @doc """
   Replaces the active session with a new one tracing `node` with `attrs`, started; unsaved
@@ -392,6 +408,17 @@ defmodule Voyager.Services.Tracer do
     origin
     |> new_session(save)
     |> activate()
+  end
+
+  def handle_call({:create_configured, origin, save, node, config}, _from, state) do
+    prune_unconfigured(state.session)
+    session = %{new_session(origin, save) | node: node, config: config}
+    broadcast({:session_activated, session})
+
+    state =
+      append(%__MODULE__{session: session}, [Entry.configured(origin, node, config, nil)])
+
+    {:reply, {:ok, state.session}, state}
   end
 
   def handle_call({:create_and_start, origin, save, node, config, {spec, limits}}, _from, state) do
