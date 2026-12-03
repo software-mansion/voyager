@@ -475,25 +475,19 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> noreply()
   end
 
-  def handle_async(:overview, {:ok, {id, {:ok, data}}}, socket) do
-    if socket.assigns.selected_id == id do
-      socket
-      |> assign(:overview, AsyncResult.ok(data))
-      |> noreply()
-    else
-      {:noreply, socket}
-    end
+  def handle_async(:overview, {:ok, {id, result}}, %{assigns: %{selected_id: id}} = socket) do
+    data =
+      case result do
+        {:ok, data} -> data
+        {:error, :not_found} -> nil
+      end
+
+    socket
+    |> assign(:overview, AsyncResult.ok(data))
+    |> noreply()
   end
 
-  def handle_async(:overview, {:ok, {id, {:error, :not_found}}}, socket) do
-    if socket.assigns.selected_id == id do
-      socket
-      |> assign(:overview, AsyncResult.ok(nil))
-      |> noreply()
-    else
-      {:noreply, socket}
-    end
-  end
+  def handle_async(:overview, {:ok, {_stale_id, _result}}, socket), do: {:noreply, socket}
 
   def handle_async(:overview, {:exit, {:shutdown, :cancel}}, socket), do: {:noreply, socket}
 
@@ -974,13 +968,10 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   defp item_runtime_seconds(item, %{runs: [_ | _] = runs}, now) do
     total_ms =
-      Enum.reduce(runs, 0, fn run, acc ->
-        ms =
-          if run.reason == :running and match?(%Session{status: :running}, item),
-            do: max(DateTime.diff(now, run.started_at, :millisecond), 0),
-            else: run.duration_ms
-
-        acc + ms
+      Enum.sum_by(runs, fn run ->
+        if run.reason == :running and match?(%Session{status: :running}, item),
+          do: max(DateTime.diff(now, run.started_at, :millisecond), 0),
+          else: run.duration_ms
       end)
 
     div(total_ms, 1_000)
