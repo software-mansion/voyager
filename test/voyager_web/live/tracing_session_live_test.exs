@@ -368,16 +368,19 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> form("#config-form",
       config: %{
         module: "Date",
+        match_spec_enabled: "true",
         match_spec_syntax: "elixir",
         match_spec_source: "fun([Y]) -> ok end"
       }
     )
     |> render_change()
 
-    assert has_element?(view, "#config_match_spec_source.textarea-error")
+    assert has_element?(view, "#config-match-spec-frame.textarea-error")
 
     view
-    |> form("#config-form", config: %{match_spec_syntax: "erlang"})
+    |> form("#config-form",
+      config: %{match_spec_syntax: "erlang", match_spec_source: "fun([Y]) -> ok end"}
+    )
     |> put_submitter("#config-save")
     |> render_submit()
 
@@ -563,6 +566,103 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     refute has_element?(view, "#config-save.btn-success")
   end
 
+  test "turns a saved match spec off and on again without losing its text", %{conn: conn} do
+    %{id: id} = create!()
+    {:ok, _session} = configure(%{processes: :all, pids: []})
+    view = open(conn, id)
+
+    save = fn enabled ->
+      view
+      |> element("#session-edit")
+      |> render_click()
+
+      view
+      |> form("#config-form", config: %{match_spec_enabled: enabled})
+      |> put_submitter("#config-save")
+      |> render_submit()
+
+      settle(view)
+    end
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, "#config-match-spec-editor.hidden")
+    refute has_element?(view, "#config_match_spec_enabled[checked]")
+
+    view
+    |> form("#config-form",
+      config: %{
+        match_spec_enabled: "true",
+        match_spec_syntax: "elixir",
+        match_spec_source: "fn [d] -> d end"
+      }
+    )
+    |> put_submitter("#config-save")
+    |> render_submit()
+
+    settle(view)
+    assert has_element?(view, "#session-chip-match_spec")
+
+    save.("false")
+
+    refute has_element?(view, "#session-chip-match_spec")
+    assert %{match_spec_source: "fn [d] -> d end", match_spec: nil} = Tracer.active().config
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, "#config-match-spec-editor.hidden")
+    assert has_element?(view, "#config_match_spec_source", "fn [d] -> d end")
+
+    view
+    |> element("#config-cancel")
+    |> render_click()
+
+    save.("true")
+
+    assert has_element?(view, "#session-chip-match_spec")
+    assert %{match_spec: [{[:"$1"], [], [:"$1"]}]} = Tracer.active().config
+  end
+
+  test "locks Return values on while the match spec traces returns", %{conn: conn} do
+    %{id: id} = create!()
+    {:ok, _session} = configure(%{processes: :all, pids: []})
+    view = open(conn, id)
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    refute has_element?(view, "#config_return_trace[disabled]")
+
+    spec = %{match_spec_syntax: "elixir", match_spec_source: "fn _ -> return_trace() end"}
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "true"))
+    |> render_change()
+
+    assert has_element?(view, "#config_return_trace[checked][disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "false"))
+    |> render_change()
+
+    refute has_element?(view, "#config_return_trace[checked]")
+    refute has_element?(view, "#config_return_trace[disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "true"))
+    |> put_submitter("#config-save")
+    |> render_submit()
+
+    settle(view)
+
+    assert %{return_trace: true, match_spec: [{:_, [], []}]} = Tracer.active().config
+  end
+
   test "does not count a match spec syntax picked without a match spec as a change", %{
     conn: conn
   } do
@@ -578,7 +678,11 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> form("#config-form", config: %{match_spec_syntax: "erlang"})
     |> render_change()
 
-    assert has_element?(view, "#config_match_spec_source[placeholder^='fun(']")
+    assert has_element?(
+             view,
+             "#config-match-spec-editor[data-syntax=erlang][data-placeholder^='fun(']"
+           )
+
     refute has_element?(view, "#config-save.btn-success")
   end
 
@@ -606,6 +710,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
         module: "Date",
         function: "leap_year?",
         arity: "1",
+        match_spec_enabled: "true",
         match_spec_syntax: "elixir",
         match_spec_source: "fn [d] -> d end"
       }
@@ -615,7 +720,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     settle(view)
 
-    assert has_element?(view, "#config_match_spec_source.textarea-error")
+    assert has_element?(view, "#config-match-spec-frame.textarea-error")
     refute has_element?(view, "#config_module.input-error")
   end
 

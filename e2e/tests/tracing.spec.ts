@@ -31,6 +31,15 @@ const sel = {
   processList: '#suggest-process-list',
   processOptions: '#suggest-process-list [role=option]',
   processChips: '#config-pids-chips li',
+  configTitle: '#config-modal-title',
+  configSave: '#config-save',
+  returnTrace: '#config_return_trace',
+  matchSpecEnabled: '#config_match_spec_enabled',
+  matchSpecElixir: '#config_match_spec_syntax_elixir',
+  matchSpecEditor: '#config-match-spec-editor',
+  matchSpecText: '#config-match-spec-editor .cm-content',
+  matchSpecSource: '#config_match_spec_source',
+  matchSpecChip: '#session-chip-match_spec',
 };
 
 test.describe('TracingSessionLive', () => {
@@ -107,6 +116,39 @@ test.describe('TracingSessionLive', () => {
 
     await expect(page.locator(sel.configModal)).toBeHidden();
     await expect(page.locator(sel.stop)).toBeVisible();
+  });
+
+  test('highlights a typed match spec, locks Return values and saves it', async ({
+    page,
+  }) => {
+    const spec = 'fn [key] when key > 10 -> return_trace() end';
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+
+    await page.locator(sel.setParameters).click();
+    await page.locator(sel.configModule).fill('mock_tracee');
+    await page.locator(sel.configTitle).click();
+    await expect(page.locator(sel.matchSpecEditor)).toBeHidden();
+
+    await page.locator(sel.matchSpecEnabled).check();
+    await page.locator(sel.matchSpecElixir).check();
+    await page.locator(sel.matchSpecText).click();
+    await page.keyboard.insertText(spec);
+
+    await expect(page.locator(sel.matchSpecSource)).toHaveValue(spec);
+    await expect(
+      page.locator(`${sel.matchSpecText} span`, { hasText: /^fn$/ })
+    ).toBeVisible();
+    await expect(page.locator(sel.returnTrace)).toBeDisabled();
+    await expect(page.locator(sel.returnTrace)).toBeChecked();
+
+    await page.locator(sel.configSave).click();
+    await expect(page.locator(sel.configModal)).toBeHidden();
+    await expect(page.locator(sel.matchSpecChip)).toContainText(spec);
+
+    await page.locator('#session-edit').click();
+    await expect(page.locator(sel.matchSpecText)).toHaveText(spec);
   });
 
   test('picks the top module and function suggestion with Enter', async ({

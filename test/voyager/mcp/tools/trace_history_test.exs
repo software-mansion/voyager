@@ -112,10 +112,24 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
   end
 
   test "reports the match spec as typed, with its syntax" do
-    %{id: id} = configure(%{match_spec_source: "fn [d] -> d end", match_spec_syntax: :elixir})
+    %{id: id} =
+      configure(%{
+        match_spec_enabled: true,
+        match_spec_source: "fn [d] -> d end",
+        match_spec_syntax: :elixir
+      })
 
     assert %{"match_spec_source" => "fn [d] -> d end", "match_spec_syntax" => "elixir"} =
              history(%{"session_id" => id})
+  end
+
+  test "leaves out a match spec that is turned off" do
+    %{id: id} = configure(%{match_spec_source: "fn [d] -> d end", match_spec_syntax: :elixir})
+
+    report = history(%{"session_id" => id})
+
+    refute Map.has_key?(report, "match_spec_source")
+    refute Map.has_key?(report, "match_spec_syntax")
   end
 
   test "reports each run, with its config changes, and the last run's summary" do

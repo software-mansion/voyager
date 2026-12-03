@@ -38,6 +38,7 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
     %{id: id} =
       configure(%{
         max_events: 10,
+        match_spec_enabled: true,
         match_spec_source: "fn [d] -> d end",
         match_spec_syntax: :elixir
       })

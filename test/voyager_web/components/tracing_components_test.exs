@@ -68,7 +68,8 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
   test "config_table/1 and config_chips/1 show a match spec as typed and as a term" do
     config = %{
       @config
-      | match_spec_source: "fn [a] ->\n  a\nend",
+      | match_spec_enabled: true,
+        match_spec_source: "fn [a] ->\n  a\nend",
         match_spec_syntax: :elixir,
         match_spec: [{[:"$1"], [], [:"$1"]}]
     }
@@ -83,6 +84,17 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
            )
 
     refute Enum.any?(TracingComponents.config_chips(@config), &match?({:match_spec, _, _}, &1))
+  end
+
+  test "config_table/1 and config_chips/1 show a match spec that is turned off as none" do
+    off = %{@config | match_spec_source: "fn [a] -> a end", match_spec_syntax: :elixir}
+    on = %{off | match_spec_enabled: true, match_spec: [{[:"$1"], [], [:"$1"]}]}
+
+    html = render_component(&TracingComponents.config_table/1, config: off, previous: on)
+
+    assert changed(html) == ["Match spec fn [a] -> a end None"]
+    refute Enum.any?(rows(html), &String.starts_with?(&1, "As term"))
+    refute Enum.any?(TracingComponents.config_chips(off), &match?({:match_spec, _, _}, &1))
   end
 
   defp changes(assigns) do

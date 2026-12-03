@@ -190,6 +190,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
          %Config{module: module, function: function, arity: arity, return_trace: rt} = current
        ),
        do: %{
+         "match_spec_enabled" => current.match_spec_enabled,
          "match_spec_source" => current.match_spec_source,
          "match_spec_syntax" => current.match_spec_syntax
        }

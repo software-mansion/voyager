@@ -18,7 +18,12 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
           },
           %{processes: :new, function: "_", arity: nil, max_time_ms: 60_000},
           %{module: "calendar", function: "is_leap_year", max_events: 1},
-          %{match_spec_source: "fun([Y]) -> Y end", match_spec_syntax: :erlang, max_events: 1}
+          %{
+            match_spec_enabled: true,
+            match_spec_source: "fun([Y]) -> Y end",
+            match_spec_syntax: :erlang,
+            max_events: 1
+          }
         ] do
       current = config(attrs)
 
@@ -31,7 +36,12 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
 
   test "drops the match spec when the function changes" do
     current =
-      config(%{match_spec_source: "fn [y] -> y end", match_spec_syntax: :elixir, max_events: 1})
+      config(%{
+        match_spec_enabled: true,
+        match_spec_source: "fn [y] -> y end",
+        match_spec_syntax: :elixir,
+        max_events: 1
+      })
 
     changed = %{TraceForm.defaults(current) | "function" => "Date.utc_today/0"}
 
