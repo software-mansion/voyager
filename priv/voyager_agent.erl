@@ -889,8 +889,9 @@ trace_match_spec(Encoded, ReturnTrace) ->
     maybe
         {ok, MatchSpec} ?= decode_atoms(Encoded),
         Clauses = [return_clause(Clause, ReturnTrace) || Clause <- MatchSpec],
-        false ?= refused_action([{G, B} || {false, {_, G, B}} <- Clauses], refused_actions(false)),
-        false ?= refused_action([{G, B} || {true, {_, G, B}} <- Clauses], refused_actions(true)),
+        false ?= refused_action([{G, B} || {false, {_, G, B}} <- Clauses], ?TRACE_REFUSED_ACTIONS),
+        %% With `exception_trace', silenced calls grow a tail-recursive loop's stack and no limit fires.
+        false ?= refused_action([{G, B} || {true, {_, G, B}} <- Clauses], ?TRACE_RETURN_REFUSED_ACTIONS),
         %% `match_spec_test' runs the body here (`enable_trace' segfaults); `false' keeps it compile-only.
         {ok, _, _, _} ?=
             erlang:match_spec_test([], [{H, [false | G], B} || {_, {H, G, B}} <- Clauses], trace),
@@ -933,7 +934,6 @@ decode_atom(Map) when is_map(Map) ->
 decode_atom(Term) ->
     Term.
 
-%% A clause traces returns when the session does or its own body asks, with either action.
 return_clause({Head, Guards, Body}, ReturnTrace) ->
     {Asked, Kept} = take_return_actions(Body),
     {ReturnTrace orelse Asked, {Head, Guards, Kept}}.
@@ -955,12 +955,6 @@ return_body(true) ->
     [{message, ?TRACE_RETURNS}, {exception_trace}];
 return_body(false) ->
     [].
-
-%% With `exception_trace', silenced calls grow a tail-recursive loop's stack and no limit fires.
-refused_actions(true) ->
-    ?TRACE_RETURN_REFUSED_ACTIONS;
-refused_actions(false) ->
-    ?TRACE_REFUSED_ACTIONS.
 
 refused_action(Term, Refused) when is_tuple(Term), tuple_size(Term) > 0 ->
     case lists:member(element(1, Term), Refused) of

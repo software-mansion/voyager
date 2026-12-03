@@ -300,8 +300,7 @@ defmodule Voyager.Services.Tracer.Config do
 
   defp asks_returns?(body), do: Enum.any?(body, &(&1 in @return_actions))
 
-  # As the agent checks: a clause that traces returns takes no `message`, and a return action is
-  # one only as a whole body term.
+  # Mirrors the agent's check in trace_match_spec/2; the two must refuse the same specs.
   defp check_actions(spec, every_clause?) do
     Enum.find_value(spec, :ok, fn {head, guards, body} ->
       refused = Refusals.refused_actions(every_clause? or asks_returns?(body))
