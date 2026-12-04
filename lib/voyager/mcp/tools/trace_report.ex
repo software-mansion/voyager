@@ -73,6 +73,9 @@ defmodule Voyager.MCP.Tools.TraceReport do
 
   def start_error(:no_session), do: @no_session
 
+  def start_error({:unknown_atom, name} = reason) when is_binary(name),
+    do: "`match_spec` " <> Voyager.MatchSpec.format_error(reason)
+
   def start_error(reason), do: "Could not start tracing: #{inspect(reason)}"
 
   @spec other_node(node(), node()) :: String.t()
