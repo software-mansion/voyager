@@ -476,26 +476,31 @@ defmodule VoyagerWeb.TracingSessionsLive do
   end
 
   def handle_async(:overview, {:ok, {id, result}}, %{assigns: %{selected_id: id}} = socket) do
-    data =
+    overview =
       case result do
-        {:ok, data} -> data
-        {:error, :not_found} -> nil
+        {:ok, data} -> AsyncResult.ok(data)
+        {:error, :not_found} -> AsyncResult.failed(socket.assigns.overview, :not_found)
       end
 
     socket
-    |> assign(:overview, AsyncResult.ok(data))
+    |> assign(:overview, overview)
     |> noreply()
   end
 
   def handle_async(:overview, {:ok, {_stale_id, _result}}, socket), do: {:noreply, socket}
 
-  def handle_async(:overview, {:exit, {:shutdown, :cancel}}, socket), do: {:noreply, socket}
-
-  def handle_async(:overview, {:exit, reason}, socket) do
+  def handle_async(
+        :overview,
+        {:exit, reason},
+        %{assigns: %{overview: %AsyncResult{loading: true}}} = socket
+      ) do
     socket
     |> assign(:overview, AsyncResult.failed(socket.assigns.overview, reason))
     |> noreply()
   end
+
+  # cancel_async/2 keeps the task's ref, so its exit still arrives once nothing is loading.
+  def handle_async(:overview, {:exit, _reason}, socket), do: {:noreply, socket}
 
   def handle_async(name, {:ok, {:ok, %Session{id: id}}}, socket) when name in [:create, :copy] do
     socket
@@ -690,11 +695,17 @@ defmodule VoyagerWeb.TracingSessionsLive do
        when socket.assigns.selected_id == prev_id and prev_id != next_id,
        do: update_selected_tile(socket, next_id)
 
-  defp adjust_selection_after_active_change(socket, %Session{id: prev_id}, nil)
+  defp adjust_selection_after_active_change(socket, %Session{id: prev_id} = prev, nil)
        when socket.assigns.selected_id == prev_id do
-    if Map.has_key?(socket.assigns.history_by_id, prev_id),
-      do: socket,
-      else: resolve_selection(socket)
+    socket =
+      if Map.has_key?(socket.assigns.history_by_id, prev_id),
+        do: socket,
+        else: resolve_selection(socket)
+
+    # Only a Tracer restart closes a running session, and its overview is still the live one.
+    if prev.status == :running and socket.assigns.selected_id == prev_id,
+      do: fetch_overview(socket),
+      else: socket
   end
 
   defp adjust_selection_after_active_change(socket, _prev, _next), do: resolve_selection(socket)

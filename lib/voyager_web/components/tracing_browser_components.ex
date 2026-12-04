@@ -800,19 +800,16 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     max_count = segments |> Enum.flat_map(& &1.counts) |> Enum.max(fn -> 0 end)
     {unit_ms, unit} = rate_unit(max_count, bucket_ms)
     top = nice_ceil(max(max_count * unit_ms / bucket_ms, 1))
-
-    end_label =
-      if activity.live?,
-        do: "now",
-        else: activity.end_us |> DateTime.from_unix!(:microsecond) |> Formatters.format_time()
+    start_at = DateTime.from_unix!(first.start_us, :microsecond)
+    end_at = DateTime.from_unix!(activity.end_us, :microsecond)
+    dated? = Date.diff(end_at, start_at) != 0
 
     assigns =
       assign(assigns,
-        bars: activity_bars(activity, unit_ms, top),
+        bars: activity_bars(activity, unit_ms, top, dated?),
         top_label: "#{Formatters.format_integer(top)}#{unit}",
-        start_label:
-          first.start_us |> DateTime.from_unix!(:microsecond) |> Formatters.format_time(),
-        end_label: end_label,
+        start_label: activity_stamp(start_at, dated?),
+        end_label: if(activity.live?, do: "now", else: activity_stamp(end_at, dated?)),
         gap_labels?: Enum.count(segments, & &1.gap_before_ms) <= @max_labeled_gaps
       )
 
@@ -857,7 +854,10 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
               </span>
             <% end %>
           </div>
-          <div class="font-mono text-base-content/60 mt-1.5 flex justify-between text-xs tabular-nums">
+          <div
+            id="activity-range"
+            class="font-mono text-base-content/60 mt-1.5 flex justify-between text-xs tabular-nums"
+          >
             <span>{@start_label}</span>
             <span>{@end_label}</span>
           </div>
@@ -1158,7 +1158,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     round(step * base)
   end
 
-  defp activity_bars(%{segments: segments, bucket_ms: bucket_ms}, unit_ms, top) do
+  defp activity_bars(%{segments: segments, bucket_ms: bucket_ms}, unit_ms, top, dated?) do
     Enum.flat_map(segments, fn segment ->
       gap =
         if segment.gap_before_ms,
@@ -1175,7 +1175,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
           %{
             gap: nil,
             height: count * unit_ms / bucket_ms * 100 / top,
-            tip: activity_tip(at, bucket_ms, count)
+            tip: activity_tip(at, bucket_ms, count, dated?)
           }
         end)
 
@@ -1183,14 +1183,17 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     end)
   end
 
-  defp activity_tip(at, 1_000, count),
-    do: "#{Formatters.format_time(at)} · #{TracingComponents.count(count, "trace", "traces")}"
+  defp activity_tip(at, 1_000, count, dated?),
+    do: "#{activity_stamp(at, dated?)} · #{TracingComponents.count(count, "trace", "traces")}"
 
-  defp activity_tip(at, bucket_ms, count) do
+  defp activity_tip(at, bucket_ms, count, dated?) do
     stop_at = DateTime.add(at, bucket_ms, :millisecond)
 
-    "#{Formatters.format_time(at)}–#{Formatters.format_time(stop_at)} · #{TracingComponents.count(count, "trace", "traces")}"
+    "#{activity_stamp(at, dated?)}–#{activity_stamp(stop_at, dated?)} · #{TracingComponents.count(count, "trace", "traces")}"
   end
+
+  defp activity_stamp(at, false), do: Formatters.format_time(at)
+  defp activity_stamp(at, true), do: Calendar.strftime(at, "%-d %b %H:%M:%S")
 
   defp run_tone(:running), do: :running
   defp run_tone(reason), do: TracingComponents.reason_tone(reason)

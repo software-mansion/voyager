@@ -3,13 +3,15 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
   import Phoenix.LiveViewTest
 
+  alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
+  alias Voyager.Services.Tracer.Session
   alias Voyager.Services.Tracer.Summary
   alias VoyagerWeb.Components.TracingBrowserComponents
 
   @item %{config: %Config{module: "Elixir.Date", function: "_", arity: nil, max_events: 100}}
 
-  defp render_charts(overview) do
+  defp render_charts(overview, item \\ @item) do
     overview =
       Map.merge(
         %{runs: [], activity: nil, summary: %Summary{}, last_run_summary: %Summary{}},
@@ -18,7 +20,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     html =
       render_component(&TracingBrowserComponents.overview_charts/1,
-        item: @item,
+        item: item,
         overview: overview
       )
 
@@ -36,6 +38,32 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
   end
 
   defp pids(count), do: for(idx <- 1..count, do: :erlang.list_to_pid(~c"<0.#{idx}.0>"))
+
+  defp titles(html, selector),
+    do: html |> LazyHTML.query(selector) |> LazyHTML.attribute("title")
+
+  defp run(index) do
+    %{
+      index: index,
+      origin: :ui,
+      duration_ms: 1_000,
+      traces: 1,
+      reason: :stopped,
+      config: @item.config,
+      previous_config: nil
+    }
+  end
+
+  defp activity(start_at, bucket_ms, counts, live? \\ false) do
+    start_us = DateTime.to_unix(start_at, :microsecond)
+
+    %{
+      bucket_ms: bucket_ms,
+      live?: live?,
+      segments: [%{start_us: start_us, counts: counts, gap_before_ms: nil}],
+      end_us: start_us + length(counts) * bucket_ms * 1_000
+    }
+  end
 
   test "overview_charts/1 scales the function bars to the others row when it is the largest" do
     functions =
@@ -87,5 +115,82 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(html, "#outcome-processes") == "5,001+"
     assert text(html, "#overview-functions") =~ "others (4,996+) 19,995"
+  end
+
+  test "overview_charts/1 dates the activity labels once the slices cross a day" do
+    same_day = render_charts(%{activity: activity(~U[2026-11-09 10:00:00Z], 2_000, [1, 0])})
+
+    assert text(same_day, "#activity-range") == "10:00:00 10:00:04"
+
+    assert titles(same_day, "#overview-activity [title]") ==
+             ["10:00:00–10:00:02 · 1 trace", "10:00:02–10:00:04 · 0 traces"]
+
+    days = render_charts(%{activity: activity(~U[2026-11-09 23:10:00Z], 86_400_000, [2, 1])})
+
+    assert text(days, "#activity-range") == "9 Nov 23:10:00 11 Nov 23:10:00"
+
+    assert titles(days, "#overview-activity [title]") == [
+             "9 Nov 23:10:00–10 Nov 23:10:00 · 2 traces",
+             "10 Nov 23:10:00–11 Nov 23:10:00 · 1 trace"
+           ]
+  end
+
+  test "overview_charts/1 ends a running session's activity at now" do
+    counts = List.duplicate(0, 59) ++ [3]
+    html = render_charts(%{activity: activity(~U[2026-11-09 10:00:00Z], 1_000, counts, true)})
+
+    assert text(html, "#overview-activity") =~ "last 1m · 1s slices"
+    assert text(html, "#activity-range") == "10:00:00 now"
+    assert List.last(titles(html, "#overview-activity [title]")) == "10:00:59 · 3 traces"
+  end
+
+  test "overview_charts/1 scopes an unsaved session's activity to the traces it kept" do
+    unsaved = %Session{
+      id: -1,
+      origin: :ui,
+      created_at: ~U[2026-11-09 10:00:00Z],
+      save: false,
+      config: @item.config
+    }
+
+    kept = Tracer.kept_traces()
+
+    empty = render_charts(%{}, unsaved)
+
+    assert text(empty, "#overview-activity") == "Activity newest #{kept} No traces captured"
+    assert text(render_charts(%{}), "#overview-activity") =~ "traces over all runs"
+
+    capped =
+      render_charts(
+        %{runs: [run(1), run(2)], activity: activity(~U[2026-11-09 10:00:00Z], 1_000, [1])},
+        unsaved
+      )
+
+    assert text(capped, "#overview-activity") =~
+             "newest #{kept} · latest 1 of 2 runs · 1s slices"
+  end
+
+  test "overview_charts/1 lists returns and exceptions only when they were traced" do
+    calls_only = render_charts(%{summary: %Summary{calls: 2}})
+
+    assert text(calls_only, "#overview-outcome") =~ "Calls 2 Returns not traced"
+    refute text(calls_only, "#overview-outcome") =~ "Exceptions"
+
+    traced = render_charts(%{summary: %Summary{calls: 2, returns: 1, exceptions: 1}})
+
+    assert text(traced, "#overview-outcome") =~ "Calls 2 Returns 1 Exceptions 1"
+    refute text(traced, "#overview-outcome") =~ "not traced"
+  end
+
+  test "overview_charts/1 names the module of functions from several modules" do
+    one_module = %{{Date, :leap_year?, 1} => 2, {Date, :utc_today, 0} => 1}
+    html = render_charts(%{summary: %Summary{calls: 3, functions: one_module}})
+
+    assert titles(html, "#overview-functions [title]") == ["leap_year?/1", "utc_today/0"]
+
+    two_modules = %{{Date, :leap_year?, 1} => 2, {Time, :utc_now, 0} => 1}
+    html = render_charts(%{summary: %Summary{calls: 3, functions: two_modules}})
+
+    assert titles(html, "#overview-functions [title]") == ["Date.leap_year?/1", "Time.utc_now/0"]
   end
 end

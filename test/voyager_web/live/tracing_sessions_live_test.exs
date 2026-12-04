@@ -55,6 +55,11 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     end
   end
 
+  defp await_queued(pid, count) do
+    {:message_queue_len, queued} = Process.info(pid, :message_queue_len)
+    if queued < count, do: await_queued(pid, count)
+  end
+
   defp insert_saved!(overrides \\ %{}) do
     config =
       Map.get(overrides, :config, %Config{
@@ -1431,6 +1436,74 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     refute has_element?(view, "#overview-error")
     assert has_element?(view, "#overview-runs", "1 run")
+  end
+
+  test "flags the overview of a session that is gone", %{conn: conn} do
+    saved = insert_saved!()
+    other = insert_saved!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    Repo.delete!(saved)
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#overview-error")
+    refute has_element?(view, "#overview-loading")
+    refute has_element?(view, "#overview-runs")
+  end
+
+  @tag capture_log: true
+  test "drops an overview failure that lands after the selection left for an unstarted session",
+       %{conn: conn} do
+    saved = insert_saved!()
+    other = insert_saved!()
+
+    idle =
+      %{status: :idle, stop_reason: nil, runs: 0, traces: 0}
+      |> insert_saved!()
+      |> Ecto.Changeset.change(started_at: nil, stopped_at: nil)
+      |> Repo.update!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    :ok = :sys.suspend(view.pid)
+    send(view.pid, {:session_deleted, saved.id})
+    fail_queued_overview()
+    await_queued(view.pid, 2)
+    :ok = :sys.resume(view.pid)
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#session-card[data-session-id='#{idle.id}']")
+    assert has_element?(view, "#overview-idle")
+    refute has_element?(view, "#overview-error")
+  end
+
+  @tag capture_log: true
+  test "redraws a running session's charts once a Tracer restart interrupts it", %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-run-1", "Running")
+    assert has_element?(view, "#overview-activity", "last 1m")
+
+    restart_tracer!()
+    render_async(view)
+
+    assert has_element?(view, "#overview-run-1", "Voyager restarted during the run")
+    refute has_element?(view, "#overview-run-1", "Running")
+    refute has_element?(view, "#overview-activity", "last 1m")
+    refute has_element?(view, "#overview-error")
   end
 
   test "keeps an active unconfigured saved session loaded and deletes it when unloaded", %{
