@@ -158,7 +158,7 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     assert %{"sessions" => [%{"session_id" => ^id, "runs" => 2}]} = history(%{})
   end
 
-  test "reports a run without a match spec as such once the session has one" do
+  test "reports a run's match spec, or its lack, against the session's current one" do
     %{id: id} = configure(%{max_events: 2})
     {:ok, _session} = Tracer.start(:ui)
     trace_calls(1)
@@ -170,6 +170,14 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
 
     assert %{"runs" => [%{"config" => config}]} = history(%{"session_id" => id})
     assert config == %{"match_spec_source" => nil, "match_spec_syntax" => nil}
+
+    {:ok, _session} = Tracer.start(:ui)
+    trace_calls(1)
+    assert_receive {:session_entries, %{status: :stopped, traces: 4}, _entries}
+    {:ok, _session} = Tracer.configure(node(), config_attrs(%{max_events: 2}), :ui)
+
+    assert %{"runs" => [_first, %{"config" => config}]} = history(%{"session_id" => id})
+    assert config == %{"match_spec_source" => "fn [d] -> d end", "match_spec_syntax" => "elixir"}
   end
 
   test "searches a session's events, newest first, past the cursor" do
