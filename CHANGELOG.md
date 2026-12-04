@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.3.0-rc.0 (2026-12-04)
+
+#### Features
+
+* Tracing: a Tracing page under Inspect listing tracing sessions, with the active session pinned, paged history, a node filter, and save, replace, stop and delete actions in [#300](https://github.com/software-mansion/voyager/pull/300), [#305](https://github.com/software-mansion/voyager/pull/305), [#318](https://github.com/software-mansion/voyager/pull/318), [#365](https://github.com/software-mansion/voyager/pull/365), [#366](https://github.com/software-mansion/voyager/pull/366), [#367](https://github.com/software-mansion/voyager/pull/367)
+* Tracing session page with run controls, live stats (events, rate sparkline, dropped events, auto-stop countdown, storage) and a streamed event log, with pause and search (`/`) in [#350](https://github.com/software-mansion/voyager/pull/350), [#351](https://github.com/software-mansion/voyager/pull/351), [#352](https://github.com/software-mansion/voyager/pull/352), [#353](https://github.com/software-mansion/voyager/pull/353), [#354](https://github.com/software-mansion/voyager/pull/354), [#355](https://github.com/software-mansion/voyager/pull/355)
+* Run, Activity, Outcome and Top functions charts in the tracing session overview in [#413](https://github.com/software-mansion/voyager/pull/413)
+* Set and edit a tracing session's parameters, with module, function and process suggestions in [#322](https://github.com/software-mansion/voyager/pull/322), [#378](https://github.com/software-mansion/voyager/pull/378), [#407](https://github.com/software-mansion/voyager/pull/407)
+* Match spec input in the tracing session parameters in [#384](https://github.com/software-mansion/voyager/pull/384), [#414](https://github.com/software-mansion/voyager/pull/414)
+* Trace event details panel showing the call an event belongs to and its outcome in [#396](https://github.com/software-mansion/voyager/pull/396)
+* Active tracing session indicator in the top bar in [#338](https://github.com/software-mansion/voyager/pull/338)
+* Trace storage limit setting in Settings in [#379](https://github.com/software-mansion/voyager/pull/379)
+* Set up with AI and Analyze with AI buttons on the tracing session page, copying a prompt for the MCP tools in [#415](https://github.com/software-mansion/voyager/pull/415)
+* MCP tools for tracing: `create_trace_session`, `trace_history`, `trace_start`, `trace_stop` and `trace_watch` in [#343](https://github.com/software-mansion/voyager/pull/343), [#360](https://github.com/software-mansion/voyager/pull/360), [#361](https://github.com/software-mansion/voyager/pull/361), [#363](https://github.com/software-mansion/voyager/pull/363)
+* MCP tools to list saved connections and connect to a node; secrets are never passed through the agent in [#326](https://github.com/software-mansion/voyager/pull/326)
+* MCP tool to look up modules and functions on the connected node in [#323](https://github.com/software-mansion/voyager/pull/323)
+* One-click MCP server setup in Settings for Cursor, Claude Code, VS Code / Copilot, Copilot CLI, Zed, Antigravity, Codex and opencode in [#375](https://github.com/software-mansion/voyager/pull/375)
+* Demo node to connect to, also startable from an MCP tool, with a tracing session running on it in [#377](https://github.com/software-mansion/voyager/pull/377), [#381](https://github.com/software-mansion/voyager/pull/381), [#406](https://github.com/software-mansion/voyager/pull/406)
+* Display values in Erlang syntax, with an Auto / Elixir / Erlang setting in [#308](https://github.com/software-mansion/voyager/pull/308)
+* Keep running in the background after the window is closed, behind a menu bar icon on macOS and a tray icon on Linux in [#288](https://github.com/software-mansion/voyager/pull/288), [#289](https://github.com/software-mansion/voyager/pull/289)
+* SSH key-file authentication with a file path picker in [#304](https://github.com/software-mansion/voyager/pull/304), [#307](https://github.com/software-mansion/voyager/pull/307)
+* OpenSSH passphrase-protected keys in [#331](https://github.com/software-mansion/voyager/pull/331)
+* Custom SSH agent socket path for agent authentication in [#330](https://github.com/software-mansion/voyager/pull/330)
+* Import hosts from `~/.ssh/config` into the connect form, and an MCP tool to list them in [#336](https://github.com/software-mansion/voyager/pull/336), [#344](https://github.com/software-mansion/voyager/pull/344), [#348](https://github.com/software-mansion/voyager/pull/348)
+
+#### Enhancements
+
+* Verify SSH host keys and prompt before trusting a new host in [#332](https://github.com/software-mansion/voyager/pull/332)
+* Warn about a changed SSH host key in a modal and offer to remove the old key in [#346](https://github.com/software-mansion/voyager/pull/346)
+* SSH keepalive in [#312](https://github.com/software-mansion/voyager/pull/312)
+* Monitors and Monitored by in the supervision tree details panel in [#319](https://github.com/software-mansion/voyager/pull/319)
+* Back arrow on the process info, ETS table and supervision tree pages in [#333](https://github.com/software-mansion/voyager/pull/333)
+* Point ETS search to the MCP server, with a Copy search prompt button on the ETS contents page in [#395](https://github.com/software-mansion/voyager/pull/395)
+* Connected label shows the connector ("Connected via SSH" / "Connected directly") in [#310](https://github.com/software-mansion/voyager/pull/310)
+* Higher-contrast light theme in [#397](https://github.com/software-mansion/voyager/pull/397)
+* Logs and Cluster View coming-soon pages in [#409](https://github.com/software-mansion/voyager/pull/409)
+* Menu bar tray panel animations and closing on a click outside it or on its icon in [#364](https://github.com/software-mansion/voyager/pull/364)
+* Turn off browser autocomplete and spellcheck on text inputs in [#408](https://github.com/software-mansion/voyager/pull/408)
+
+#### Bug fixes
+
+* Accept only an MFA from `$initial_call` as a tracing process label, so a traced process can't inject arbitrary or oversized text into trace events in [#398](https://github.com/software-mansion/voyager/pull/398)
+* Replace Cloak with a built-in AES-256-GCM type for saved secrets; the connect page warns when saved secrets can't be decrypted in [#337](https://github.com/software-mansion/voyager/pull/337)
+
+#### Dependencies
+
+* Erlang/OTP 29.1.3, Tauri 2.12.7
+
 ## 0.2.2 (2026-11-30)
 
 #### Dependencies
