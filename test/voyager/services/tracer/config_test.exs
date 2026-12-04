@@ -106,6 +106,16 @@ defmodule Voyager.Services.Tracer.ConfigTest do
              errors(match_spec("[{'_', [], []}]", :elixir))
   end
 
+  test "refuses a long comment-only match spec without raising" do
+    for source <- [
+          String.duplicate("#", 5000) <> "x",
+          "#" <> String.duplicate(" ", 20_000) <> "x"
+        ] do
+      assert %{match_spec_source: ["longer than 4096 bytes"]} =
+               errors(match_spec(source, :elixir))
+    end
+  end
+
   test "refuses a match spec whose clause heads all miss the arity" do
     assert %{match_spec_source: ["no clause matches arity 1"]} =
              errors(match_spec("fn [a, _] -> a end", :elixir))

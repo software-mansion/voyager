@@ -312,7 +312,7 @@ defmodule Voyager.Services.Tracer.Config do
 
   # The other syntax's keyword would get a parse error about this syntax's grammar instead.
   defp check_syntax(source, syntax) do
-    case {syntax, Regex.run(~r/^(?:\s|[#%][^\n]*)*(fn|fun)\b/, source, capture: :all_but_first)} do
+    case {syntax, Regex.run(~r/^(?:\s|[#%][^\n]*)*+(fn|fun)\b/, source, capture: :all_but_first)} do
       {:elixir, ["fun"]} -> {:error, {:other_syntax, :erlang}}
       {:erlang, ["fn"]} -> {:error, {:other_syntax, :elixir}}
       _keyword -> :ok
