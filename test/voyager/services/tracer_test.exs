@@ -661,8 +661,14 @@ defmodule Voyager.Services.TracerTest do
           traced(
             save,
             [
-              Map.merge(event, %{type: :call, at: 10, args: [~D[2024-01-01]]}),
-              Map.merge(event, %{type: :call, at: 12, args: [1], mfa: {Date, :new, 3}}),
+              Map.merge(event, %{type: :call, returns: true, at: 10, args: [~D[2024-01-01]]}),
+              Map.merge(event, %{
+                type: :call,
+                returns: true,
+                at: 12,
+                args: [1],
+                mfa: {Date, :new, 3}
+              }),
               Map.merge(event, %{type: :return, at: 25, value: true})
             ],
             %{return_trace: true}
@@ -673,6 +679,27 @@ defmodule Voyager.Services.TracerTest do
         assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, ret.seq)
         assert Tracer.find_call(id, 0) == {:error, :not_found}
         assert Tracer.find_call(id, ret.seq + 100) == {:error, :not_found}
+      end
+
+      test "finds a call past a nested one that traces no return", %{save: save} do
+        event = %{pid: self(), process: nil, mfa: {Date, :leap_year?, 1}}
+
+        {id, [call, nested, ret]} =
+          traced(
+            save,
+            [
+              Map.merge(event, %{type: :call, returns: true, at: 10}),
+              Map.merge(event, %{type: :call, at: 12}),
+              Map.merge(event, %{type: :return, at: 25, value: true})
+            ],
+            %{return_trace: true}
+          )
+
+        assert nested.returns == false
+        refute Map.has_key?(call, :returns)
+        assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, call.seq)
+        assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, ret.seq)
+        assert {:ok, %{call_event: ^nested, outcome: nil}} = Tracer.find_call(id, nested.seq)
       end
 
       test "finds a call with the config that traced it", %{save: save} do
@@ -715,7 +742,7 @@ defmodule Voyager.Services.TracerTest do
   test "finds a saved call across a recursion deeper than memory keeps" do
     event = %{pid: self(), process: nil, mfa: {Date, :leap_year?, 1}}
     depth = Tracer.kept_traces() + 1
-    calls = for at <- 1..depth, do: Map.merge(event, %{type: :call, at: at})
+    calls = for at <- 1..depth, do: Map.merge(event, %{type: :call, returns: true, at: at})
 
     returns =
       for at <- 1..depth, do: Map.merge(event, %{type: :return, at: depth + at, value: at})

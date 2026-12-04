@@ -30,6 +30,7 @@ import { toggleSidebar } from './sidebar';
 import NumberStepper from './hooks/number_stepper';
 import DetailsPanelResize from './hooks/details_panel_resize';
 import TableSettings from './hooks/table_settings';
+import CodeEditor from './hooks/code_editor';
 
 const csrfToken = document
   .querySelector("meta[name='csrf-token']")
@@ -43,6 +44,7 @@ const liveSocket = new LiveSocket('/live', Socket, {
     NumberStepper,
     DetailsPanelResize,
     TableSettings,
+    CodeEditor,
     ...colocatedHooks,
   },
 });

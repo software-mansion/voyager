@@ -113,7 +113,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
     %{
       "function" => function_name(config),
       "capture_args" => config.capture == :args,
-      "return_trace" => config.return_trace,
+      "return_trace" => return_trace(config),
       "max_events" => config.max_events,
       "max_time_ms" => config.max_time_ms,
       "max_rate" => config.max_rate,
@@ -141,7 +141,8 @@ defmodule Voyager.MCP.Tools.TraceForm do
   @doc """
   The validated `Config` attrs of an accepted form. What the form cannot show (`budget`,
   `:existing` processes) keeps `current`'s value while its field is left as `defaults/1`
-  prefilled it.
+  prefilled it. The match spec stays on while the function and `return_trace` stay the same,
+  and is turned off, keeping its text, when they change.
   """
   @spec config_attrs(term(), Config.t()) ::
           {:ok, map()} | {:error, String.t() | Ecto.Changeset.t()}
@@ -164,6 +165,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "max_rate" => content["max_rate"],
           "max_time_ms" => content["max_time_ms"]
         })
+        |> then(&Map.merge(&1, kept_match_spec(&1, current)))
 
       with {:ok, _config} <-
              attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
@@ -183,6 +185,25 @@ defmodule Voyager.MCP.Tools.TraceForm do
     end)
     |> Enum.map_join("; ", fn {field, messages} -> "#{field} #{Enum.join(messages, ", ")}" end)
   end
+
+  defp kept_match_spec(attrs, current) do
+    unchanged? =
+      attrs["return_trace"] == return_trace(current) and
+        Enum.all?(
+          ~w(module function arity)a,
+          &(attrs[Atom.to_string(&1)] == Map.get(current, &1))
+        )
+
+    %{
+      "match_spec_enabled" => current.match_spec_enabled and unchanged?,
+      "match_spec_source" => current.match_spec_source,
+      "match_spec_syntax" => current.match_spec_syntax
+    }
+  end
+
+  # The user's choice; a match spec clause that asks for returns turns `return_trace` on by itself.
+  defp return_trace(%Config{} = config),
+    do: config.return_trace and not Config.match_spec_return_trace?(config)
 
   defp limit(default, title),
     do: property("integer", default, %{"title" => title, "minimum" => 1})

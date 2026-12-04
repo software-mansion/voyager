@@ -18,6 +18,13 @@ defmodule Voyager.Services.Tracer.SearchTest do
                  "<0.1.0> my_server 'Elixir.Date':'leap_year?'/1 true"
     end
 
+    test "holds a call's match spec message" do
+      text = Search.text(Map.put(@entry, :message, {:data, 1}))
+
+      assert text =~ "{:data, 1}"
+      assert text =~ "{data, 1}"
+    end
+
     test "matches a term copied from a row in Erlang syntax" do
       text = Search.text(Map.put(@entry, :args, [{:ok, "voyager", %{a: 1}}]))
 
