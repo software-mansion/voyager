@@ -414,6 +414,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
       id="session-params"
       position="bottom"
       class="mt-1.5 flex w-fit min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1.5"
+      tip_class="max-w-xl!"
     >
       <.session_title config={@trace_session.config} />
       <span
