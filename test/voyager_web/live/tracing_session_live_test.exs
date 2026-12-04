@@ -10,9 +10,12 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceSession
+  alias Voyager.Services.McpAgents
   alias Voyager.Services.Tracer
 
   @node_name node_name()
+  @mcp_on %McpAgents{server: %{alive?: true, url: "http://localhost:4040/mcp"}}
+  @mcp_off %McpAgents{server: %{alive?: false, url: "http://localhost:4040/mcp"}}
 
   setup :setup_tracer
 
@@ -191,6 +194,53 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     assert has_element?(view, "#session-set-parameters:not([disabled])")
     assert has_element?(view, "#session-chip-storage", "Not saved")
     refute has_element?(view, "#session-edit")
+  end
+
+  test "the empty state offers the set-up prompt only while the MCP server runs", %{conn: conn} do
+    %{id: id} = create!()
+    view = open(conn, id)
+
+    send(view.pid, {:mcp_agents, @mcp_on})
+
+    assert view
+           |> element("#session-start-prompt")
+           |> render() =~ "tracing session `#{id}` on node `#{@node_name}`"
+
+    assert has_element?(view, "#session-start-prompt-copy")
+    refute has_element?(view, "#session-analyze-prompt-copy")
+
+    send(view.pid, {:mcp_agents, @mcp_off})
+
+    assert has_element?(view, "#session-start-prompt-mcp-off")
+    refute has_element?(view, "#session-start-prompt")
+    refute has_element?(view, "#session-start-prompt-copy")
+  end
+
+  test "the analyze prompt stops asking to watch once the session stops", %{conn: conn} do
+    %{id: id} = start!()
+    view = open(conn, id)
+
+    send(view.pid, {:mcp_agents, @mcp_on})
+
+    assert view
+           |> element("#session-analyze-prompt")
+           |> render() =~ "`trace_watch`"
+
+    :ok = Tracer.stop(:ui)
+    settle(view)
+
+    prompt =
+      view
+      |> element("#session-analyze-prompt")
+      |> render()
+
+    assert prompt =~ "tracing session `#{id}`, recorded on node"
+    refute prompt =~ "`trace_watch`"
+
+    send(view.pid, {:mcp_agents, @mcp_off})
+
+    assert has_element?(view, "#session-analyze-mcp-off")
+    refute has_element?(view, "#session-analyze-prompt")
   end
 
   test "starts a configured session", %{conn: conn} do
