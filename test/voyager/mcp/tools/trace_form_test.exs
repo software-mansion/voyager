@@ -1,6 +1,8 @@
 defmodule Voyager.MCP.Tools.TraceFormTest do
   use ExUnit.Case, async: true
 
+  import Voyager.TraceToolCase, only: [match_spec_attrs: 1]
+
   alias Voyager.MCP.Tools.TraceForm
   alias Voyager.Services.Tracer.Config
 
@@ -23,6 +25,24 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
             match_spec_source: "fun([Y]) -> return_trace() end",
             match_spec_syntax: :erlang,
             max_events: 1
+          },
+          %{
+            match_spec_enabled: true,
+            match_spec_source: "  # é \"quoted\"\nfn [y] when y > 1 -> message({y, \"ż\"}) end\n",
+            match_spec_syntax: :elixir,
+            max_events: 1
+          },
+          %{
+            match_spec_enabled: true,
+            match_spec_source: "(fun([Y]) -> true end)",
+            match_spec_syntax: :erlang,
+            max_events: 1
+          },
+          %{
+            match_spec_enabled: false,
+            match_spec_source: "fn [y] -> message(y) end",
+            match_spec_syntax: :elixir,
+            max_events: 1
           }
         ] do
       current = config(attrs)
@@ -34,33 +54,88 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
     end
   end
 
-  test "turns the match spec off, keeping its text, when the function or return values change" do
-    current =
-      config(%{
-        match_spec_enabled: true,
-        match_spec_source: "fn [y] -> return_trace() end",
-        match_spec_syntax: :elixir,
-        max_events: 1
-      })
-
-    defaults = TraceForm.defaults(current)
-    refute defaults["return_trace"]
-
-    for changed <- [
-          %{defaults | "function" => "Calendar.ISO.leap_year?/1"},
-          %{defaults | "function" => "Date.day_of_week/1"},
-          %{defaults | "function" => "Date.leap_year?/2"},
-          %{defaults | "return_trace" => true}
+  test "a filled match spec field turns it on, in the syntax its keyword names" do
+    for {source, syntax} <- [
+          {"fn [y] when y > 2000 -> message(y) end", :elixir},
+          {"fun([Y]) when Y > 2000 -> return_trace(); (_) -> true end", :erlang}
         ] do
-      assert {:ok, attrs} = TraceForm.config_attrs(changed, current)
+      content = %{"function" => "Date.leap_year?/1", "max_events" => 1, "match_spec" => source}
 
-      assert %{
-               "match_spec_enabled" => false,
-               "match_spec_source" => "fn [y] -> return_trace() end",
-               "match_spec_syntax" => :elixir
-             } = attrs
+      assert {:ok, attrs} = TraceForm.config_attrs(content)
 
-      assert attrs["return_trace"] == changed["return_trace"]
+      assert %Config{
+               match_spec_enabled: true,
+               match_spec_source: ^source,
+               match_spec_syntax: ^syntax,
+               match_spec: [_clause | _rest]
+             } = apply_attrs(attrs)
+    end
+  end
+
+  test "an emptied match spec field turns it off and keeps its text" do
+    current = config(match_spec_attrs("fn [y] -> message(y) end"))
+
+    for emptied <- ["", " \n", nil] do
+      content = %{TraceForm.defaults(current) | "match_spec" => emptied}
+
+      assert {:ok, attrs} = TraceForm.config_attrs(content, current)
+
+      assert %Config{
+               match_spec_enabled: false,
+               match_spec_source: "fn [y] -> message(y) end",
+               match_spec_syntax: :elixir,
+               match_spec: nil
+             } = apply_attrs(attrs)
+    end
+  end
+
+  test "checks the match spec against a changed function or return values, naming its field" do
+    current = config(match_spec_attrs("fn [y] -> message(y) end"))
+    defaults = TraceForm.defaults(current)
+
+    for {changed, error} <- [
+          {%{defaults | "function" => "Date.leap_year?/2"},
+           "match_spec no clause matches arity 2"},
+          {%{defaults | "return_trace" => true},
+           "match_spec message is not allowed in a clause that traces returns"}
+        ] do
+      assert {:error, %Ecto.Changeset{} = changeset} = TraceForm.config_attrs(changed, current)
+      assert TraceForm.format_errors(changeset) == error
+    end
+  end
+
+  test "refuses a match spec that is not a function" do
+    for match_spec <- ["[{'_', [], []}]", "true", "function() end", 5] do
+      content = %{"function" => "Date", "max_events" => 1, "match_spec" => match_spec}
+
+      assert {:error, message} = TraceForm.config_attrs(content)
+      assert message =~ "`match_spec` must be"
+    end
+  end
+
+  test "the form has an optional match spec field, prefilled and capped at the parser's limit" do
+    field = TraceForm.schema(%{"match_spec" => "fn [y] -> true end"})["properties"]["match_spec"]
+
+    assert %{"type" => "string", "default" => "fn [y] -> true end", "maxLength" => 4096} = field
+    assert field["description"] =~ "sent to the AI"
+
+    schema = TraceForm.schema(%{})
+    refute Map.has_key?(schema["properties"]["match_spec"], "default")
+    assert schema["required"] == ["function"]
+  end
+
+  test "checks a proposed match spec's syntax before the form shows it" do
+    for match_spec <- [nil, "", "fn [y] when y > 1 -> return_trace() end", "fun(_) -> true end"] do
+      assert TraceForm.check_match_spec(match_spec) == :ok
+    end
+
+    for {match_spec, error} <- [
+          {"[{'_', [], []}]", "`match_spec` must be"},
+          {"fn [y] ->", "`match_spec` missing terminator: end"},
+          {"fun([Y]) -> lists:reverse(Y) end", "`match_spec` fun containing the remote function"}
+        ] do
+      assert {:error, message} = TraceForm.check_match_spec(match_spec)
+      assert message =~ error
     end
   end
 
