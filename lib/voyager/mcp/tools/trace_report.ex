@@ -236,8 +236,14 @@ defmodule Voyager.MCP.Tools.TraceReport do
   defp config_diff(nil, _other, _syntax), do: nil
 
   defp config_diff(config, other, syntax) do
-    other = config(other, syntax)
-    diff = config |> config(syntax) |> Map.reject(fn {key, value} -> other[key] == value end)
+    {config, other} = {config(config, syntax), config(other, syntax)}
+
+    diff =
+      for key <- Map.keys(Map.merge(other, config)),
+          config[key] != other[key],
+          into: %{},
+          do: {key, config[key]}
+
     if diff != %{}, do: diff
   end
 

@@ -245,8 +245,15 @@ defmodule Voyager.Services.Tracer.Config do
       is_nil(syntax) ->
         add_error(changeset, :match_spec_syntax, "can't be blank")
 
+      # Turned on, `MatchSpec.parse_fun/3` refuses the same length.
       not enabled? ->
-        put_change(changeset, :match_spec, nil)
+        changeset
+        |> put_change(:match_spec, nil)
+        |> validate_length(:match_spec_source,
+          max: MatchSpec.max_bytes(),
+          count: :bytes,
+          message: MatchSpec.format_error(:input_too_large)
+        )
 
       true ->
         case parse_match_spec(changeset, source, syntax) do

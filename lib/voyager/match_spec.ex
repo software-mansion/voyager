@@ -161,6 +161,9 @@ defmodule Voyager.MatchSpec do
   @spec agent_macros() :: keyword()
   def agent_macros, do: [MAX_MATCH_SPEC_BYTES: @max_match_spec_bytes]
 
+  @spec max_bytes() :: pos_integer()
+  def max_bytes, do: @max_bytes
+
   @doc "The largest encoded match spec the agent takes."
   @spec max_match_spec_bytes() :: pos_integer()
   def max_match_spec_bytes, do: @max_match_spec_bytes
@@ -220,7 +223,9 @@ defmodule Voyager.MatchSpec do
     do: "`#{op}` is only allowed in a guard, not in a match spec body"
 
   def format_error({:compile, errors}), do: Enum.join(errors, " ")
-  def format_error({:unknown_atom, name}), do: "atom '#{name}' does not exist on the node"
+
+  def format_error({:unknown_atom, name}),
+    do: "atom #{inspect(name, printable_limit: 255)} does not exist on the node"
 
   # ERTS also reads `$1001` and up as variables; tagged, they work only where the node has them.
   # A node has `$*` only once it has loaded `ms_transform`, so a tagged one would be refused.

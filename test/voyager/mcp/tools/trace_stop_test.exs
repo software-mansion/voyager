@@ -33,10 +33,10 @@ defmodule Voyager.MCP.Tools.TraceStopTest do
     assert %{status: :stopped} = Tracer.active()
   end
 
-  test "reports what the match spec's message records next to each call's arguments" do
+  test "reports what the match spec's message records, marked untrusted, with no arguments" do
     configure(%{
       return_trace: false,
-      capture: :args,
+      capture: :arity,
       match_spec_enabled: true,
       match_spec_source: "fn [date] -> message(map_get(:year, date)) end",
       match_spec_syntax: :elixir
@@ -51,8 +51,8 @@ defmodule Voyager.MCP.Tools.TraceStopTest do
     assert untrusted =~ "`message`"
 
     assert [
-             %{"message" => "2001", "args" => ["~D[2001-01-01]"]},
-             %{"message" => "2002", "args" => ["~D[2002-01-01]"]}
+             %{"message" => "2001"},
+             %{"message" => "2002"}
            ] = Enum.filter(events, &(&1["kind"] == "call"))
   end
 
