@@ -1034,6 +1034,32 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#total-runs", "1:00 run time")
   end
 
+  test "shows a running session's run time on a later run only once the overview loads", %{
+    conn: conn
+  } do
+    other = insert_saved!()
+    start!()
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    {:ok, _session} = Tracer.start(:ui)
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#active-session-tile")
+    |> render_click()
+
+    assert has_element?(view, "#stop-session")
+    assert has_element?(view, "#total-runs", "2")
+    refute has_element?(view, "#total-runs", "run time")
+
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#total-runs", "run time")
+  end
+
   test "describes an unloaded saved idle session as not started", %{conn: conn} do
     idle = insert_saved!(%{status: :idle, stop_reason: nil, runs: 0, traces: 0})
 
@@ -1364,8 +1390,10 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#overview-error")
     assert has_element?(view, "#overview-runs", "1 run")
 
-    :ok = :sys.resume(Tracer)
     send(view.pid, :tick)
+    assert has_element?(view, "#overview-error")
+
+    :ok = :sys.resume(Tracer)
     render_async(view)
 
     refute has_element?(view, "#overview-error")
@@ -1391,12 +1419,14 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#overview-error")
     refute has_element?(view, "#overview-runs")
 
-    :ok = :sys.resume(Tracer)
-
     view
     |> element("#retry-overview")
     |> render_click()
 
+    assert has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-loading")
+
+    :ok = :sys.resume(Tracer)
     render_async(view)
 
     refute has_element?(view, "#overview-error")

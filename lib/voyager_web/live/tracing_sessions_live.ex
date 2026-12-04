@@ -931,10 +931,11 @@ defmodule VoyagerWeb.TracingSessionsLive do
     end
   end
 
-  defp loading_overview(%AsyncResult{result: %{} = data}),
-    do: AsyncResult.loading(AsyncResult.ok(data))
+  # AsyncResult.loading/1 resets `failed`, which would hide the error on every retry.
+  defp loading_overview(%AsyncResult{result: %{}} = overview), do: %{overview | loading: true}
 
-  defp loading_overview(_overview), do: AsyncResult.loading()
+  defp loading_overview(%AsyncResult{failed: failed}),
+    do: %AsyncResult{loading: true, failed: failed}
 
   defp refresh_running_overview(
          %{
@@ -973,10 +974,11 @@ defmodule VoyagerWeb.TracingSessionsLive do
   end
 
   defp item_runtime_seconds(
-         %Session{status: :running, run_started_at: %DateTime{} = at},
+         %Session{status: :running, runs: runs, run_started_at: %DateTime{} = at},
          _overview,
          now
-       ),
+       )
+       when runs <= 1,
        do: max(DateTime.diff(now, at, :second), 0)
 
   # interrupt_running/0 stamps stopped_at at boot, so an interrupted span includes the downtime.
