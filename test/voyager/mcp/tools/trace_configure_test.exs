@@ -23,7 +23,6 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
              input.input_requests
 
     assert message =~ "#{id}"
-    refute message =~ "match spec"
     properties = schema["properties"]
     assert properties["function"]["default"] == "Date.leap_year?/1"
     assert properties["capture_args"]["default"] == true
@@ -34,19 +33,59 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
     assert {:set, {:trace_configure, _node, _connected_at, ^id, "", _nonce}} = input.request_state
   end
 
-  test "names the match spec the form keeps" do
-    %{id: id} =
-      configure(%{
-        max_events: 10,
-        match_spec_enabled: true,
-        match_spec_source: "fn [d] -> d end",
-        match_spec_syntax: :elixir
-      })
+  test "prefills the session's match spec, or the proposed one on top" do
+    %{id: id} = configure(match_spec_attrs("fn [d] -> d end"))
 
-    assert {:reply, %InputRequired{} = input, _frame} = execute(%{"session_id" => id})
+    for {proposed, prefilled} <- [
+          {%{}, "fn [d] -> d end"},
+          {%{"match_spec" => "fun([D]) -> message(D) end"}, "fun([D]) -> message(D) end"},
+          {%{"match_spec" => ""}, ""}
+        ] do
+      assert {:reply, %InputRequired{} = input, _frame} =
+               execute(Map.put(proposed, "session_id", id))
 
-    assert %{"session" => %{"params" => %{"message" => message}}} = input.input_requests
-    assert message =~ "Its match spec fn [d] -> d end is turned off if"
+      assert %{"session" => %{"params" => %{"requestedSchema" => schema}}} = input.input_requests
+      assert schema["properties"]["match_spec"]["default"] == prefilled
+    end
+
+    assert %{"session_id" => id, "match_spec" => "fn [d] ->"} |> execute() |> error!() =~
+             "`match_spec` missing terminator"
+  end
+
+  test "applies the accepted match spec, and turns it off when the field is emptied" do
+    %{id: id} = configure(match_spec_attrs("fn [d] -> d end"))
+    content = %{"function" => "Date.leap_year?/1", "pids" => pid()}
+    accepted = Map.put(content, "match_spec", "fun([D]) -> message(D) end")
+
+    assert %{"match_spec" => "fun([D]) -> message(D) end"} =
+             json!(execute(%{"session_id" => id}, answered(id, accept(accepted))))
+
+    assert %{match_spec_enabled: true, match_spec: [{[:"$1"], [], [message: :"$1"]}]} =
+             Tracer.active().config
+
+    report = json!(execute(%{"session_id" => id}, answered(id, accept(content))))
+    refute Map.has_key?(report, "match_spec")
+
+    assert %{
+             match_spec_enabled: false,
+             match_spec_source: "fun([D]) -> message(D) end",
+             match_spec: nil
+           } = Tracer.active().config
+  end
+
+  test "refuses an accepted match spec that no longer fits the function" do
+    %{id: id} = configure(match_spec_attrs("fn [d] -> d end"))
+
+    content = %{
+      "function" => "Date.leap_year?/2",
+      "pids" => pid(),
+      "match_spec" => "fn [d] -> d end"
+    }
+
+    assert %{"session_id" => id} |> execute(answered(id, accept(content))) |> error!() =~
+             "match_spec no clause matches arity 2"
+
+    assert %{arity: 1, match_spec_enabled: true} = Tracer.active().config
   end
 
   test "applies the accepted form to a stopped session, which goes back to idle" do
@@ -121,26 +160,6 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
 
     assert request["params"]["message"] =~ "discards"
     assert %{id: ^unsaved} = Tracer.active()
-  end
-
-  test "asks again when the match spec changed after the form was shown" do
-    %{id: id} = configure(%{return_trace: false})
-    frame = answered(id, accept(%{"function" => "Date.leap_year?/1", "pids" => pid()}))
-
-    spec = %{
-      return_trace: false,
-      match_spec_enabled: true,
-      match_spec_source: "fn [d] -> message(d) end",
-      match_spec_syntax: :elixir
-    }
-
-    {:ok, _session} = Tracer.configure(node(), config_attrs(spec), :ui)
-
-    assert {:reply, %InputRequired{input_requests: %{"session" => request}}, _frame} =
-             execute(%{"session_id" => id, "max_events" => 4}, frame)
-
-    assert request["params"]["message"] =~ "fn [d] -> message(d) end"
-    assert %{config: %{max_events: 1_000}} = Tracer.active()
   end
 
   test "refuses while another session runs, rather than asking again as its events grow" do
