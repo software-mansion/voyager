@@ -123,6 +123,26 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
     assert %{id: ^unsaved} = Tracer.active()
   end
 
+  test "asks again when the match spec changed after the form was shown" do
+    %{id: id} = configure(%{return_trace: false})
+    frame = answered(id, accept(%{"function" => "Date.leap_year?/1", "pids" => pid()}))
+
+    spec = %{
+      return_trace: false,
+      match_spec_enabled: true,
+      match_spec_source: "fn [d] -> message(d) end",
+      match_spec_syntax: :elixir
+    }
+
+    {:ok, _session} = Tracer.configure(node(), config_attrs(spec), :ui)
+
+    assert {:reply, %InputRequired{input_requests: %{"session" => request}}, _frame} =
+             execute(%{"session_id" => id, "max_events" => 4}, frame)
+
+    assert request["params"]["message"] =~ "fn [d] -> message(d) end"
+    assert %{config: %{max_events: 1_000}} = Tracer.active()
+  end
+
   test "refuses while another session runs, rather than asking again as its events grow" do
     %{id: saved} = configure(%{}, save: true)
     configure()
