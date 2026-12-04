@@ -79,6 +79,9 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
     assert changed(html) == ["Match spec None fn [a] -> a end"]
     assert ~s(As term [{[:"$1"], [], [:"$1"]}]) in rows(html)
 
+    typed = html |> LazyHTML.from_fragment() |> LazyHTML.query("tr.font-semibold span")
+    assert Enum.map(typed, &LazyHTML.text/1) == ["None", "fn [a] ->\n  a\nend"]
+
     assert {:match_spec, "Match spec", config.match_spec_source} in TracingComponents.config_chips(
              config
            )

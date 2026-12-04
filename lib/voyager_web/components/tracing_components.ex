@@ -177,12 +177,12 @@ defmodule VoyagerWeb.Components.TracingComponents do
           {row.label}
         </td>
         <td class="break-all py-0.5 pr-1">
+          <%!-- whitespace-pre-wrap would draw a line break left between the tag and its value --%>
           <span
             :if={row.old}
             class="text-base-content/50 mr-1 whitespace-pre-wrap font-normal line-through"
-          >
-            {row.old}
-          </span>
+            phx-no-format
+          >{row.old}</span>
           <span class="whitespace-pre-wrap">{row.value}</span>
         </td>
       </tr>
