@@ -986,10 +986,11 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp item_runtime_seconds(%{stop_reason: :interrupted}, _overview, _now), do: nil
 
   defp item_runtime_seconds(
-         %Session{run_started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
+         %Session{runs: runs, run_started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
          _overview,
          _now
-       ),
+       )
+       when runs <= 1,
        do: max(DateTime.diff(to, from, :second), 0)
 
   defp item_runtime_seconds(
