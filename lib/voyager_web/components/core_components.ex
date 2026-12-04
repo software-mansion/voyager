@@ -753,6 +753,20 @@ defmodule VoyagerWeb.CoreComponents do
     """
   end
 
+  def input(%{type: "textarea"} = assigns) do
+    ~H"""
+    <div class={["w-full", @float_errors && "relative"]}>
+      <textarea
+        id={@id}
+        name={@name}
+        class={["textarea w-full", @errors != [] && "textarea-error", @class]}
+        {@rest}
+      >{Phoenix.HTML.Form.normalize_value("textarea", @value)}</textarea>
+      <.field_errors errors={@errors} float={@float_errors} />
+    </div>
+    """
+  end
+
   def input(assigns) do
     # WebKit lays its own completions over a text input, in the desktop app too.
     assigns = update(assigns, :rest, &Map.merge(%{autocomplete: "off", spellcheck: "false"}, &1))
