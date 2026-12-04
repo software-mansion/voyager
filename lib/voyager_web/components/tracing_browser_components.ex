@@ -9,6 +9,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
+  alias Voyager.Services.Tracer.Overview
   alias Voyager.Services.Tracer.Session
   alias Voyager.Services.Tracer.Summary
   alias Voyager.TermFormatter
@@ -704,7 +705,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     <.overview_runs_card :if={@overview.runs != []} runs={@overview.runs} />
     <div class="grid flex-none gap-4 xl:grid-cols-2">
       <.overview_activity_card activity={@overview.activity} aside={@activity_aside} />
-      <.overview_outcome_card item={@item} summary={@overview.summary} />
+      <.overview_outcome_card runs={@overview.runs} summary={@overview.summary} />
     </div>
     <.overview_functions_card
       :if={@functions != []}
@@ -771,7 +772,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
                 {Formatters.format_integer(run.traces)}<span class="text-base-content/60 @md/runs:hidden"> traces</span>
               </span>
               <span class="text-base-content/60 @md/runs:order-3 @md/runs:w-12 @md/runs:shrink-0 @md/runs:text-right">
-                {TracingComponents.format_elapsed(div(run.duration_ms, 1_000))}
+                {run_elapsed(run)}
               </span>
             </span>
           </div>
@@ -867,14 +868,14 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     """
   end
 
-  attr :item, :map, required: true
+  attr :runs, :list, required: true
   attr :summary, Summary, required: true
 
   defp overview_outcome_card(assigns) do
     %Summary{calls: calls, returns: returns, exceptions: exceptions} = assigns.summary
 
     returns_traced? =
-      (assigns.item.config != nil and assigns.item.config.return_trace) or
+      Enum.any?(assigns.runs, &match?(%{config: %Config{return_trace: true}}, &1)) or
         returns > 0 or exceptions > 0
 
     parts = [
@@ -941,10 +942,10 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     >
       <div
         :for={{label, count, other?} <- @functions}
-        class="grid-cols-[11rem_1fr_5rem] grid items-center gap-3 text-sm"
+        class="flex items-center gap-3 text-sm"
       >
-        <span class="font-mono text-base-content truncate" title={label}>{label}</span>
-        <div class="bg-base-content/10 h-2 overflow-hidden rounded-full">
+        <span class="font-mono text-base-content w-44 shrink-0 break-all">{label}</span>
+        <div class="bg-base-content/10 h-2 min-w-0 flex-1 overflow-hidden rounded-full">
           <span
             class={[
               "block h-full rounded-full",
@@ -953,7 +954,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
             style={"width: #{max(div(count * 100, @max_count), 2)}%"}
           ></span>
         </div>
-        <span class="font-mono text-base-content/70 text-right tabular-nums">
+        <span class="font-mono text-base-content/70 w-20 shrink-0 text-right tabular-nums">
           {Formatters.format_integer(count)}
         </span>
       </div>
@@ -1200,6 +1201,12 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   defp run_reason_label(:running), do: "Running"
   defp run_reason_label(reason), do: TracingComponents.stop_reason_label(reason)
+
+  defp run_elapsed(run) do
+    if Overview.unbounded?(run),
+      do: "—",
+      else: TracingComponents.format_elapsed(div(run.duration_ms, 1_000))
+  end
 
   defp run_fill_class(:running), do: "bg-success opacity-70"
   defp run_fill_class(:warning), do: "bg-warning opacity-70"

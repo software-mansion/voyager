@@ -11,6 +11,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
+  alias Voyager.Services.Tracer.Overview
   alias Voyager.Services.Tracer.Session
   alias Voyager.Services.Tracer.Writer
   alias VoyagerWeb.Components.TracingBrowserComponents
@@ -969,7 +970,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp selected_item(_assigns), do: nil
 
   defp item_runtime_seconds(_item, %{runs: [_ | _] = runs}, _now) do
-    if Enum.any?(runs, &unbounded_run?/1),
+    if Enum.any?(runs, &Overview.unbounded?/1),
       do: nil,
       else: runs |> Enum.sum_by(& &1.duration_ms) |> div(1_000)
   end
@@ -1002,10 +1003,6 @@ defmodule VoyagerWeb.TracingSessionsLive do
        do: max(DateTime.diff(to, from, :second), 0)
 
   defp item_runtime_seconds(_item, _overview, _now), do: nil
-
-  # A run cut off by a restart has no stop entry, so only its last trace bounds its duration.
-  defp unbounded_run?(%{stopped_at: nil, traces: 0, reason: reason}), do: reason != :running
-  defp unbounded_run?(_run), do: false
 
   defp displayed_count(assigns) do
     assigns.shown_history_count + if(assigns.active_session, do: 1, else: 0)

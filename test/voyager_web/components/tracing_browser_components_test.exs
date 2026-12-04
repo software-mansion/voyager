@@ -184,11 +184,36 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
     one_module = %{{Date, :leap_year?, 1} => 2, {Date, :utc_today, 0} => 1}
     html = render_charts(%{summary: %Summary{calls: 3, functions: one_module}})
 
-    assert attrs(html, "#overview-functions", "title") == ["leap_year?/1", "utc_today/0"]
+    assert text(html, "#overview-functions") =~ "leap_year?/1 2 utc_today/0 1"
+    refute text(html, "#overview-functions") =~ "Date."
 
     two_modules = %{{Date, :leap_year?, 1} => 2, {Time, :utc_now, 0} => 1}
     html = render_charts(%{summary: %Summary{calls: 3, functions: two_modules}})
 
-    assert attrs(html, "#overview-functions", "title") == ["Date.leap_year?/1", "Time.utc_now/0"]
+    assert text(html, "#overview-functions") =~ "Date.leap_year?/1 2 Time.utc_now/0 1"
+  end
+
+  test "overview_charts/1 shows no duration for an interrupted run that captured nothing" do
+    cut_off =
+      Map.merge(run(2), %{stopped_at: nil, traces: 0, duration_ms: 0, reason: :interrupted})
+
+    html = render_charts(%{runs: [run(1), cut_off]})
+
+    assert text(html, "#overview-run-1") =~ "0:01"
+    assert text(html, "#overview-run-2") =~ "—"
+    refute text(html, "#overview-run-2") =~ "0:00"
+  end
+
+  test "overview_charts/1 reads return tracing from the runs, not the current config" do
+    with_returns = %{@item.config | return_trace: true}
+    summary = %Summary{calls: 2}
+
+    reconfigured = render_charts(%{runs: [run(1)], summary: summary}, %{config: with_returns})
+
+    assert text(reconfigured, "#overview-outcome") =~ "Calls 2 Returns not traced"
+
+    traced = render_charts(%{runs: [%{run(1) | config: with_returns}], summary: summary})
+
+    assert text(traced, "#overview-outcome") =~ "Calls 2 Returns 0 Exceptions 0"
   end
 end
