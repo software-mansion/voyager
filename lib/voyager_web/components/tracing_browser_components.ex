@@ -9,7 +9,10 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
+  alias Voyager.Services.Tracer.Overview
   alias Voyager.Services.Tracer.Session
+  alias Voyager.Services.Tracer.Summary
+  alias Voyager.TermFormatter
   alias VoyagerWeb.Components.TracingComponents
   alias VoyagerWeb.Formatters
 
@@ -58,7 +61,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     assigns = assign(assigns, :nodes, sorted_nodes(assigns.node_counts, assigns.connected_node))
 
     ~H"""
-    <div id="node-filter" class="min-h-7 flex flex-wrap items-center gap-2">
+    <div id="node-filter" class="min-h-8 flex flex-wrap items-center gap-2">
       <details
         :if={@node_filter == "all"}
         id="node-picker"
@@ -120,7 +123,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       <span
         :if={@node_filter != "all"}
         id="node-filter-chip"
-        class="border-base-300 bg-base-200 flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border py-0.5 pr-0.5 pl-2"
+        class="border-base-300 bg-base-200 flex h-8 min-w-0 max-w-full items-center gap-1.5 rounded-lg border pr-0.5 pl-2"
       >
         <span class="font-mono tracking-label text-base-content/50 shrink-0 text-xs font-semibold uppercase">
           Node
@@ -684,6 +687,326 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     """
   end
 
+  attr :item, :map, required: true
+  attr :overview, :map, required: true
+
+  def overview_charts(assigns) do
+    saved? = item_saved?(assigns.item)
+    functions = top_function_rows(assigns.overview.runs, assigns.overview.summary)
+
+    assigns =
+      assign(assigns,
+        activity_aside:
+          activity_aside(assigns.overview.activity, saved?, length(assigns.overview.runs)),
+        functions: functions
+      )
+
+    ~H"""
+    <.overview_runs_card :if={@overview.runs != []} runs={@overview.runs} />
+    <div class="grid flex-none gap-4 xl:grid-cols-2">
+      <.overview_activity_card activity={@overview.activity} aside={@activity_aside} />
+      <.overview_outcome_card runs={@overview.runs} summary={@overview.summary} />
+    </div>
+    <.overview_functions_card
+      :if={@functions != []}
+      functions={@functions}
+      total_calls={@overview.summary.calls}
+    />
+    """
+  end
+
+  attr :runs, :list, required: true
+
+  defp overview_runs_card(assigns) do
+    max_ms = assigns.runs |> Enum.map(&max(&1.duration_ms, 1)) |> Enum.max(fn -> 1 end)
+
+    runs =
+      Enum.map(assigns.runs, fn run ->
+        Map.merge(run, %{
+          width: max(div(run.duration_ms * 100, max_ms), 3),
+          traces_suffix: if(run.traces == 1, do: " trace", else: " traces")
+        })
+      end)
+
+    assigns = assign(assigns, :runs, runs)
+
+    ~H"""
+    <.chart_card
+      id="overview-runs"
+      title="Runs"
+      aside={TracingComponents.count(length(@runs), "run", "runs")}
+      class="@container/runs"
+    >
+      <%= for run <- @runs do %>
+        <div
+          :if={run.previous_config}
+          class="font-mono text-base-content/60 flex items-center gap-1.5 pl-16 text-xs"
+        >
+          <.icon name="icon-pencil" class="size-3 shrink-0" />
+          <span class="min-w-0">
+            <TracingComponents.config_changes config={run.config} previous={run.previous_config} />
+          </span>
+        </div>
+        <div
+          id={"overview-run-#{run.index}"}
+          class="flex flex-col gap-1 text-sm @md/runs:flex-row @md/runs:items-center @md/runs:gap-3"
+        >
+          <div class="flex min-w-0 items-center gap-3 @md/runs:contents">
+            <span class="font-mono text-base-content/60 w-13 shrink-0">Run {run.index}</span>
+            <div class="bg-base-content/10 min-w-12 h-2.5 flex-1 overflow-hidden rounded-full">
+              <span
+                class={[
+                  "block h-full rounded-full",
+                  run_fill_class(run_tone(run.reason)),
+                  run.reason == :running && "animate-pulse"
+                ]}
+                style={"width: #{run.width}%"}
+              ></span>
+            </div>
+            <.icon
+              name={origin_icon(run.origin)}
+              title={"Started from #{origin_label(run.origin)}"}
+              class="text-base-content/40 size-4 shrink-0 @md/runs:order-last"
+            />
+          </div>
+          <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 pl-16 @md/runs:contents">
+            <span class={[
+              "min-w-0 @md/runs:max-w-44 @md/runs:order-4 @md/runs:flex-1",
+              TracingComponents.tone_class(run_tone(run.reason), :label)
+            ]}>
+              {run_reason_label(run.reason)}
+            </span>
+            <span class="font-mono flex shrink-0 items-baseline gap-2.5 tabular-nums @md/runs:contents">
+              <span class="text-base-content @md/runs:order-2 @md/runs:w-14 @md/runs:shrink-0 @md/runs:text-right">
+                {Formatters.format_integer(run.traces)}<span class="text-base-content/60 @md/runs:sr-only">{run.traces_suffix}</span>
+              </span>
+              <span class="text-base-content/60 @md/runs:order-3 @md/runs:w-12 @md/runs:shrink-0 @md/runs:text-right">
+                {run_elapsed(run)}
+              </span>
+            </span>
+          </div>
+        </div>
+      <% end %>
+    </.chart_card>
+    """
+  end
+
+  # A labeled gap is a fixed 2rem wide, so more of them push the card past its column.
+  @max_labeled_gaps 4
+
+  attr :activity, :map, default: nil
+  attr :aside, :string, required: true
+
+  defp overview_activity_card(%{activity: nil} = assigns) do
+    ~H"""
+    <.chart_card id="overview-activity" title="Activity" aside={@aside}>
+      <p class="font-mono text-base-content/50 py-6 text-center text-xs">No traces captured</p>
+    </.chart_card>
+    """
+  end
+
+  defp overview_activity_card(assigns) do
+    %{bucket_ms: bucket_ms, segments: [first | _] = segments} = activity = assigns.activity
+    max_count = segments |> Enum.flat_map(& &1.counts) |> Enum.max(fn -> 0 end)
+    {unit_ms, unit} = rate_unit(max_count, bucket_ms)
+    top = nice_ceil(max(max_count * unit_ms / bucket_ms, 1))
+    start_at = DateTime.from_unix!(first.start_us, :microsecond)
+    end_at = DateTime.from_unix!(activity.end_us, :microsecond)
+    dated? = Date.diff(end_at, start_at) != 0
+    total = Enum.sum_by(segments, &Enum.sum(&1.counts))
+    start_label = activity_stamp(start_at, dated?)
+    end_label = if(activity.live?, do: "now", else: activity_stamp(end_at, dated?))
+
+    assigns =
+      assign(assigns,
+        bars: activity_bars(activity, unit_ms, top, dated?),
+        top_label: "#{Formatters.format_integer(top)}#{unit}",
+        start_label: start_label,
+        end_label: end_label,
+        summary:
+          "#{TracingComponents.count(total, "trace", "traces")} from #{start_label} to #{end_label}, " <>
+            "at most #{Formatters.format_integer(max_count)} per #{span_label(bucket_ms)} slice",
+        gap_labels?: Enum.count(segments, & &1.gap_before_ms) <= @max_labeled_gaps
+      )
+
+    ~H"""
+    <.chart_card id="overview-activity" title="Activity" aside={@aside}>
+      <div class="mt-3 flex gap-2">
+        <div class="font-mono text-base-content/60 flex h-28 w-10 shrink-0 flex-col justify-between text-right text-xs tabular-nums">
+          <span id="activity-scale">{@top_label}</span>
+          <span>0</span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div
+            id="activity-bars"
+            phx-hook="ChartTip"
+            data-tooltip-target="#activity-bars-tip"
+            class="border-base-content/10 relative flex h-28 items-end gap-px border-y border-dashed"
+            role="img"
+            aria-label={@summary}
+          >
+            <%= for bar <- @bars do %>
+              <span
+                :if={bar.gap}
+                class={[
+                  "relative flex h-full shrink-0 justify-center",
+                  if(@gap_labels?, do: "w-8", else: "w-px")
+                ]}
+                data-tip={"#{bar.gap} without a run"}
+              >
+                <span class="border-base-content/30 h-full border-l border-dashed"></span>
+                <span
+                  :if={@gap_labels?}
+                  class="font-mono bg-base-100 text-base-content/50 absolute top-0 text-xs"
+                >
+                  +{bar.gap}
+                </span>
+              </span>
+              <span
+                :if={!bar.gap}
+                class="group flex h-full flex-1 items-end hover:bg-base-content/5"
+                data-tip={bar.tip}
+              >
+                <span
+                  class="bg-primary rounded-t-xs opacity-55 block w-full transition-opacity group-hover:opacity-100"
+                  style={"height: #{bar.height}%"}
+                ></span>
+              </span>
+            <% end %>
+          </div>
+          <.tooltip_portal id="activity-bars" tip_class="tabular-nums">
+            <span id="activity-bars-slot" phx-update="ignore" data-tooltip-slot></span>
+          </.tooltip_portal>
+          <div
+            id="activity-range"
+            class="font-mono text-base-content/60 mt-1.5 flex justify-between text-xs tabular-nums"
+          >
+            <span>{@start_label}</span>
+            <span>{@end_label}</span>
+          </div>
+        </div>
+      </div>
+    </.chart_card>
+    """
+  end
+
+  attr :runs, :list, required: true
+  attr :summary, Summary, required: true
+
+  defp overview_outcome_card(assigns) do
+    %Summary{calls: calls, returns: returns, exceptions: exceptions} = assigns.summary
+
+    returns_traced? =
+      Enum.any?(assigns.runs, &match?(%{config: %Config{return_trace: true}}, &1)) or
+        returns > 0 or exceptions > 0
+
+    parts = [
+      {"Calls", calls, "bg-primary opacity-55"},
+      {"Returns", returns, "bg-success opacity-70"},
+      {"Exceptions", exceptions, "bg-error"}
+    ]
+
+    total = max(calls + returns + exceptions, 1)
+
+    assigns =
+      assign(assigns,
+        bar: for({_label, count, class} <- parts, count > 0, do: {class, count * 100 / total}),
+        legend: if(returns_traced?, do: parts, else: Enum.take(parts, 1)),
+        returns_traced?: returns_traced?,
+        process_count:
+          key_count(
+            map_size(assigns.summary.processes),
+            Summary.capped?(assigns.summary.processes)
+          )
+      )
+
+    ~H"""
+    <.chart_card id="overview-outcome" title="Outcome">
+      <div class="bg-base-content/10 flex h-3 gap-px overflow-hidden rounded-full">
+        <span
+          :for={{class, width} <- @bar}
+          class={["block h-full", class]}
+          style={"width: #{width}%"}
+        ></span>
+      </div>
+
+      <div class="font-mono text-base-content/60 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+        <span :for={{label, count, class} <- @legend} class="flex items-center gap-1.5">
+          <span class={["size-2.5 rounded-full", class]}></span>
+          {label}
+          <span class="text-base-content tabular-nums">{Formatters.format_integer(count)}</span>
+        </span>
+        <span :if={!@returns_traced?}>Returns not traced</span>
+      </div>
+
+      <div class="border-base-200 font-mono flex items-baseline justify-between border-t pt-3 text-sm">
+        <span class="text-base-content/60">Processes</span>
+        <span id="outcome-processes" class="text-base-content tabular-nums">
+          {@process_count}
+        </span>
+      </div>
+    </.chart_card>
+    """
+  end
+
+  attr :functions, :list, required: true
+  attr :total_calls, :integer, required: true
+
+  defp overview_functions_card(assigns) do
+    max_count = assigns.functions |> Enum.map(&elem(&1, 1)) |> Enum.max() |> max(1)
+
+    rows =
+      Enum.map(assigns.functions, fn {label, count, other?} ->
+        %{label: label, count: count, other?: other?, width: max(div(count * 100, max_count), 2)}
+      end)
+
+    assigns = assign(assigns, :rows, rows)
+
+    ~H"""
+    <.chart_card
+      id="overview-functions"
+      title="Top functions"
+      aside={"of #{TracingComponents.count(@total_calls, "call", "calls")}"}
+    >
+      <div :for={row <- @rows} class="flex items-center gap-3 text-sm">
+        <span class="font-mono text-base-content w-44 shrink-0 break-all">{row.label}</span>
+        <div class="bg-base-content/10 h-2 min-w-0 flex-1 overflow-hidden rounded-full">
+          <span
+            class={[
+              "block h-full rounded-full",
+              if(row.other?, do: "bg-base-content/30", else: "bg-primary opacity-55")
+            ]}
+            style={"width: #{row.width}%"}
+          ></span>
+        </div>
+        <span class="font-mono text-base-content/70 w-20 shrink-0 text-right tabular-nums">
+          {Formatters.format_integer(row.count)}
+        </span>
+      </div>
+    </.chart_card>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :aside, :string, default: nil
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  defp chart_card(assigns) do
+    ~H"""
+    <div id={@id} class={["card bg-base-100 border-base-200 flex-none border shadow-sm", @class]}>
+      <div class="flex items-baseline justify-between gap-3 px-5 pt-4 pb-3">
+        <h3 class="text-base-content text-base font-semibold">{@title}</h3>
+        <span :if={@aside} class="font-mono text-base-content/60 text-xs">{@aside}</span>
+      </div>
+      <div class="flex flex-col gap-3 px-5 pb-5">
+        {render_slot(@inner_block)}
+      </div>
+    </div>
+    """
+  end
+
   attr :id, :string, required: true
   attr :label, :string, required: true
   attr :value, :string, required: true
@@ -814,4 +1137,148 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   defp format_utc_stamp(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %H:%M UTC")
   defp format_utc_stamp(_at), do: ""
+
+  defp activity_aside(nil, true, _run_count), do: "traces over all runs"
+  defp activity_aside(nil, false, _run_count), do: "newest #{Tracer.kept_traces()}"
+
+  defp activity_aside(%{live?: true, bucket_ms: bucket_ms, segments: [segment]}, _saved?, _runs),
+    do: "last #{span_label(length(segment.counts) * bucket_ms)} · #{span_label(bucket_ms)} slices"
+
+  defp activity_aside(%{bucket_ms: bucket_ms, segments: segments}, saved?, run_count),
+    do: "#{runs_scope(saved?, length(segments), run_count)} · #{span_label(bucket_ms)} slices"
+
+  # Overview draws one segment per run, and past its bucket cap only the newest runs.
+  defp runs_scope(saved?, shown, total) when shown >= total,
+    do: activity_aside(nil, saved?, total)
+
+  defp runs_scope(true, shown, total), do: "latest #{shown} of #{total} runs"
+
+  defp runs_scope(false, shown, total),
+    do: "#{activity_aside(nil, false, total)} · latest #{shown} of #{total} runs"
+
+  defp span_label(ms) when rem(ms, 3_600_000) == 0, do: "#{div(ms, 3_600_000)}h"
+  defp span_label(ms) when rem(ms, 60_000) == 0, do: "#{div(ms, 60_000)}m"
+  defp span_label(ms), do: "#{div(ms, 1_000)}s"
+
+  @rate_units [{1_000, "/s"}, {60_000, "/min"}, {3_600_000, "/h"}, {86_400_000, "/d"}]
+
+  defp rate_unit(0, _bucket_ms), do: {60_000, "/min"}
+
+  defp rate_unit(max_count, bucket_ms) do
+    Enum.find(@rate_units, List.last(@rate_units), fn {unit_ms, _unit} ->
+      max_count * unit_ms >= bucket_ms
+    end)
+  end
+
+  defp nice_ceil(value) do
+    base = :math.pow(10, Float.floor(:math.log10(value)))
+
+    step =
+      case value / base do
+        m when m <= 1 -> 1
+        m when m <= 2 -> 2
+        m when m <= 5 -> 5
+        _m -> 10
+      end
+
+    round(step * base)
+  end
+
+  defp activity_bars(%{segments: segments, bucket_ms: bucket_ms}, unit_ms, top, dated?) do
+    Enum.flat_map(segments, fn segment ->
+      gap =
+        if segment.gap_before_ms,
+          do: [%{gap: Formatters.format_uptime(segment.gap_before_ms)}],
+          else: []
+
+      bars =
+        segment.counts
+        |> Enum.with_index()
+        |> Enum.map(fn {count, idx} ->
+          start_us = segment.start_us + idx * bucket_ms * 1_000
+          at = DateTime.from_unix!(start_us, :microsecond)
+
+          %{
+            gap: nil,
+            height: count * unit_ms / bucket_ms * 100 / top,
+            tip: activity_tip(at, bucket_ms, count, dated?)
+          }
+        end)
+
+      gap ++ bars
+    end)
+  end
+
+  defp activity_tip(at, 1_000, count, dated?),
+    do: "#{activity_stamp(at, dated?)} · #{TracingComponents.count(count, "trace", "traces")}"
+
+  defp activity_tip(at, bucket_ms, count, dated?) do
+    stop_at = DateTime.add(at, bucket_ms, :millisecond)
+
+    "#{activity_stamp(at, dated?)}–#{activity_stamp(stop_at, dated?)} · #{TracingComponents.count(count, "trace", "traces")}"
+  end
+
+  defp activity_stamp(at, false), do: Formatters.format_time(at)
+  defp activity_stamp(at, true), do: Calendar.strftime(at, "%-d %b %H:%M:%S")
+
+  defp run_tone(:running), do: :running
+  defp run_tone(reason), do: TracingComponents.reason_tone(reason)
+
+  defp run_reason_label(:running), do: "Running"
+  defp run_reason_label(reason), do: TracingComponents.stop_reason_label(reason)
+
+  defp run_elapsed(run) do
+    if Overview.unbounded?(run),
+      do: "—",
+      else: TracingComponents.format_elapsed(div(run.duration_ms, 1_000))
+  end
+
+  defp run_fill_class(:running), do: "bg-success opacity-70"
+  defp run_fill_class(:warning), do: "bg-warning opacity-70"
+  defp run_fill_class(:error), do: "bg-error opacity-70"
+  defp run_fill_class(:open), do: "bg-primary opacity-55"
+
+  @top_functions_limit 5
+
+  defp top_function_rows(runs, %Summary{functions: functions, calls: calls}) do
+    wildcard? =
+      Enum.any?(runs, fn %{config: config} ->
+        match?(%Config{function: "_"}, config) or match?(%Config{arity: nil}, config)
+      end)
+
+    if map_size(functions) == 0 or (not wildcard? and map_size(functions) <= 1) do
+      []
+    else
+      sorted = Enum.sort_by(functions, &elem(&1, 1), :desc)
+      {top, rest} = Enum.split(sorted, @top_functions_limit)
+      same_mod? = match?([_], Enum.uniq_by(sorted, fn {{mod, _fun, _arity}, _count} -> mod end))
+
+      rows =
+        Enum.map(top, fn {mfa, count} ->
+          {format_top_mfa(mfa, same_mod?), count, false}
+        end)
+
+      case rest do
+        [] ->
+          rows
+
+        others ->
+          top_calls = Enum.sum_by(top, &elem(&1, 1))
+          label = "others (#{key_count(length(others), Summary.capped?(functions))})"
+          rows ++ [{label, max(calls - top_calls, 0), true}]
+      end
+    end
+  end
+
+  defp key_count(count, true), do: Formatters.format_integer(count) <> "+"
+  defp key_count(count, false), do: Formatters.format_integer(count)
+
+  defp format_top_mfa({mod, fun, arity}, true) do
+    {_mod_part, fun_part} =
+      TermFormatter.mfa_pattern_parts(Atom.to_string(mod), Atom.to_string(fun), arity)
+
+    fun_part
+  end
+
+  defp format_top_mfa(mfa, false), do: TermFormatter.format_mfa(mfa)
 end
