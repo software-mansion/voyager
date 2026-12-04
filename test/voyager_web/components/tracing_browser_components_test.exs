@@ -27,7 +27,8 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
     LazyHTML.from_fragment(html)
   end
 
-  defp styles(html, selector), do: html |> LazyHTML.query(selector) |> LazyHTML.attribute("style")
+  defp attrs(html, scope, name),
+    do: html |> LazyHTML.query("#{scope} [#{name}]") |> LazyHTML.attribute(name)
 
   defp text(html, selector) do
     html
@@ -38,9 +39,6 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
   end
 
   defp pids(count), do: for(idx <- 1..count, do: :erlang.list_to_pid(~c"<0.#{idx}.0>"))
-
-  defp titles(html, selector),
-    do: html |> LazyHTML.query(selector) |> LazyHTML.attribute("title")
 
   defp run(index) do
     %{
@@ -75,7 +73,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(html, "#overview-functions") =~ "others (4) 4"
 
-    assert styles(html, "#overview-functions [style]") ==
+    assert attrs(html, "#overview-functions", "style") ==
              ["width: 50%"] ++ List.duplicate("width: 25%", 4) ++ ["width: 100%"]
   end
 
@@ -91,7 +89,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(html, "#activity-scale") == "1/h"
 
-    assert styles(html, "#overview-activity [style]") ==
+    assert attrs(html, "#overview-activity", "style") ==
              ["height: 100.0%", "height: 0.0%", "height: 50.0%"]
   end
 
@@ -122,14 +120,14 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(same_day, "#activity-range") == "10:00:00 10:00:04"
 
-    assert titles(same_day, "#overview-activity [title]") ==
+    assert attrs(same_day, "#overview-activity", "title") ==
              ["10:00:00–10:00:02 · 1 trace", "10:00:02–10:00:04 · 0 traces"]
 
     days = render_charts(%{activity: activity(~U[2026-11-09 23:10:00Z], 86_400_000, [2, 1])})
 
     assert text(days, "#activity-range") == "9 Nov 23:10:00 11 Nov 23:10:00"
 
-    assert titles(days, "#overview-activity [title]") == [
+    assert attrs(days, "#overview-activity", "title") == [
              "9 Nov 23:10:00–10 Nov 23:10:00 · 2 traces",
              "10 Nov 23:10:00–11 Nov 23:10:00 · 1 trace"
            ]
@@ -141,7 +139,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(html, "#overview-activity") =~ "last 1m · 1s slices"
     assert text(html, "#activity-range") == "10:00:00 now"
-    assert List.last(titles(html, "#overview-activity [title]")) == "10:00:59 · 3 traces"
+    assert List.last(attrs(html, "#overview-activity", "title")) == "10:00:59 · 3 traces"
   end
 
   test "overview_charts/1 scopes an unsaved session's activity to the traces it kept" do
@@ -186,11 +184,11 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
     one_module = %{{Date, :leap_year?, 1} => 2, {Date, :utc_today, 0} => 1}
     html = render_charts(%{summary: %Summary{calls: 3, functions: one_module}})
 
-    assert titles(html, "#overview-functions [title]") == ["leap_year?/1", "utc_today/0"]
+    assert attrs(html, "#overview-functions", "title") == ["leap_year?/1", "utc_today/0"]
 
     two_modules = %{{Date, :leap_year?, 1} => 2, {Time, :utc_now, 0} => 1}
     html = render_charts(%{summary: %Summary{calls: 3, functions: two_modules}})
 
-    assert titles(html, "#overview-functions [title]") == ["Date.leap_year?/1", "Time.utc_now/0"]
+    assert attrs(html, "#overview-functions", "title") == ["Date.leap_year?/1", "Time.utc_now/0"]
   end
 end

@@ -475,32 +475,22 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> noreply()
   end
 
-  def handle_async(:overview, {:ok, {id, result}}, %{assigns: %{selected_id: id}} = socket) do
+  # cancel_async/2 keeps the task's ref, so its result still arrives once nothing is loading.
+  def handle_async(:overview, _result, %{assigns: %{overview: %{loading: nil}}} = socket),
+    do: {:noreply, socket}
+
+  def handle_async(:overview, result, socket) do
     overview =
       case result do
-        {:ok, data} -> AsyncResult.ok(data)
-        {:error, :not_found} -> AsyncResult.failed(socket.assigns.overview, :not_found)
+        {:ok, {:ok, data}} -> AsyncResult.ok(data)
+        {:ok, {:error, :not_found}} -> AsyncResult.failed(socket.assigns.overview, :not_found)
+        {:exit, reason} -> AsyncResult.failed(socket.assigns.overview, reason)
       end
 
     socket
     |> assign(:overview, overview)
     |> noreply()
   end
-
-  def handle_async(:overview, {:ok, {_stale_id, _result}}, socket), do: {:noreply, socket}
-
-  def handle_async(
-        :overview,
-        {:exit, reason},
-        %{assigns: %{overview: %AsyncResult{loading: true}}} = socket
-      ) do
-    socket
-    |> assign(:overview, AsyncResult.failed(socket.assigns.overview, reason))
-    |> noreply()
-  end
-
-  # cancel_async/2 keeps the task's ref, so its exit still arrives once nothing is loading.
-  def handle_async(:overview, {:exit, _reason}, socket), do: {:noreply, socket}
 
   def handle_async(name, {:ok, {:ok, %Session{id: id}}}, socket) when name in [:create, :copy] do
     socket
@@ -933,7 +923,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
         socket
         |> cancel_async(:overview)
         |> assign(:overview, loading_overview(socket.assigns.overview))
-        |> start_async(:overview, fn -> {id, Tracer.overview(id)} end)
+        |> start_async(:overview, fn -> Tracer.overview(id) end)
 
       _none_or_not_started ->
         socket
@@ -978,10 +968,10 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp selected_item(%{selected_id: id, extra_selected: %{id: id} = extra}), do: extra
   defp selected_item(_assigns), do: nil
 
-  defp item_runtime_seconds(item, %{runs: [_ | _] = runs}, now) do
+  defp item_runtime_seconds(_item, %{runs: [_ | _] = runs}, _now) do
     if Enum.any?(runs, &unbounded_run?/1),
       do: nil,
-      else: runs |> Enum.sum_by(&run_ms(&1, item, now)) |> div(1_000)
+      else: runs |> Enum.sum_by(& &1.duration_ms) |> div(1_000)
   end
 
   defp item_runtime_seconds(
@@ -1015,11 +1005,6 @@ defmodule VoyagerWeb.TracingSessionsLive do
   # A run cut off by a restart has no stop entry, so only its last trace bounds its duration.
   defp unbounded_run?(%{stopped_at: nil, traces: 0, reason: reason}), do: reason != :running
   defp unbounded_run?(_run), do: false
-
-  defp run_ms(%{reason: :running, started_at: at}, %Session{status: :running}, now),
-    do: max(DateTime.diff(now, at, :millisecond), 0)
-
-  defp run_ms(run, _item, _now), do: run.duration_ms
 
   defp displayed_count(assigns) do
     assigns.shown_history_count + if(assigns.active_session, do: 1, else: 0)

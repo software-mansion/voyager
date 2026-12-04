@@ -119,6 +119,21 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     TraceEntryActions.insert_all(session_id, entries)
   end
 
+  defp trace_entry(seq, at, fields \\ %{}) do
+    Map.merge(
+      %{
+        seq: seq,
+        kind: :trace,
+        type: :call,
+        pid: self(),
+        process: nil,
+        mfa: {Date, :leap_year?, 1},
+        at: at
+      },
+      fields
+    )
+  end
+
   defp duplicate_with_failing_pid_resolve(conn, resolve) do
     saved =
       insert_saved!(%{
@@ -965,15 +980,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     TraceEntryActions.insert_all(row.id, [
       %{seq: 0, kind: :started, at: 1_000_000, origin: :ui},
-      %{
-        seq: 1,
-        kind: :trace,
-        type: :call,
-        pid: self(),
-        process: nil,
-        mfa: {Date, :leap_year?, 1},
-        at: 21_000_000
-      }
+      trace_entry(1, 21_000_000)
     ])
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
@@ -1199,8 +1206,8 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
         stop_reason: :event_limit
       })
 
-    pid_a = self()
-    pid_b = spawn(fn -> :ok end)
+    in_a = %{pid: self(), process: :worker_a, mfa: {Date, :f1, 1}}
+    in_b = %{pid: spawn(fn -> :ok end), process: :worker_b, mfa: {Date, :f6, 1}}
 
     TraceEntryActions.insert_all(saved.id, [
       %{
@@ -1212,26 +1219,8 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
         config: first_cfg
       },
       %{seq: 1, kind: :started, at: 2_000_000, origin: :ui},
-      %{
-        seq: 2,
-        kind: :trace,
-        type: :call,
-        pid: pid_a,
-        process: :worker_a,
-        mfa: {Date, :f1, 1},
-        at: 3_000_000
-      },
-      %{
-        seq: 3,
-        kind: :trace,
-        type: :return,
-        pid: pid_a,
-        process: :worker_a,
-        mfa: {Date, :f1, 1},
-        value: :ok,
-        duration_us: 10,
-        at: 4_000_000
-      },
+      trace_entry(2, 3_000_000, in_a),
+      trace_entry(3, 4_000_000, Map.merge(in_a, %{type: :return, value: :ok, duration_us: 10})),
       %{
         seq: 4,
         kind: :stopped,
@@ -1250,62 +1239,16 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
         config: second_cfg
       },
       %{seq: 6, kind: :started, at: 8_000_000, origin: :mcp},
-      %{
-        seq: 7,
-        kind: :trace,
-        type: :call,
-        pid: pid_b,
-        process: :worker_b,
-        mfa: {Date, :f2, 1},
-        at: 9_000_000
-      },
-      %{
-        seq: 8,
-        kind: :trace,
-        type: :call,
-        pid: pid_b,
-        process: :worker_b,
-        mfa: {Date, :f3, 1},
-        at: 9_100_000
-      },
-      %{
-        seq: 9,
-        kind: :trace,
-        type: :call,
-        pid: pid_b,
-        process: :worker_b,
-        mfa: {Date, :f4, 1},
-        at: 9_200_000
-      },
-      %{
-        seq: 10,
-        kind: :trace,
-        type: :call,
-        pid: pid_b,
-        process: :worker_b,
-        mfa: {Date, :f5, 1},
-        at: 9_300_000
-      },
-      %{
-        seq: 11,
-        kind: :trace,
-        type: :call,
-        pid: pid_b,
-        process: :worker_b,
-        mfa: {Date, :f6, 1},
-        at: 9_400_000
-      },
-      %{
-        seq: 12,
-        kind: :trace,
-        type: :exception,
-        pid: pid_b,
-        process: :worker_b,
-        mfa: {Date, :f6, 1},
-        value: :boom,
-        duration_us: 20,
-        at: 9_500_000
-      },
+      trace_entry(7, 9_000_000, %{in_b | mfa: {Date, :f2, 1}}),
+      trace_entry(8, 9_100_000, %{in_b | mfa: {Date, :f3, 1}}),
+      trace_entry(9, 9_200_000, %{in_b | mfa: {Date, :f4, 1}}),
+      trace_entry(10, 9_300_000, %{in_b | mfa: {Date, :f5, 1}}),
+      trace_entry(11, 9_400_000, in_b),
+      trace_entry(
+        12,
+        9_500_000,
+        Map.merge(in_b, %{type: :exception, value: :boom, duration_us: 20})
+      ),
       %{
         seq: 13,
         kind: :stopped,
@@ -1345,15 +1288,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
         [
           %{seq: seq, kind: :started, at: started_at, origin: :ui},
-          %{
-            seq: seq + 1,
-            kind: :trace,
-            type: :call,
-            pid: self(),
-            process: nil,
-            mfa: {Date, :leap_year?, 1},
-            at: started_at + 1_000_000
-          },
+          trace_entry(seq + 1, started_at + 1_000_000),
           %{
             seq: seq + 2,
             kind: :stopped,
