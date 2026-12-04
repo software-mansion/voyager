@@ -683,6 +683,18 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     assert %{return_trace: true, match_spec: [{:_, [], [{:return_trace}]}]} =
              Tracer.active().config
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, "#config_return_trace[checked][disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "false"))
+    |> render_change()
+
+    refute has_element?(view, "#config_return_trace[checked]")
   end
 
   test "does not count a match spec syntax picked without a match spec as a change", %{

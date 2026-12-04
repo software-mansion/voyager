@@ -235,7 +235,8 @@ defmodule Voyager.Services.Tracer.ConfigTest do
   end
 
   test "to_stored/1 keeps the parsed match spec through from_stored/1" do
-    {:ok, config} = apply_attrs(match_spec("fn [a] when a > 1 -> :ok end", :elixir))
+    {:ok, config} =
+      apply_attrs(match_spec(~s(fn [a] when a == "zażółć \\"q\\"" ->\n  :ok end), :elixir))
 
     assert config
            |> Config.to_stored()
