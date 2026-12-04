@@ -111,7 +111,7 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     refute Map.has_key?(call, "args")
   end
 
-  test "reports the match spec as typed, with its syntax" do
+  test "reports the match spec as typed, under the name the tools take it" do
     %{id: id} =
       configure(%{
         match_spec_enabled: true,
@@ -119,8 +119,11 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
         match_spec_syntax: :elixir
       })
 
-    assert %{"match_spec_source" => "fn [d] -> d end", "match_spec_syntax" => "elixir"} =
-             history(%{"session_id" => id})
+    report = history(%{"session_id" => id})
+
+    assert %{"match_spec" => "fn [d] -> d end"} = report
+    refute Map.has_key?(report, "match_spec_source")
+    refute Map.has_key?(report, "match_spec_syntax")
   end
 
   test "leaves out a match spec that is turned off" do
@@ -128,8 +131,7 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
 
     report = history(%{"session_id" => id})
 
-    refute Map.has_key?(report, "match_spec_source")
-    refute Map.has_key?(report, "match_spec_syntax")
+    refute Map.has_key?(report, "match_spec")
   end
 
   test "reports each run, with its config changes, and the last run's summary" do
@@ -169,7 +171,7 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     {:ok, _session} = Tracer.configure(node(), attrs, :ui)
 
     assert %{"runs" => [%{"config" => config}]} = history(%{"session_id" => id})
-    assert config == %{"match_spec_source" => nil, "match_spec_syntax" => nil}
+    assert config == %{"match_spec" => nil}
 
     {:ok, _session} = Tracer.start(:ui)
     trace_calls(1)
@@ -177,7 +179,7 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     {:ok, _session} = Tracer.configure(node(), config_attrs(%{max_events: 2}), :ui)
 
     assert %{"runs" => [_first, %{"config" => config}]} = history(%{"session_id" => id})
-    assert config == %{"match_spec_source" => "fn [d] -> d end", "match_spec_syntax" => "elixir"}
+    assert config == %{"match_spec" => "fn [d] -> d end"}
   end
 
   test "searches a session's events, newest first, past the cursor" do
