@@ -33,6 +33,8 @@ defmodule VoyagerWeb.ConnCase do
 
   setup tags do
     Voyager.DataCase.setup_sandbox(tags)
+    # Every app page fetches the survey on mount; a test that needs it stubs the website.
+    Req.Test.stub(Voyager.Services.Survey, &Plug.Conn.send_resp(&1, 503, ""))
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 end

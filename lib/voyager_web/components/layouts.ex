@@ -54,18 +54,20 @@ defmodule VoyagerWeb.Layouts do
       session={@session}
       mcp_agents={assigns[:mcp_agents]}
       tracing_session={assigns[:tracing_session]}
-      survey_completed?={assigns[:survey_completed?]}
+      survey_pending?={assigns[:survey_pending?]}
     >
       {@inner_content}
     </VoyagerWeb.Components.Shell.shell>
     <SurveyComponents.feedback_modal
       :if={assigns[:feedback_open?]}
-      survey_pending?={!@survey_completed?}
+      survey={@survey}
+      survey_pending?={@survey_pending?}
       on_survey="open-survey"
       on_close="close-feedback"
     />
     <SurveyComponents.survey_modal
       :if={assigns[:survey_open?]}
+      survey={@survey}
       form={@survey_form}
       status={@survey_status}
       on_change="validate-survey"

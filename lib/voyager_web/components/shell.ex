@@ -18,7 +18,7 @@ defmodule VoyagerWeb.Components.Shell do
   attr :session, Session, required: true
   attr :mcp_agents, McpAgents, default: %McpAgents{}
   attr :tracing_session, Tracer.Session, default: nil
-  attr :survey_completed?, :boolean, default: false
+  attr :survey_pending?, :boolean, default: false
   slot :inner_block, required: true
 
   def shell(assigns) do
@@ -33,7 +33,7 @@ defmodule VoyagerWeb.Components.Shell do
             session={@session}
             mcp_agents={@mcp_agents}
             tracing_running?={match?(%Tracer.Session{status: :running}, @tracing_session)}
-            survey_completed?={@survey_completed?}
+            survey_pending?={@survey_pending?}
           />
 
           <main class="min-w-lg relative flex-1 overflow-y-auto">
@@ -308,7 +308,7 @@ defmodule VoyagerWeb.Components.Shell do
   attr :session, Session, required: true
   attr :mcp_agents, McpAgents, default: %McpAgents{}
   attr :tracing_running?, :boolean, default: false
-  attr :survey_completed?, :boolean, default: false
+  attr :survey_pending?, :boolean, default: false
 
   defp sidebar(assigns) do
     ~H"""
@@ -349,7 +349,7 @@ defmodule VoyagerWeb.Components.Shell do
       </ul>
 
       <div class="mb-2.5 flex flex-none flex-col p-3 pb-0">
-        <SurveyComponents.feedback_link on_open="open-feedback" survey_pending?={!@survey_completed?} />
+        <SurveyComponents.feedback_link on_open="open-feedback" survey_pending?={@survey_pending?} />
       </div>
 
       <div class="border-base-content/10 border-t mx-[length:var(--sidebar-compact-pad)]"></div>

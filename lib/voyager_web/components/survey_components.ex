@@ -33,11 +33,12 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         </span>
         <span class="sidebar-label font-mono truncate text-xs">Feedback</span>
       </button>
-      <:content>Report an issue or take the survey</:content>
+      <:content>Report an issue or share feedback</:content>
     </.tooltip>
     """
   end
 
+  attr :survey, :map, default: nil, doc: "`Voyager.Services.Survey.survey()`, nil without one"
   attr :survey_pending?, :boolean, required: true
   attr :on_survey, :string, required: true
   attr :on_close, :string, required: true
@@ -96,6 +97,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
             </span>
           </.link>
           <button
+            :if={@survey}
             type="button"
             id="feedback-take-survey"
             phx-click={@on_survey}
@@ -146,6 +148,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     """
   end
 
+  attr :survey, :map, required: true, doc: "`Voyager.Services.Survey.survey()`"
   attr :form, Phoenix.HTML.Form, required: true
   attr :status, :atom, values: [:idle, :sending, :sent, :error], required: true
   attr :on_change, :string, required: true
@@ -153,10 +156,13 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   attr :on_close, :string, required: true
 
   def survey_modal(assigns) do
+    questions = Enum.map(assigns.survey.questions, &question_field(&1, assigns.form.params))
+
     assigns =
       assign(assigns,
-        questions: Enum.map(Survey.questions(), &question_field(&1, assigns.form)),
-        send_hint: if(!assigns.form.source.valid?, do: "Check your answers to send"),
+        questions: questions,
+        send_hint:
+          send_hint(for %{required?: true, value: nil, number: number} <- questions, do: number),
         close: if(assigns.status != :sending, do: close(assigns.on_close))
       )
 
@@ -223,12 +229,12 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           phx-submit={@on_submit}
           class="flex min-h-0 flex-1 flex-col"
         >
-          <fieldset
-            disabled={@status == :sending}
-            class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6"
-          >
-            <.question :for={question <- @questions} question={question} />
-          </fieldset>
+          <%!-- Chrome doesn't clip a scrolling fieldset's overflow, so a div scrolls it. --%>
+          <div class="wrap-anywhere min-h-0 flex-1 overflow-y-auto">
+            <fieldset disabled={@status == :sending} class="flex flex-col gap-6 p-6">
+              <.question :for={question <- @questions} question={question} />
+            </fieldset>
+          </div>
 
           <div class="border-base-300 flex flex-col gap-3 border-t p-4">
             <div
@@ -272,6 +278,10 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     """
   end
 
+  defp send_hint([]), do: nil
+  defp send_hint([number]), do: "Answer question #{number} to send"
+  defp send_hint(numbers), do: "Answer questions #{Enum.join(numbers, ", ")} to send"
+
   attr :question, :map, required: true
 
   defp question(%{question: %{type: :heading}} = assigns) do
@@ -287,35 +297,29 @@ defmodule VoyagerWeb.Components.SurveyComponents do
 
   defp question(%{question: %{type: :text}} = assigns) do
     ~H"""
-    <div id={"survey-#{@question.key}"}>
-      <label for={@question.id} class="text-base-content mb-2 block text-lg font-medium">
+    <div id={"survey-#{@question.id}"}>
+      <label for={@question.input_id} class="text-base-content mb-2 block text-lg font-medium">
         <.question_number number={@question.number} />{@question.label} <.optional_mark />
       </label>
       <textarea
-        id={@question.id}
+        id={@question.input_id}
         name={@question.name}
         rows="4"
         maxlength={@question.max_length}
         phx-debounce="300"
-        aria-invalid={@question.errors != [] && "true"}
-        aria-describedby={@question.errors != [] && @question.error_id}
         class="textarea w-full text-base"
       >{Phoenix.HTML.Form.normalize_value("textarea", @question.value)}</textarea>
-      <.question_errors id={@question.error_id} errors={@question.errors} />
     </div>
     """
   end
 
   defp question(%{question: %{type: :scale}} = assigns) do
     ~H"""
-    <fieldset
-      id={"survey-#{@question.key}"}
-      aria-invalid={@question.errors != [] && "true"}
-      aria-describedby={@question.errors != [] && @question.error_id}
-    >
+    <fieldset id={"survey-#{@question.id}"}>
       <legend class="text-base-content mb-2 text-lg font-medium">
         <.question_number number={@question.number} />{@question.label}
-        <span class="text-error" aria-hidden="true">*</span>
+        <span :if={@question.required?} class="text-error" aria-hidden="true">*</span>
+        <.optional_mark :if={!@question.required?} />
       </legend>
       <.segmented
         name={@question.name}
@@ -323,25 +327,20 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         options={@question.choices}
         size="md"
         full_width
-        required
-        class="w-full"
+        required={@question.required?}
+        class="w-full *:min-h-10 *:h-auto *:py-2"
       />
-      <div class="text-base-content/70 mt-1.5 flex justify-between text-sm">
+      <div class="text-base-content/70 mt-1.5 grid grid-cols-2 gap-4 text-sm">
         <span>{@question.scale_labels.min}</span>
-        <span>{@question.scale_labels.max}</span>
+        <span class="text-right">{@question.scale_labels.max}</span>
       </div>
-      <.question_errors id={@question.error_id} errors={@question.errors} />
     </fieldset>
     """
   end
 
   defp question(%{question: %{type: :multiple}} = assigns) do
     ~H"""
-    <fieldset
-      id={"survey-#{@question.key}"}
-      aria-invalid={@question.errors != [] && "true"}
-      aria-describedby={@question.errors != [] && @question.error_id}
-    >
+    <fieldset id={"survey-#{@question.id}"}>
       <legend class="font-mono tracking-label text-base-content/70 mb-1 text-sm uppercase">
         {@question.label}
       </legend>
@@ -349,7 +348,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         <label
           :for={choice <- @question.choices}
           for={choice.id}
-          class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-base hover:bg-base-200"
+          class="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-base hover:bg-base-200"
         >
           <input
             type="checkbox"
@@ -357,25 +356,22 @@ defmodule VoyagerWeb.Components.SurveyComponents do
             name={@question.name}
             value={choice.value}
             checked={choice.checked?}
-            class="checkbox checkbox-sm checkbox-primary"
+            class="checkbox checkbox-sm checkbox-primary mt-0.5"
           />
           <span>{choice.value}</span>
         </label>
       </div>
-      <div :if={@question[:other_field]} class="mt-1 flex items-start gap-3 px-2">
+      <div :if={@question.other_field} class="mt-1 flex items-start gap-3 px-2">
         <label for={@question.other_field.id} class="mt-2 shrink-0 text-base">Other</label>
         <.input
           id={@question.other_field.id}
           name={@question.other_field.name}
           value={@question.other_field.value}
-          errors={@question.other_field.errors}
-          aria-invalid={@question.other_field.errors != [] && "true"}
-          maxlength={@question.other_field.max_length}
+          maxlength={@question.other_max_length}
           placeholder="Tell us more"
           phx-debounce="300"
         />
       </div>
-      <.question_errors id={@question.error_id} errors={@question.errors} />
     </fieldset>
     """
   end
@@ -394,66 +390,56 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     """
   end
 
-  attr :id, :string, required: true
-  attr :errors, :list, required: true
+  defp question_field(%{type: :heading} = question, _answers), do: question
 
-  defp question_errors(assigns) do
-    ~H"""
-    <div :if={@errors != []} id={@id}>
-      <p :for={error <- @errors} class="font-mono text-error mt-1.5 text-sm first-letter:uppercase">
-        {error}
-      </p>
-    </div>
-    """
+  defp question_field(%{type: :scale} = question, answers) do
+    value = answers |> Survey.answer(question) |> List.first()
+    Map.merge(question, choice_fields(question, "survey[choices][#{question.id}]", [value]))
   end
 
-  defp question_field(%{type: :heading} = question, _form), do: question
-
-  defp question_field(%{type: :multiple, other: other} = question, form) do
+  defp question_field(%{type: :multiple, other_max_length: other_max_length} = question, answers) do
     question
-    |> answer_field(form[question.key])
-    |> Map.put(:other_field, text_field(form[other], Survey.other_max_length()))
+    |> Map.merge(
+      choice_fields(
+        question,
+        "survey[choices][#{question.id}][]",
+        Survey.answer(answers, question)
+      )
+    )
+    |> Map.put(
+      :other_field,
+      other_max_length &&
+        %{
+          id: "survey_#{question.id}_other",
+          name: "survey[other][#{question.id}]",
+          value: Survey.other_answer(answers, question)
+        }
+    )
   end
 
-  defp question_field(%{type: :text} = question, form),
-    do: Map.merge(question, text_field(form[question.key], Survey.feedback_max_length()))
-
-  defp question_field(question, form), do: answer_field(question, form[question.key])
-
-  defp answer_field(question, field) do
+  defp question_field(%{type: :text} = question, answers) do
     Map.merge(question, %{
-      name: if(question.type == :multiple, do: field.name <> "[]", else: field.name),
-      value: if(is_binary(field.value), do: field.value),
-      errors: shown_errors(field),
-      error_id: "#{field.id}-error",
+      input_id: "survey_#{question.id}",
+      name: "survey[#{question.id}]",
+      value: Survey.answer(answers, question)
+    })
+  end
+
+  defp choice_fields(question, name, picked) do
+    %{
+      name: name,
+      value: List.first(picked),
       choices:
         question.options
         |> Enum.with_index()
         |> Enum.map(fn {option, index} ->
           %{
-            id: "#{field.id}-#{index}",
+            id: "survey_#{question.id}-#{index}",
             value: option,
             label: option,
-            checked?: option in List.wrap(field.value)
+            checked?: option in picked
           }
         end)
-    })
-  end
-
-  defp text_field(field, max_length) do
-    %{
-      id: field.id,
-      name: field.name,
-      # Raw params reach the form unchanged, so a tampered value may not be a string.
-      value: if(is_binary(field.value), do: field.value),
-      errors: shown_errors(field),
-      error_id: "#{field.id}-error",
-      max_length: max_length
     }
-  end
-
-  # Errors wait until the field is touched, so answering one question never flags the others.
-  defp shown_errors(field) do
-    if used_input?(field), do: Enum.map(field.errors, &translate_error/1), else: []
   end
 end
