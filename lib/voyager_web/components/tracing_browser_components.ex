@@ -823,6 +823,9 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
         </div>
         <div class="min-w-0 flex-1">
           <div
+            id="activity-bars"
+            phx-hook="ChartTip"
+            data-tooltip-target="#activity-bars-tip"
             class="border-base-content/10 relative flex h-28 items-end gap-px border-y border-dashed"
             aria-hidden="true"
           >
@@ -833,7 +836,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
                   "relative flex h-full shrink-0 justify-center",
                   if(@gap_labels?, do: "w-8", else: "w-px")
                 ]}
-                title={"#{bar.gap} without a run"}
+                data-tip={"#{bar.gap} without a run"}
               >
                 <span class="border-base-content/30 h-full border-l border-dashed"></span>
                 <span
@@ -846,7 +849,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
               <span
                 :if={!bar.gap}
                 class="group flex h-full flex-1 items-end hover:bg-base-content/5"
-                title={bar.tip}
+                data-tip={bar.tip}
               >
                 <span
                   class="bg-primary rounded-t-xs opacity-55 block w-full transition-opacity group-hover:opacity-100"
@@ -855,6 +858,9 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
               </span>
             <% end %>
           </div>
+          <.tooltip_portal id="activity-bars" tip_class="tabular-nums">
+            <span id="activity-bars-slot" phx-update="ignore" data-tooltip-slot></span>
+          </.tooltip_portal>
           <div
             id="activity-range"
             class="font-mono text-base-content/60 mt-1.5 flex justify-between text-xs tabular-nums"

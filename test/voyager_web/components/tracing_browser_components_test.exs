@@ -120,14 +120,14 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(same_day, "#activity-range") == "10:00:00 10:00:04"
 
-    assert attrs(same_day, "#overview-activity", "title") ==
+    assert attrs(same_day, "#overview-activity", "data-tip") ==
              ["10:00:00–10:00:02 · 1 trace", "10:00:02–10:00:04 · 0 traces"]
 
     days = render_charts(%{activity: activity(~U[2026-11-09 23:10:00Z], 86_400_000, [2, 1])})
 
     assert text(days, "#activity-range") == "9 Nov 23:10:00 11 Nov 23:10:00"
 
-    assert attrs(days, "#overview-activity", "title") == [
+    assert attrs(days, "#overview-activity", "data-tip") == [
              "9 Nov 23:10:00–10 Nov 23:10:00 · 2 traces",
              "10 Nov 23:10:00–11 Nov 23:10:00 · 1 trace"
            ]
@@ -139,7 +139,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(html, "#overview-activity") =~ "last 1m · 1s slices"
     assert text(html, "#activity-range") == "10:00:00 now"
-    assert List.last(attrs(html, "#overview-activity", "title")) == "10:00:59 · 3 traces"
+    assert List.last(attrs(html, "#overview-activity", "data-tip")) == "10:00:59 · 3 traces"
   end
 
   test "overview_charts/1 scopes an unsaved session's activity to the traces it kept" do
