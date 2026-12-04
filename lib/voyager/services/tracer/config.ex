@@ -55,7 +55,8 @@ defmodule Voyager.Services.Tracer.Config do
       :capture,
       :scope,
       :return_trace,
-      :budget
+      :budget,
+      :match_spec_enabled
     ])
     |> validate_length(:module, max: 255)
     |> validate_length(:function, max: 255)
@@ -323,12 +324,14 @@ defmodule Voyager.Services.Tracer.Config do
   defp check_arity(_spec, nil), do: :ok
 
   defp check_arity(spec, arity) do
-    if Enum.any?(spec, fn {head, _guards, _body} ->
-         not is_list(head) or List.improper?(head) or length(head) == arity
-       end),
-       do: :ok,
-       else: {:error, {:arity, arity}}
+    if Enum.any?(spec, fn {head, _guards, _body} -> fits_arity?(head, arity) end),
+      do: :ok,
+      else: {:error, {:arity, arity}}
   end
+
+  defp fits_arity?([_arg | rest], arity), do: arity > 0 and fits_arity?(rest, arity - 1)
+  defp fits_arity?([], arity), do: arity == 0
+  defp fits_arity?(_rest, _arity), do: true
 
   defp pid_string?(pid), do: is_binary(pid) and Voyager.Pid.parse(pid) != nil
 end
