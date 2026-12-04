@@ -29,6 +29,8 @@ config :voyager, VoyagerWeb.Endpoint,
 
 config :voyager, dev_routes: true
 
+config :voyager, :survey_url, "http://localhost:4321/api/survey"
+
 config :logger, :default_formatter, format: "[$level] $message\n"
 
 config :phoenix, :stacktrace_depth, 20
