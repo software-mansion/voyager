@@ -9,7 +9,7 @@ can still reach a node in a pod through a tunnel you open yourself:
 - [SSH Tunnel through an SSH host](#ssh-tunnel-through-an-ssh-host): an SSH login to a machine that
   reaches the pods.
 - [SSH Tunnel to `sshd` in the pod](#ssh-tunnel-to-sshd-in-the-pod): an `sshd` container next to
-  your app. Use it only when the first two are not possible.
+  your app.
 
 The requirements from [Connecting to a node](connecting_to_a_node.md) still apply: the node is
 distributed, you know its cookie, and it runs OTP 27 or later with the `compiler` application.
@@ -124,7 +124,7 @@ machine; the port-forward itself does not. The approach reaches one pod at a tim
 [SSH Tunnel through an SSH host](#ssh-tunnel-through-an-ssh-host) if you connect often.
 
 1. Add the pod IP to your loopback interface. While the alias exists, any real host with that IP
-   is unreachable from your machine.
+   is unreachable from your machine. These commands are for an IPv4 address.
 
    On macOS:
 
@@ -199,6 +199,25 @@ kubectl port-forward -n "$NAMESPACE" "pod/$POD" 4369:4369 "$DIST_PORT:$DIST_PORT
 ```
 
 Continue with step 3, and choose `--sname` for a short name.
+
+**IPv6 pod address** (`<my_app>@fd00:10:244::5`): the commands in step 1 are for IPv4. Use these
+instead, then continue with step 2.
+
+On macOS:
+
+```sh
+sudo ifconfig lo0 inet6 "$NODE_HOST" prefixlen 128 alias
+```
+
+Remove it when you are done: `sudo ifconfig lo0 inet6 "$NODE_HOST" -alias`.
+
+On Linux:
+
+```sh
+sudo ip addr add "$NODE_HOST/128" dev lo
+```
+
+Remove it when you are done: `sudo ip addr del "$NODE_HOST/128" dev lo`.
 
 ## SSH Tunnel through an SSH host
 
@@ -331,12 +350,13 @@ For example, on a VPN that routes pod IPs to your machine, Direct needs no tunne
 
 **Direct**
 
-- **"Could not reach epmd on the host"**: the forward is not running.
+- **"Could not reach epmd on the host"**: the forward is not running, or the pod runs without
+  `epmd`. Without `epmd`, `kubectl port-forward` stops with `error: lost connection to pod`.
 - **"Node unreachable"**, **"Connection timed out"** or **"Host not found"**: the address after `@`
   does not lead to the node. Check that the loopback alias exists and the forward is running, or
   pick an SSH approach.
-- **"Node not found"**: the forward targets a different pod, the part of the name before `@` is
-  wrong, or the pod runs without `epmd`.
+- **"Node not found"**: the forward targets a different pod, or the part of the name before `@` is
+  wrong.
 - **"Connection refused"**: the distribution port is not forwarded, or the node restarted on a new
   port. Get the port again.
 - **"Authentication failed"**: the cookie is wrong, or the node name is not exactly the one the
@@ -348,11 +368,11 @@ For example, on a VPN that routes pod IPs to your machine, Direct needs no tunne
 - **"Connection refused — check the SSH host and port"**: the forward to `sshd` is not running, or
   **SSH Port** is wrong.
 - **"SSH authentication failed"**: the SSH user is wrong, or the server does not accept your key.
-- **"Unexpected response from remote epmd"**: the SSH host could not reach `epmd` in the pod. See
-  [Choose an SSH host](#choose-an-ssh-host) for the checks. With an SSH host outside the pod, a
-  wrong node name or cookie shows this too.
+- **"Unexpected response from remote epmd"**: the SSH host could not reach `epmd` in the pod, or
+  the pod runs without `epmd`. See [Choose an SSH host](#choose-an-ssh-host) for the checks. With
+  an SSH host outside the pod, a wrong node name or cookie shows this too.
 - **"Node not found on remote epmd"**, with `sshd` in the pod: the part of the name before `@` is
-  wrong, or the pod runs without `epmd`.
+  wrong.
 - **"Handshake failed"**, with `sshd` in the pod: the cookie is wrong, or the node name is not
   exactly the one the node printed.
 
