@@ -9,6 +9,11 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
   session that is not active is loaded, which replaces an unsaved active one (the form
   says when that discards events). Refused while a session runs, and for a session
   of another node than the connected one. The client must support forms (MCP elicitation).
+
+  `match_spec` replaces the session's match spec: an Elixir `fn` or Erlang `fun` over the
+  argument list, with the syntax, limits and refused actions of `create_trace_session`. Its
+  `message(term)` values, and the returns of a clause with `return_trace()`, are sent to the
+  AI. An empty one turns the match spec off; without the argument the form keeps the current one.
   """
 
   use Anubis.Server.Component, type: :tool
@@ -27,7 +32,8 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
 
   @form "session"
   @form_state :trace_configure
-  @prefilled ~w(function return_trace max_events max_time_ms max_rate pids new_processes_only scope)a
+  @prefilled ~w(function return_trace match_spec max_events max_time_ms max_rate pids
+                new_processes_only scope)a
 
   schema do
     field :session_id, :integer,
@@ -38,6 +44,11 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
 
     field :function, :string, description: ~s(Function to trace, e.g. "MyApp.Repo.insert/2".)
     field :return_trace, :boolean, description: "Also trace return values."
+
+    field :match_spec, :string,
+      description:
+        "Function narrowing the traced calls, as in `create_trace_session`; empty turns the session's off."
+
     field :max_events, :integer, min: 1
     field :max_time_ms, :integer, min: 1, max: Config.max_time_ms()
     field :max_rate, :integer, min: 1, description: "Events per second."
@@ -55,23 +66,23 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
     reply =
       with {:ok, %{node: node, connected_at: connected_at}} <- check_ready(frame),
            {:ok, session} <- find(id, node),
-           :ok <- TraceForm.check_function(params[:function]) do
-        disclosed =
-          match_spec_note(session.config) <> TraceForm.discard_warning(Tracer.active(), id)
+           :ok <- TraceForm.check_function(params[:function]),
+           :ok <- TraceForm.check_match_spec(params[:match_spec]) do
+        warning = TraceForm.discard_warning(Tracer.active(), id)
 
         case {Frame.request_state(frame), Frame.input_response(frame, @form)} do
-          {{@form_state, ^node, ^connected_at, ^id, ^disclosed, nonce},
+          {{@form_state, ^node, ^connected_at, ^id, ^warning, nonce},
            %{"action" => _action} = response} ->
             answer(
               UsedRequestStates.consume(nonce),
               response,
               params,
               session,
-              {node, connected_at, disclosed}
+              {node, connected_at, warning}
             )
 
           _unanswered_or_changed_meanwhile ->
-            ask(params, session, {node, connected_at, disclosed})
+            ask(params, session, {node, connected_at, warning})
         end
       else
         {:error, message} -> Response.error(Response.tool(), message)
@@ -107,26 +118,16 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
     end
   end
 
-  defp ask(params, session, {node, connected_at, disclosed}) do
+  defp ask(params, session, {node, connected_at, warning}) do
     InputRequired.new()
     |> InputRequired.elicit(
       @form,
-      "Change tracing session #{session.id} to trace this on #{node}?" <> disclosed,
+      "Change tracing session #{session.id} to trace this on #{node}?" <> warning,
       TraceForm.schema(defaults(params, session), save?: false)
     )
     |> InputRequired.state(
-      {@form_state, node, connected_at, session.id, disclosed, System.unique_integer()}
+      {@form_state, node, connected_at, session.id, warning, System.unique_integer()}
     )
-  end
-
-  defp match_spec_note(config) do
-    case config && Config.match_spec_source(config) do
-      nil ->
-        ""
-
-      source ->
-        " Its match spec #{source} is turned off if the function or return values change."
-    end
   end
 
   defp defaults(params, session) do
@@ -143,7 +144,7 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
 
   defp answer(:used, _response, params, session, form), do: ask(params, session, form)
 
-  defp answer(:ok, %{"action" => "accept"} = response, _params, session, {node, _at, _disclosed}),
+  defp answer(:ok, %{"action" => "accept"} = response, _params, session, {node, _at, _warning}),
     do: configure(session, node, response["content"] || %{})
 
   defp answer(:ok, _declined, _params, _session, _form),

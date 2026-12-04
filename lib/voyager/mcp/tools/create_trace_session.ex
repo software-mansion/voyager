@@ -24,6 +24,17 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
   two. `pids` restricts tracing to those processes ("<0.123.0>, <0.456.0>");
   empty traces all of them.
 
+  `match_spec` narrows the traced calls: a function over the argument list, in
+  Elixir ("fn [id, _] when id > 10 -> true end") or Erlang ("fun([Id, _]) when
+  Id > 10 -> true end") syntax, with clauses separated by `;`, at most
+  #{Voyager.Services.Tracer.Refusals.max_match_spec_clauses()} of them and #{Voyager.MatchSpec.max_bytes()} bytes. Guards take the match spec guard
+  functions; a call to any other function is refused. In a body, `message(term)`
+  adds `term` to the call's event and `return_trace()` traces the returns of
+  that clause alone; both are sent to the AI, whatever the form's toggles say.
+  `message` is refused in a clause that traces returns, and so are actions that
+  change tracing or dump state, such as `trace`, `enable_trace`, `display` and
+  `process_dump`. The user can edit it in the form.
+
   Refused modules: #{Enum.map_join(Voyager.Services.Tracer.Refusals.agent_macros()[:TRACE_ALWAYS_REFUSED], ", ", &inspect/1)} and
   Voyager's agent always. On all processes also the modules called from nearly
   every process, which need `pids`:
@@ -56,6 +67,10 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
 
     field :return_trace, :boolean, default: false, description: "Also trace return values."
 
+    field :match_spec, :string,
+      description:
+        ~s(Function narrowing the traced calls, e.g. "fn [id, _] when id > 10 -> true end"; see the description.)
+
     field :max_events, :integer,
       min: 1,
       default: @default_max_events,
@@ -84,7 +99,8 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
   def execute(params, frame) do
     reply =
       with {:ok, %{node: node, connected_at: connected_at} = session} <- check_ready(frame),
-           :ok <- TraceForm.check_function(params[:function]) do
+           :ok <- TraceForm.check_function(params[:function]),
+           :ok <- TraceForm.check_match_spec(params[:match_spec]) do
         warning = TraceForm.discard_warning(Tracer.active())
 
         case {Frame.request_state(frame), Frame.input_response(frame, @form)} do
@@ -141,7 +157,8 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
   defp defaults(params) do
     params
     |> Map.take(
-      ~w(function return_trace max_events max_time_ms max_rate pids new_processes_only scope save)a
+      ~w(function return_trace match_spec max_events max_time_ms max_rate pids new_processes_only
+         scope save)a
     )
     |> Map.new(fn {key, value} -> {Atom.to_string(key), value} end)
   end

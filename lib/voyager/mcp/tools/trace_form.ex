@@ -3,11 +3,13 @@ defmodule Voyager.MCP.Tools.TraceForm do
 
   alias Anubis.Server.Frame
   alias Anubis.Server.Stateless
+  alias Voyager.MatchSpec
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
 
   @function_format ~s(`function` must look like "MyApp.Repo.insert/2", "MyApp.Repo" or ":lists.map/2")
   @pids_format ~s(`pids` must be pids separated by commas, like "<0.123.0>, <0.456.0>", or empty for all processes)
+  @match_spec_format "`match_spec` must be an Elixir `fn ... end` or an Erlang `fun ... end`, or empty for none"
 
   @elixir_mfa ~r/^((?:[A-Z]\w*\.)*[A-Z]\w*)(?:\.([a-z_]\w*[?!]?))?(?:\/(\d{1,3}|_))?$/
   @erlang_mfa ~r/^:?([a-z]\w*)(?:[:.]([a-z_]\w*))?(?:\/(\d{1,3}|_))?$/
@@ -42,6 +44,20 @@ defmodule Voyager.MCP.Tools.TraceForm do
     with {:ok, _mfa} <- parse_function(function), do: :ok
   end
 
+  @doc "Checks that a proposed match spec is a function that translates; the accepted form checks the rest."
+  @spec check_match_spec(String.t() | nil) :: :ok | {:error, String.t()}
+  def check_match_spec(source) do
+    with {:ok, %{"match_spec_enabled" => true, "match_spec_syntax" => syntax}} <-
+           match_spec_attrs(source, %Config{}),
+         {:ok, _spec} <- MatchSpec.parse_fun(source, syntax, :trace) do
+      :ok
+    else
+      {:ok, _none} -> :ok
+      {:error, message} when is_binary(message) -> {:error, message}
+      {:error, reason} -> {:error, "`match_spec` " <> MatchSpec.format_error(reason)}
+    end
+  end
+
   @doc """
   The form's JSON schema, prefilled with `defaults` (string keys, as the form answers).
   `save?: false` leaves out the "Save to history" toggle.
@@ -63,6 +79,13 @@ defmodule Voyager.MCP.Tools.TraceForm do
         property("boolean", defaults["return_trace"], %{
           "title" => "Trace return values",
           "description" => "Return values are sent to the AI"
+        }),
+      "match_spec" =>
+        property("string", defaults["match_spec"], %{
+          "title" => "Match spec",
+          "maxLength" => MatchSpec.max_bytes(),
+          "description" =>
+            "Optional: trace only the calls this function matches, e.g. fn [a, _] when a > 10 -> true end or fun([A, _]) when A > 10 -> true end; separate clauses with a semicolon. A message(...) value and the return values of a clause with return_trace() are sent to the AI"
         }),
       "max_events" =>
         limit(defaults["max_events"], "Stop after this many events (calls, returns, exceptions)"),
@@ -114,6 +137,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
       "function" => function_name(config),
       "capture_args" => config.capture == :args,
       "return_trace" => return_trace(config),
+      "match_spec" => Config.match_spec_source(config),
       "max_events" => config.max_events,
       "max_time_ms" => config.max_time_ms,
       "max_rate" => config.max_rate,
@@ -141,8 +165,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
   @doc """
   The validated `Config` attrs of an accepted form. What the form cannot show (`budget`,
   `:existing` processes) keeps `current`'s value while its field is left as `defaults/1`
-  prefilled it. The match spec stays on while the function and `return_trace` stay the same,
-  and is turned off, keeping its text, when they change.
+  prefilled it. An empty match spec field turns the match spec off and keeps `current`'s text.
   """
   @spec config_attrs(term(), Config.t()) ::
           {:ok, map()} | {:error, String.t() | Ecto.Changeset.t()}
@@ -152,10 +175,12 @@ defmodule Voyager.MCP.Tools.TraceForm do
     new_only? = content["new_processes_only"] == true
 
     with {:ok, mfa} <- parse_function(content["function"]),
-         {:ok, processes} <- processes(content["pids"], new_only?, current) do
+         {:ok, processes} <- processes(content["pids"], new_only?, current),
+         {:ok, match_spec_attrs} <- match_spec_attrs(content["match_spec"], current) do
       attrs =
         mfa
         |> Map.merge(processes)
+        |> Map.merge(match_spec_attrs)
         |> Map.merge(%{
           "budget" => current.budget,
           "capture" => if(content["capture_args"] == true, do: "args", else: "arity"),
@@ -165,7 +190,6 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "max_rate" => content["max_rate"],
           "max_time_ms" => content["max_time_ms"]
         })
-        |> then(&Map.merge(&1, kept_match_spec(&1, current)))
 
       with {:ok, _config} <-
              attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
@@ -183,23 +207,48 @@ defmodule Voyager.MCP.Tools.TraceForm do
         opts |> Keyword.get(String.to_existing_atom(key), key) |> to_string()
       end)
     end)
-    |> Enum.map_join("; ", fn {field, messages} -> "#{field} #{Enum.join(messages, ", ")}" end)
+    |> Enum.map_join("; ", fn {field, messages} ->
+      "#{form_field(field)} #{Enum.join(messages, ", ")}"
+    end)
   end
 
-  defp kept_match_spec(attrs, current) do
-    unchanged? =
-      attrs["return_trace"] == return_trace(current) and
-        Enum.all?(
-          ~w(module function arity)a,
-          &(attrs[Atom.to_string(&1)] == Map.get(current, &1))
-        )
+  defp form_field(:match_spec_source), do: :match_spec
+  defp form_field(field), do: field
 
-    %{
-      "match_spec_enabled" => current.match_spec_enabled and unchanged?,
-      "match_spec_source" => current.match_spec_source,
-      "match_spec_syntax" => current.match_spec_syntax
-    }
+  defp match_spec_attrs(source, current) when is_binary(source) do
+    cond do
+      String.trim(source) == "" ->
+        match_spec_attrs(nil, current)
+
+      syntax = Config.infer_match_spec_syntax(source) || kept_syntax(source, current) ->
+        {:ok,
+         %{
+           "match_spec_enabled" => true,
+           "match_spec_source" => source,
+           "match_spec_syntax" => syntax
+         }}
+
+      true ->
+        {:error, @match_spec_format}
+    end
   end
+
+  defp match_spec_attrs(nil, current) do
+    {:ok,
+     %{
+       "match_spec_enabled" => false,
+       "match_spec_source" => current.match_spec_source,
+       "match_spec_syntax" => current.match_spec_syntax
+     }}
+  end
+
+  defp match_spec_attrs(_source, _current), do: {:error, @match_spec_format}
+
+  # The UI stores the syntax next to text that may open with no keyword, like `(fn [a] -> a end)`.
+  defp kept_syntax(source, %Config{match_spec_source: source, match_spec_syntax: syntax}),
+    do: syntax
+
+  defp kept_syntax(_source, _current), do: nil
 
   # The user's choice; a match spec clause that asks for returns turns `return_trace` on by itself.
   defp return_trace(%Config{} = config),
