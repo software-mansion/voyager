@@ -107,6 +107,27 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     assert copied(view, "event-panel-value") == value
   end
 
+  test "shows a call's match spec message in its own section, with or without arguments",
+       %{conn: conn} do
+    %{id: id} = start!()
+    trace!(%{type: :call, at: 10, message: {:data, [1, 2]}})
+    trace!(%{type: :call, at: 12, args: [2024], message: "zażółć"})
+
+    {:ok, view, _html} = live(conn, ~p"/node/#{node_name()}/tracing/#{id}?seq=2")
+    render_async(view)
+
+    assert has_element?(view, "#event-panel-message", "{:data, [1, 2]}")
+    refute has_element?(view, "#event-panel-args")
+    assert copied(view, "event-panel-message-term") == {:data, [1, 2]}
+
+    view |> element("#entry-3-time") |> render_click()
+    render_async(view)
+
+    assert term_ids(view) == ["event-panel-arg-1", "event-panel-message-term"]
+    assert has_element?(view, "#event-panel-args #event-panel-arg-1", "2024")
+    assert has_element?(view, "#event-panel-message #event-panel-message-term", "zażółć")
+  end
+
   test "opens the event named in the URL and closes from the panel", %{conn: conn} do
     %{id: id} = start!(%{return_trace: true})
     call_traced!(1, 2)
