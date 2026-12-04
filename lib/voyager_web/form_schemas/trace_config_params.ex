@@ -57,7 +57,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParams do
       pids: Enum.join(config.pids, ", "),
       capture: config.capture,
       scope: config.scope,
-      return_trace: config.return_trace,
+      return_trace: config.return_trace and not Config.match_spec_return_trace?(config),
       budget: config.budget,
       max_events: config.max_events,
       max_rate: config.max_rate,

@@ -127,7 +127,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
       to_config(%{
         "module" => "Date",
         "match_spec_enabled" => "false",
-        "match_spec_source" => "fun([A]) -> A end",
+        "match_spec_source" => "fun([A]) -> \"zażółć \\\"q\\\"\"\n  end",
         "match_spec_syntax" => "erlang"
       })
 
@@ -135,7 +135,7 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
 
     assert %TraceConfigParams{
              match_spec_enabled: false,
-             match_spec_source: "fun([A]) -> A end",
+             match_spec_source: "fun([A]) -> \"zażółć \\\"q\\\"\"\n  end",
              match_spec_syntax: :erlang
            } = TraceConfigParams.from_config(config)
   end
