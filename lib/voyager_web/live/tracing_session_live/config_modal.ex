@@ -35,6 +35,12 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
     # Pids kept for another process set, and a syntax with no match spec, stay out of the config.
     unchanged = [selected != "pids" && :pids, not match_spec_source? && :match_spec_syntax]
 
+    match_spec_return_trace? =
+      form.source
+      |> Ecto.Changeset.apply_changes()
+      |> TraceConfigParams.to_config()
+      |> Config.match_spec_return_trace?()
+
     assigns =
       assign(assigns,
         form: %{form | errors: errors},
@@ -44,11 +50,12 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         pids: form[:pids].value |> TraceConfigParams.split_pids() |> Enum.uniq(),
         module_examples: TraceConfigParams.module_examples(),
         return_trace?: Form.normalize_value("checkbox", form[:return_trace].value),
-        match_spec_return_trace?:
-          form.source
-          |> Ecto.Changeset.apply_changes()
-          |> TraceConfigParams.to_config()
-          |> Config.match_spec_return_trace?(),
+        match_spec_return_trace?: match_spec_return_trace?,
+        return_values_hint:
+          if(match_spec_return_trace?,
+            do: "Traced by the match spec clauses that ask for them.",
+            else: "Also traces returns and exceptions, which gives call durations."
+          ),
         match_spec_enabled?: Form.normalize_value("checkbox", form[:match_spec_enabled].value),
         match_spec_placeholder: match_spec_placeholder(form[:match_spec_syntax].value)
       )
@@ -258,14 +265,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                         ]}
                       />
                     </.capture_row>
-                    <.capture_row
-                      title="Return values"
-                      hint={
-                        if @match_spec_return_trace?,
-                          do: "Traced by the match spec clauses that ask for them.",
-                          else: "Also traces returns and exceptions, which gives call durations."
-                      }
-                    >
+                    <.capture_row title="Return values" hint={@return_values_hint}>
                       <%!-- A disabled checkbox sends nothing, so this carries the choice kept for when the match spec lets go. --%>
                       <input
                         type="hidden"
