@@ -359,11 +359,26 @@ defmodule VoyagerAgentTraceTest do
     assert_raise ArgumentError, fn -> String.to_existing_atom(name) end
   end
 
-  test "refuses the mark of a returning call in a typed message" do
-    match_spec = MatchSpec.encode([{:_, [], [{:message, :"$voyager_returns"}]}])
+  test "no message, typed or captured, passes for the mark of a returning call" do
+    match_spec = [
+      {[:"$1"], [{:==, :"$1", "returns"}], [{:return_trace}]},
+      {[:typed], [], [{:message, :"$voyager_returns"}]},
+      {[:"$1"], [], [{:message, :"$1"}]}
+    ]
 
-    assert {:error, {:unknown_atom, "$voyager_returns"}} =
-             start(spec(match_spec: match_spec), @limits)
+    Code.ensure_loaded!(Function)
+    spec = spec(module: "Elixir.Function", function: "identity", arity: 1, match_spec: match_spec)
+    {:ok, tracer} = start(spec, %{@limits | max_events: 2})
+
+    Function.identity(:typed)
+    Function.identity(:"$voyager_returns")
+
+    assert {[typed, captured], :event_limit, _stats} = collect(tracer)
+
+    for call <- [typed, captured] do
+      assert %{type: :call, message: :"$voyager_returns"} = call
+      refute Map.has_key?(call, :returns)
+    end
   end
 
   test "keeps a raw map pair that looks like a tag" do
