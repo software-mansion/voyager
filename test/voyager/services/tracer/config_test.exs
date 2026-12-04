@@ -120,7 +120,11 @@ defmodule Voyager.Services.Tracer.ConfigTest do
     assert %{match_spec_source: ["no clause matches arity 1"]} =
              errors(match_spec("fn [a, _] -> a end", :elixir))
 
+    assert %{match_spec_source: ["no clause matches arity 1"]} =
+             errors(match_spec("fn [a, b | _] -> a end", :elixir))
+
     assert {:ok, _config} = apply_attrs(match_spec("fn [a] -> a\n[a, _] -> a end", :elixir))
+    assert {:ok, _config} = apply_attrs(match_spec("fn [a | _] -> a end", :elixir))
     assert {:ok, _config} = apply_attrs(match_spec("fun([A | _]) -> A end", :erlang))
     assert {:ok, _config} = apply_attrs(match_spec("fn args -> args end", :elixir))
   end
@@ -207,6 +211,9 @@ defmodule Voyager.Services.Tracer.ConfigTest do
              " \n " |> match_spec(:erlang) |> Map.put(:match_spec_enabled, false) |> apply_attrs()
 
     assert %{match_spec_syntax: ["can't be blank"]} = errors(match_spec("fn [a] -> a end", nil))
+
+    assert %{match_spec_enabled: ["can't be blank"]} =
+             errors(Map.put(@valid, :match_spec_enabled, nil))
   end
 
   test "a match spec turned off keeps its text and reaches neither the checks nor the agent" do
