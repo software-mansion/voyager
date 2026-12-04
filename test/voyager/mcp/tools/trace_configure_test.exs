@@ -57,14 +57,14 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
     content = %{"function" => "Date.leap_year?/1", "pids" => pid()}
     accepted = Map.put(content, "match_spec", "fun([D]) -> message(D) end")
 
-    assert %{"match_spec_source" => "fun([D]) -> message(D) end", "match_spec_syntax" => "erlang"} =
+    assert %{"match_spec" => "fun([D]) -> message(D) end"} =
              json!(execute(%{"session_id" => id}, answered(id, accept(accepted))))
 
     assert %{match_spec_enabled: true, match_spec: [{[:"$1"], [], [message: :"$1"]}]} =
              Tracer.active().config
 
     report = json!(execute(%{"session_id" => id}, answered(id, accept(content))))
-    refute Map.has_key?(report, "match_spec_source")
+    refute Map.has_key?(report, "match_spec")
 
     assert %{
              match_spec_enabled: false,

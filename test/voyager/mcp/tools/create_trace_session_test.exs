@@ -134,11 +134,8 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
       match_spec = "fn [y] when y > 2000 -> message(y); _ -> return_trace() end"
       content = %{"function" => "Date.leap_year?/1", "pids" => pid, "match_spec" => match_spec}
 
-      assert %{
-               "status" => "running",
-               "match_spec_source" => ^match_spec,
-               "match_spec_syntax" => "elixir"
-             } = %{} |> execute(answered(accept(content))) |> run()
+      assert %{"status" => "running", "match_spec" => ^match_spec} =
+               %{} |> execute(answered(accept(content))) |> run()
 
       assert %{match_spec_enabled: true, match_spec: spec} = Tracer.active().config
 
