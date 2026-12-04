@@ -106,13 +106,14 @@ defmodule Voyager.Services.Tracer.ConfigTest do
              errors(match_spec("[{'_', [], []}]", :elixir))
   end
 
-  test "refuses a long comment-only match spec without raising" do
+  test "refuses a long comment-only match spec, even turned off, without raising" do
     for source <- [
           String.duplicate("#", 5000) <> "x",
           "#" <> String.duplicate(" ", 20_000) <> "x"
-        ] do
+        ],
+        enabled <- [true, false] do
       assert %{match_spec_source: ["longer than 4096 bytes"]} =
-               errors(match_spec(source, :elixir))
+               errors(source |> match_spec(:elixir) |> Map.put(:match_spec_enabled, enabled))
     end
   end
 
@@ -190,6 +191,16 @@ defmodule Voyager.Services.Tracer.ConfigTest do
 
     assert %{match_spec_source: ["the display action is not allowed"]} =
              errors(match_spec("fn [a] -> display(a) end", :elixir))
+
+    assert %{
+             match_spec_source: ["`andalso` is only allowed in a guard, not in a match spec body"]
+           } =
+             errors(match_spec("fun([A]) -> message(A andalso true) end", :erlang))
+
+    clauses = "fn " <> Enum.map_join(1..11, "\n", fn _ -> "[a] -> a" end) <> " end"
+
+    assert %{match_spec_source: ["expected at most 10 clauses"]} =
+             errors(match_spec(clauses, :elixir))
 
     assert %{return_trace: ["can't be blank"]} =
              "fn [a] -> message(false) end"

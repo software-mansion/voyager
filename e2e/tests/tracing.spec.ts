@@ -142,6 +142,9 @@ test.describe('TracingSessionLive', () => {
     await expect(
       page.locator(`${sel.matchSpecText} span`, { hasText: /^fn$/ })
     ).toBeVisible();
+    await expect(
+      page.locator(`${sel.matchSpecText} span`, { hasText: /^key$/ })
+    ).toHaveCount(0);
     await expect(page.locator(sel.returnTrace)).toBeDisabled();
     await expect(page.locator(sel.returnTrace)).toBeChecked();
 
