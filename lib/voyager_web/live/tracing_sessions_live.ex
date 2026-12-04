@@ -967,14 +967,9 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp selected_item(_assigns), do: nil
 
   defp item_runtime_seconds(item, %{runs: [_ | _] = runs}, now) do
-    total_ms =
-      Enum.sum_by(runs, fn run ->
-        if run.reason == :running and match?(%Session{status: :running}, item),
-          do: max(DateTime.diff(now, run.started_at, :millisecond), 0),
-          else: run.duration_ms
-      end)
-
-    div(total_ms, 1_000)
+    if Enum.any?(runs, &unbounded_run?/1),
+      do: nil,
+      else: runs |> Enum.sum_by(&run_ms(&1, item, now)) |> div(1_000)
   end
 
   defp item_runtime_seconds(
@@ -1003,6 +998,15 @@ defmodule VoyagerWeb.TracingSessionsLive do
        do: max(DateTime.diff(to, from, :second), 0)
 
   defp item_runtime_seconds(_item, _overview, _now), do: nil
+
+  # A run cut off by a restart has no stop entry, so only its last trace bounds its duration.
+  defp unbounded_run?(%{stopped_at: nil, traces: 0, reason: reason}), do: reason != :running
+  defp unbounded_run?(_run), do: false
+
+  defp run_ms(%{reason: :running, started_at: at}, %Session{status: :running}, now),
+    do: max(DateTime.diff(now, at, :millisecond), 0)
+
+  defp run_ms(run, _item, _now), do: run.duration_ms
 
   defp displayed_count(assigns) do
     assigns.shown_history_count + if(assigns.active_session, do: 1, else: 0)

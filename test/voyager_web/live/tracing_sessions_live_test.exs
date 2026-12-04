@@ -979,6 +979,33 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#total-runs", "0:20 run time")
   end
 
+  test "shows no run time for an interrupted run without traces", %{conn: conn} do
+    row = insert_saved!(%{runs: 0, traces: 0, stop_reason: :interrupted})
+    TraceEntryActions.insert_all(row.id, [%{seq: 0, kind: :started, at: 1_000_000, origin: :ui}])
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    assert has_element?(view, "#overview-runs", "1 run")
+    refute has_element?(view, "#total-runs", "run time")
+
+    {:ok, _session} = Tracer.load(row.id)
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    assert has_element?(view, "#overview-runs", "1 run")
+    refute has_element?(view, "#total-runs", "run time")
+  end
+
+  test "shows no run time once one of several runs was interrupted without traces", %{
+    conn: conn
+  } do
+    row = insert_saved!(%{runs: 0, traces: 0, stop_reason: :interrupted})
+    insert_runs!(row.id, [{1, 31}])
+
+    TraceEntryActions.insert_all(row.id, [%{seq: 2, kind: :started, at: 100_000_000, origin: :ui}])
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    assert has_element?(view, "#overview-runs", "2 runs")
+    refute has_element?(view, "#total-runs", "run time")
+  end
+
   test "shows only an exact run time while the overview loads", %{conn: conn} do
     single = insert_saved!()
     multi = insert_saved!(%{runs: 2})
