@@ -216,4 +216,57 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(traced, "#overview-outcome") =~ "Calls 2 Returns 0 Exceptions 0"
   end
+
+  test "overview_charts/1 rounds the activity scale up to 1, 2, 5 or 10 times a power of ten" do
+    scale = fn counts ->
+      %{activity: activity(~U[2026-11-09 10:00:00Z], 1_000, counts)}
+      |> render_charts()
+      |> text("#activity-scale")
+    end
+
+    assert Enum.map([[2, 1], [3], [7], [12]], scale) == ["2/s", "5/s", "10/s", "20/s"]
+  end
+
+  test "overview_charts/1 scales the run bars to the longest run" do
+    runs = [run(1), %{run(2) | duration_ms: 4_000}, %{run(3) | duration_ms: 0}]
+    html = render_charts(%{runs: runs})
+
+    assert attrs(html, "#overview-runs", "style") == ["width: 25%", "width: 100%", "width: 3%"]
+  end
+
+  test "overview_charts/1 sizes the outcome bar by each part's share" do
+    html = render_charts(%{summary: %Summary{calls: 2, returns: 1, exceptions: 1}})
+
+    assert attrs(html, "#overview-outcome", "style") ==
+             ["width: 50.0%", "width: 25.0%", "width: 25.0%"]
+  end
+
+  test "overview_charts/1 lists a lone function only when a run traced a wildcard" do
+    exact = %{@item.config | function: "leap_year?", arity: 1}
+    summary = %Summary{calls: 2, functions: %{{Date, :leap_year?, 1} => 2}}
+
+    reconfigured = render_charts(%{runs: [%{run(1) | config: exact}], summary: summary})
+
+    assert text(reconfigured, "#overview-functions") == ""
+
+    wildcard = render_charts(%{runs: [run(1)], summary: summary}, %{config: exact})
+
+    assert text(wildcard, "#overview-functions") =~ "leap_year?/1 2"
+  end
+
+  test "overview_charts/1 counts a run's traces in words" do
+    html = render_charts(%{runs: [run(1), %{run(2) | traces: 2}]})
+
+    assert text(html, "#overview-run-1") =~ "1 trace 0:01"
+    assert text(html, "#overview-run-2") =~ "2 traces 0:01"
+  end
+
+  test "overview_charts/1 describes the activity bars to a screen reader" do
+    html = render_charts(%{activity: activity(~U[2026-11-09 10:00:00Z], 2_000, [1, 3])})
+
+    assert attrs(html, "#overview-activity", "aria-label") ==
+             ["4 traces from 10:00:00 to 10:00:04, at most 3 per 2s slice"]
+
+    assert attrs(html, "#overview-activity", "aria-hidden") == []
+  end
 end

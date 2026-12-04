@@ -692,7 +692,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   def overview_charts(assigns) do
     saved? = item_saved?(assigns.item)
-    functions = top_function_rows(assigns.item.config, assigns.overview.summary)
+    functions = top_function_rows(assigns.overview.runs, assigns.overview.summary)
 
     assigns =
       assign(assigns,
@@ -719,7 +719,16 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   defp overview_runs_card(assigns) do
     max_ms = assigns.runs |> Enum.map(&max(&1.duration_ms, 1)) |> Enum.max(fn -> 1 end)
-    assigns = assign(assigns, :max_ms, max_ms)
+
+    runs =
+      Enum.map(assigns.runs, fn run ->
+        Map.merge(run, %{
+          width: max(div(run.duration_ms * 100, max_ms), 3),
+          traces_suffix: if(run.traces == 1, do: " trace", else: " traces")
+        })
+      end)
+
+    assigns = assign(assigns, :runs, runs)
 
     ~H"""
     <.chart_card
@@ -751,7 +760,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
                   run_fill_class(run_tone(run.reason)),
                   run.reason == :running && "animate-pulse"
                 ]}
-                style={"width: #{max(div(run.duration_ms * 100, @max_ms), 3)}%"}
+                style={"width: #{run.width}%"}
               ></span>
             </div>
             <.icon
@@ -762,14 +771,14 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
           </div>
           <div class="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 pl-16 @md/runs:contents">
             <span class={[
-              "min-w-0 truncate @md/runs:max-w-44 @md/runs:order-4 @md/runs:flex-1",
+              "min-w-0 @md/runs:max-w-44 @md/runs:order-4 @md/runs:flex-1",
               TracingComponents.tone_class(run_tone(run.reason), :label)
             ]}>
               {run_reason_label(run.reason)}
             </span>
             <span class="font-mono flex shrink-0 items-baseline gap-2.5 tabular-nums @md/runs:contents">
               <span class="text-base-content @md/runs:order-2 @md/runs:w-14 @md/runs:shrink-0 @md/runs:text-right">
-                {Formatters.format_integer(run.traces)}<span class="text-base-content/60 @md/runs:hidden"> traces</span>
+                {Formatters.format_integer(run.traces)}<span class="text-base-content/60 @md/runs:sr-only">{run.traces_suffix}</span>
               </span>
               <span class="text-base-content/60 @md/runs:order-3 @md/runs:w-12 @md/runs:shrink-0 @md/runs:text-right">
                 {run_elapsed(run)}
@@ -804,13 +813,19 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     start_at = DateTime.from_unix!(first.start_us, :microsecond)
     end_at = DateTime.from_unix!(activity.end_us, :microsecond)
     dated? = Date.diff(end_at, start_at) != 0
+    total = Enum.sum_by(segments, &Enum.sum(&1.counts))
+    start_label = activity_stamp(start_at, dated?)
+    end_label = if(activity.live?, do: "now", else: activity_stamp(end_at, dated?))
 
     assigns =
       assign(assigns,
         bars: activity_bars(activity, unit_ms, top, dated?),
         top_label: "#{Formatters.format_integer(top)}#{unit}",
-        start_label: activity_stamp(start_at, dated?),
-        end_label: if(activity.live?, do: "now", else: activity_stamp(end_at, dated?)),
+        start_label: start_label,
+        end_label: end_label,
+        summary:
+          "#{TracingComponents.count(total, "trace", "traces")} from #{start_label} to #{end_label}, " <>
+            "at most #{Formatters.format_integer(max_count)} per #{span_label(bucket_ms)} slice",
         gap_labels?: Enum.count(segments, & &1.gap_before_ms) <= @max_labeled_gaps
       )
 
@@ -827,7 +842,8 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
             phx-hook="ChartTip"
             data-tooltip-target="#activity-bars-tip"
             class="border-base-content/10 relative flex h-28 items-end gap-px border-y border-dashed"
-            aria-hidden="true"
+            role="img"
+            aria-label={@summary}
           >
             <%= for bar <- @bars do %>
               <span
@@ -890,11 +906,12 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       {"Exceptions", exceptions, "bg-error"}
     ]
 
+    total = max(calls + returns + exceptions, 1)
+
     assigns =
       assign(assigns,
-        parts: parts,
+        bar: for({_label, count, class} <- parts, count > 0, do: {class, count * 100 / total}),
         legend: if(returns_traced?, do: parts, else: Enum.take(parts, 1)),
-        total: max(calls + returns + exceptions, 1),
         returns_traced?: returns_traced?,
         process_count:
           key_count(
@@ -907,10 +924,9 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
     <.chart_card id="overview-outcome" title="Outcome">
       <div class="bg-base-content/10 flex h-3 gap-px overflow-hidden rounded-full">
         <span
-          :for={{_label, count, class} <- @parts}
-          :if={count > 0}
+          :for={{class, width} <- @bar}
           class={["block h-full", class]}
-          style={"width: #{count * 100 / @total}%"}
+          style={"width: #{width}%"}
         ></span>
       </div>
 
@@ -937,8 +953,14 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
   attr :total_calls, :integer, required: true
 
   defp overview_functions_card(assigns) do
-    max_count = assigns.functions |> Enum.map(&elem(&1, 1)) |> Enum.max()
-    assigns = assign(assigns, :max_count, max(max_count, 1))
+    max_count = assigns.functions |> Enum.map(&elem(&1, 1)) |> Enum.max() |> max(1)
+
+    rows =
+      Enum.map(assigns.functions, fn {label, count, other?} ->
+        %{label: label, count: count, other?: other?, width: max(div(count * 100, max_count), 2)}
+      end)
+
+    assigns = assign(assigns, :rows, rows)
 
     ~H"""
     <.chart_card
@@ -946,22 +968,19 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       title="Top functions"
       aside={"of #{TracingComponents.count(@total_calls, "call", "calls")}"}
     >
-      <div
-        :for={{label, count, other?} <- @functions}
-        class="flex items-center gap-3 text-sm"
-      >
-        <span class="font-mono text-base-content w-44 shrink-0 break-all">{label}</span>
+      <div :for={row <- @rows} class="flex items-center gap-3 text-sm">
+        <span class="font-mono text-base-content w-44 shrink-0 break-all">{row.label}</span>
         <div class="bg-base-content/10 h-2 min-w-0 flex-1 overflow-hidden rounded-full">
           <span
             class={[
               "block h-full rounded-full",
-              if(other?, do: "bg-base-content/30", else: "bg-primary opacity-55")
+              if(row.other?, do: "bg-base-content/30", else: "bg-primary opacity-55")
             ]}
-            style={"width: #{max(div(count * 100, @max_count), 2)}%"}
+            style={"width: #{row.width}%"}
           ></span>
         </div>
         <span class="font-mono text-base-content/70 w-20 shrink-0 text-right tabular-nums">
-          {Formatters.format_integer(count)}
+          {Formatters.format_integer(row.count)}
         </span>
       </div>
     </.chart_card>
@@ -1221,19 +1240,22 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
 
   @top_functions_limit 5
 
-  defp top_function_rows(config, %Summary{functions: functions, calls: calls}) do
-    wildcard? = match?(%Config{function: "_"}, config) or match?(%Config{arity: nil}, config)
+  defp top_function_rows(runs, %Summary{functions: functions, calls: calls}) do
+    wildcard? =
+      Enum.any?(runs, fn %{config: config} ->
+        match?(%Config{function: "_"}, config) or match?(%Config{arity: nil}, config)
+      end)
 
     if map_size(functions) == 0 or (not wildcard? and map_size(functions) <= 1) do
       []
     else
-      sorted = Enum.sort_by(functions, fn {_mfa, calls} -> -calls end)
+      sorted = Enum.sort_by(functions, &elem(&1, 1), :desc)
       {top, rest} = Enum.split(sorted, @top_functions_limit)
-      same_mod? = match?([_], Enum.uniq_by(sorted, fn {{mod, _fun, _arity}, _calls} -> mod end))
+      same_mod? = match?([_], Enum.uniq_by(sorted, fn {{mod, _fun, _arity}, _count} -> mod end))
 
       rows =
-        Enum.map(top, fn {mfa, calls} ->
-          {format_top_mfa(mfa, same_mod?), calls, false}
+        Enum.map(top, fn {mfa, count} ->
+          {format_top_mfa(mfa, same_mod?), count, false}
         end)
 
       case rest do
@@ -1241,7 +1263,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
           rows
 
         others ->
-          top_calls = top |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+          top_calls = Enum.sum_by(top, &elem(&1, 1))
           label = "others (#{key_count(length(others), Summary.capped?(functions))})"
           rows ++ [{label, max(calls - top_calls, 0), true}]
       end

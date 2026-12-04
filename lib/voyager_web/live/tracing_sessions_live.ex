@@ -490,6 +490,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
     socket
     |> assign(:overview, overview)
+    |> schedule_tick()
     |> noreply()
   end
 
@@ -601,7 +602,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
     socket
     |> assign(:tick_scheduled?, false)
     |> assign(:now, DateTime.utc_now())
-    |> refresh_running_overview()
+    |> refresh_overview()
     |> schedule_tick()
     |> noreply()
   end
@@ -748,12 +749,14 @@ defmodule VoyagerWeb.TracingSessionsLive do
     assign(socket, :flush_scheduled?, true)
   end
 
-  defp schedule_tick(
-         %{assigns: %{tick_scheduled?: false, active_session: %Session{status: :running}}} =
-           socket
-       ) do
-    Process.send_after(self(), :tick, @tick_ms)
-    assign(socket, :tick_scheduled?, true)
+  defp schedule_tick(%{assigns: %{tick_scheduled?: false} = assigns} = socket) do
+    if match?(%Session{status: :running}, assigns.active_session) or
+         match?(%{failed: {:timeout, _call}}, assigns.overview) do
+      Process.send_after(self(), :tick, @tick_ms)
+      assign(socket, :tick_scheduled?, true)
+    else
+      socket
+    end
   end
 
   defp schedule_tick(socket), do: socket
@@ -939,7 +942,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp loading_overview(%AsyncResult{failed: failed}),
     do: %AsyncResult{loading: true, failed: failed}
 
-  defp refresh_running_overview(
+  defp refresh_overview(
          %{
            assigns: %{
              selected_id: id,
@@ -950,7 +953,13 @@ defmodule VoyagerWeb.TracingSessionsLive do
        ),
        do: fetch_overview(socket)
 
-  defp refresh_running_overview(socket), do: socket
+  # Writer.flush/0 behind a backlog outlasts its call timeout; the fetch works once it drains.
+  defp refresh_overview(
+         %{assigns: %{overview: %{loading: nil, failed: {:timeout, _call}}}} = socket
+       ),
+       do: fetch_overview(socket)
+
+  defp refresh_overview(socket), do: socket
 
   defp default_selected_id(%Session{id: id}, _by_id), do: id
 
@@ -985,14 +994,6 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   # interrupt_running/0 stamps stopped_at at boot, so an interrupted span includes the downtime.
   defp item_runtime_seconds(%{stop_reason: :interrupted}, _overview, _now), do: nil
-
-  defp item_runtime_seconds(
-         %Session{runs: runs, run_started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
-         _overview,
-         _now
-       )
-       when runs <= 1,
-       do: max(DateTime.diff(to, from, :second), 0)
 
   defp item_runtime_seconds(
          %{runs: runs, started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},

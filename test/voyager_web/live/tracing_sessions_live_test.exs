@@ -1387,6 +1387,9 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#overview-error")
     refute has_element?(view, "#overview-runs")
 
+    send(view.pid, :tick)
+    refute has_element?(view, "#overview-loading")
+
     view
     |> element("#retry-overview")
     |> render_click()
@@ -1688,5 +1691,58 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#active-session-tile[data-tone='running']")
     refute has_element?(view, "#history-tiles #history-#{saved.id}")
     assert has_element?(view, "#session-count", "1")
+  end
+
+  @tag capture_log: true
+  test "redraws a stopped session's charts once a Writer backlog that timed out its overview drains",
+       %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Writer)
+    on_exit(fn -> :sys.resume(Writer) end)
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    put_queued(view)
+    render_async(view, 7_000)
+
+    assert has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-run-1", "Running")
+
+    :ok = :sys.resume(Writer)
+    send(view.pid, :tick)
+    render_async(view)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-run-1", "Stopped on request")
+  end
+
+  test "redraws the selected running session's charts once it stops", %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-run-1", "Running")
+
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    settle(view)
+    render_async(view)
+
+    assert has_element?(view, "#overview-run-1", "Stopped on request")
+    refute has_element?(view, "#overview-run-1", "Running")
+  end
+
+  test "a tick leaves a running session's pending overview fetch alone", %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Tracer)
+    on_exit(fn -> :sys.resume(Tracer) end)
+    send(view.pid, :tick)
+    render(view)
+    send(view.pid, :tick)
+    render(view)
+
+    {:messages, messages} = Process.info(Process.whereis(Tracer), :messages)
+    assert Enum.count(messages, &match?({:"$gen_call", _from, {:overview, _id}}, &1)) == 1
   end
 end
