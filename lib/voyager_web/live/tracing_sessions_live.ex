@@ -103,7 +103,8 @@ defmodule VoyagerWeb.TracingSessionsLive do
         history_empty?: map_size(assigns.history_by_id) == 0,
         displayed_count: displayed_count(assigns),
         hidden_count: hidden_count(assigns),
-        runtime_seconds: item_runtime_seconds(selected, assigns.overview.result, assigns.now)
+        runtime_seconds: item_runtime_seconds(selected, assigns.overview.result, assigns.now),
+        retrying_overview?: retrying_overview?(assigns.overview)
       )
 
     ~H"""
@@ -217,7 +218,14 @@ defmodule VoyagerWeb.TracingSessionsLive do
         >
           <.icon name="icon-circle-alert" class="text-error size-5" />
           <span>Could not load session overview.</span>
-          <button type="button" id="retry-overview" phx-click="retry-overview" class="btn btn-sm">
+          <span :if={@retrying_overview?} id="overview-retrying">Retrying…</span>
+          <button
+            :if={!@retrying_overview?}
+            type="button"
+            id="retry-overview"
+            phx-click="retry-overview"
+            class="btn btn-sm"
+          >
             Retry
           </button>
         </div>
@@ -694,8 +702,11 @@ defmodule VoyagerWeb.TracingSessionsLive do
         do: socket,
         else: resolve_selection(socket)
 
-    # Only a Tracer restart closes a running session, and its overview is still the live one.
-    if prev.status == :running and socket.assigns.selected_id == prev_id,
+    # A Tracer restart closes a running session with its live overview shown, or fails a fetch.
+    stale? =
+      prev.status == :running or not match?(%{loading: nil, failed: nil}, socket.assigns.overview)
+
+    if stale? and socket.assigns.selected_id == prev_id,
       do: fetch_overview(socket),
       else: socket
   end
@@ -751,7 +762,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   defp schedule_tick(%{assigns: %{tick_scheduled?: false} = assigns} = socket) do
     if match?(%Session{status: :running}, assigns.active_session) or
-         match?(%{failed: {:timeout, _call}}, assigns.overview) do
+         retrying_overview?(assigns.overview) do
       Process.send_after(self(), :tick, @tick_ms)
       assign(socket, :tick_scheduled?, true)
     else
@@ -942,24 +953,20 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp loading_overview(%AsyncResult{failed: failed}),
     do: %AsyncResult{loading: true, failed: failed}
 
-  defp refresh_overview(
-         %{
-           assigns: %{
-             selected_id: id,
-             active_session: %Session{id: id, status: :running},
-             overview: %{loading: nil}
-           }
-         } = socket
-       ),
-       do: fetch_overview(socket)
+  defp refresh_overview(%{assigns: %{overview: %{loading: nil} = overview} = assigns} = socket) do
+    selected_running? =
+      match?(%{selected_id: id, active_session: %Session{id: id, status: :running}}, assigns)
 
-  # Writer.flush/0 behind a backlog outlasts its call timeout; the fetch works once it drains.
-  defp refresh_overview(
-         %{assigns: %{overview: %{loading: nil, failed: {:timeout, _call}}}} = socket
-       ),
-       do: fetch_overview(socket)
+    if selected_running? or retrying_overview?(overview),
+      do: fetch_overview(socket),
+      else: socket
+  end
 
   defp refresh_overview(socket), do: socket
+
+  # Writer.flush/0 behind a backlog outlasts its call timeout; the fetch works once it drains.
+  defp retrying_overview?(%AsyncResult{failed: {:timeout, _call}}), do: true
+  defp retrying_overview?(_overview), do: false
 
   defp default_selected_id(%Session{id: id}, _by_id), do: id
 

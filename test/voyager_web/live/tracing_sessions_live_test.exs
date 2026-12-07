@@ -55,6 +55,10 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     end
   end
 
+  defp assert_flush_requested do
+    assert_receive {:trace, _writer, :receive, {:"$gen_call", _from, :flush}}, 2_000
+  end
+
   defp await_queued(pid, count) do
     {:message_queue_len, queued} = Process.info(pid, :message_queue_len)
     if queued < count, do: await_queued(pid, count)
@@ -1701,20 +1705,45 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     :ok = :sys.suspend(Writer)
     on_exit(fn -> :sys.resume(Writer) end)
+    :erlang.trace(Process.whereis(Writer), true, [:receive])
     :ok = Tracer.stop(:ui)
     assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
     put_queued(view)
+    assert_flush_requested()
     render_async(view, 7_000)
 
     assert has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-retrying")
+    refute has_element?(view, "#retry-overview")
     assert has_element?(view, "#overview-run-1", "Running")
 
+    assert_flush_requested()
     :ok = :sys.resume(Writer)
-    send(view.pid, :tick)
-    render_async(view)
+    render_async(view, 1_000)
 
     refute has_element?(view, "#overview-error")
     assert has_element?(view, "#overview-run-1", "Stopped on request")
+  end
+
+  @tag capture_log: true
+  test "redraws a stopped session's charts when the Writer dies under its overview fetch", %{
+    conn: conn
+  } do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Writer)
+    :erlang.trace(Process.whereis(Writer), true, [:receive])
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    put_queued(view)
+    assert_flush_requested()
+
+    restart_tracer!(Writer)
+    render_async(view, 1_000)
+
+    refute has_element?(view, "#overview-error")
+    refute has_element?(view, "#overview-run-1", "Running")
   end
 
   test "redraws the selected running session's charts once it stops", %{conn: conn} do

@@ -249,7 +249,10 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert text(reconfigured, "#overview-functions") == ""
 
-    wildcard = render_charts(%{runs: [run(1)], summary: summary}, %{config: exact})
+    wildcard =
+      render_charts(%{runs: [run(1), %{run(2) | config: exact}], summary: summary}, %{
+        config: exact
+      })
 
     assert text(wildcard, "#overview-functions") =~ "leap_year?/1 2"
   end
