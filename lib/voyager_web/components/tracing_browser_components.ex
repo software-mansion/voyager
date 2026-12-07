@@ -720,15 +720,17 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
   defp overview_runs_card(assigns) do
     max_ms = assigns.runs |> Enum.map(&max(&1.duration_ms, 1)) |> Enum.max(fn -> 1 end)
 
-    runs =
-      Enum.map(assigns.runs, fn run ->
+    newest_first =
+      assigns.runs
+      |> Enum.map(fn run ->
         Map.merge(run, %{
           width: max(div(run.duration_ms * 100, max_ms), 3),
           traces_suffix: if(run.traces == 1, do: " trace", else: " traces")
         })
       end)
+      |> Enum.reverse()
 
-    assigns = assign(assigns, :runs, runs)
+    assigns = assign(assigns, :runs, newest_first)
 
     ~H"""
     <.chart_card
@@ -738,15 +740,6 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       class="@container/runs"
     >
       <%= for run <- @runs do %>
-        <div
-          :if={run.previous_config}
-          class="font-mono text-base-content/60 flex items-center gap-1.5 pl-16 text-xs"
-        >
-          <.icon name="icon-pencil" class="size-3 shrink-0" />
-          <span class="min-w-0">
-            <TracingComponents.config_changes config={run.config} previous={run.previous_config} />
-          </span>
-        </div>
         <div
           id={"overview-run-#{run.index}"}
           class="flex flex-col gap-1 text-sm @md/runs:flex-row @md/runs:items-center @md/runs:gap-3"
@@ -785,6 +778,15 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
               </span>
             </span>
           </div>
+        </div>
+        <div
+          :if={run.previous_config}
+          class="font-mono text-base-content/60 flex items-center gap-1.5 pl-16 text-xs"
+        >
+          <.icon name="icon-pencil" class="size-3 shrink-0" />
+          <span class="min-w-0">
+            <TracingComponents.config_changes config={run.config} previous={run.previous_config} />
+          </span>
         </div>
       <% end %>
     </.chart_card>

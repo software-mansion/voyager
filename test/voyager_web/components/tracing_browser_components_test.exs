@@ -231,7 +231,7 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
     runs = [run(1), %{run(2) | duration_ms: 4_000}, %{run(3) | duration_ms: 0}]
     html = render_charts(%{runs: runs})
 
-    assert attrs(html, "#overview-runs", "style") == ["width: 25%", "width: 100%", "width: 3%"]
+    assert attrs(html, "#overview-runs", "style") == ["width: 3%", "width: 100%", "width: 25%"]
   end
 
   test "overview_charts/1 sizes the outcome bar by each part's share" do
@@ -287,5 +287,17 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
              &(&1 in ~w(overview-functions overview-activity overview-outcome overview-runs))
            ) ==
              ~w(overview-functions overview-activity overview-outcome overview-runs)
+  end
+
+  test "overview_charts/1 lists the runs newest first, each above the change that led to it" do
+    local = %{@item.config | scope: :local}
+    reconfigured = %{run(2) | config: local, previous_config: @item.config}
+    html = render_charts(%{runs: [run(1), reconfigured, %{run(3) | config: local}]})
+
+    rows =
+      html |> LazyHTML.query("#overview-runs [id^='overview-run-']") |> LazyHTML.attribute("id")
+
+    assert rows == ~w(overview-run-3 overview-run-2 overview-run-1)
+    assert text(html, "#overview-runs") =~ ~r/Run 2 .*Scope.*Run 1 /
   end
 end
