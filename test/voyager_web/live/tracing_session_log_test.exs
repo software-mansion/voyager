@@ -19,7 +19,7 @@ defmodule VoyagerWeb.TracingSessionLogTest do
     view = open(conn, id)
 
     assert has_element?(view, "#log-live")
-    refute has_element?(view, "#log-duration")
+    assert has_element?(view, "#log-duration")
     assert has_element?(view, "#session-log th", "Arguments / result")
 
     call_traced!(2, 2)
@@ -399,7 +399,7 @@ defmodule VoyagerWeb.TracingSessionLogTest do
     assert has_element?(view, "#entry-2", "leap_year?/1")
   end
 
-  test "re-renders the held rows when the session is reconfigured", %{conn: conn} do
+  test "keeps the durations of an earlier run once Return values is turned off", %{conn: conn} do
     %{id: id} = start!(%{return_trace: true})
     call_traced!(1, 2)
     view = open(conn, id)
@@ -409,8 +409,8 @@ defmodule VoyagerWeb.TracingSessionLogTest do
     _ = :sys.get_state(Tracer)
     render_async(view)
 
-    refute has_element?(view, "#log-duration")
-    refute has_element?(view, "#entry-3 td:nth-child(4)")
+    assert has_element?(view, "#log-duration")
+    assert has_element?(view, "#entry-3 td:nth-child(4)", ~r/^\s*(\d+ µs|\d+\.\d{2} ms)\s*$/)
   end
 
   test "counts only the trace rows the stream keeps", %{conn: conn} do

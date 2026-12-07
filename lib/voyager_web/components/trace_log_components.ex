@@ -69,7 +69,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
 
     assigns =
       assigns
-      |> assign(:durations?, config.return_trace)
       |> assign(:wildcard?, config.function == "_")
       |> assign(:syntax, TermSyntax.current())
 
@@ -220,7 +219,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
               <th class="bg-base-100 py-3">
                 {if @wildcard?, do: "Call / result", else: "Arguments / result"}
               </th>
-              <th :if={@durations?} id="log-duration" class="bg-base-100 w-28 py-3 text-right">
+              <th id="log-duration" class="bg-base-100 w-28 py-3 text-right">
                 Duration
               </th>
             </tr>
@@ -230,7 +229,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
               :for={{dom_id, entry} <- @rows}
               id={dom_id}
               entry={entry}
-              durations?={@durations?}
               wildcard?={@wildcard?}
               syntax={@syntax}
               node={@node}
@@ -504,7 +502,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
 
   attr :id, :string, required: true
   attr :entry, :map, required: true
-  attr :durations?, :boolean, required: true
   attr :wildcard?, :boolean, required: true
   attr :syntax, :atom, required: true
   attr :node, :atom, default: nil
@@ -646,7 +643,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
         </div>
       </td>
       <td
-        :if={@durations?}
         class="font-mono cursor-pointer truncate py-2 text-right text-sm tabular-nums"
         phx-click={@on_select}
         phx-value-seq={@entry.seq}
@@ -667,7 +663,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
           <span class="text-sm font-medium">Configured</span>
         </div>
       </td>
-      <td colspan={if @durations?, do: 2, else: 1} class="py-2">
+      <td colspan="2" class="py-2">
         <div class="flex items-center gap-2">
           <.tooltip
             :if={@entry.config}
@@ -710,7 +706,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     ~H"""
     <tr id={@id} class={["h-9", @row_class]}>
       <.time_cell at={@entry[:at]} />
-      <td colspan={if @durations?, do: 3, else: 2} class="py-2">
+      <td colspan="3" class="py-2">
         <div class="flex items-center">
           <div class="min-w-38 flex shrink-0 items-center gap-2 pr-4">
             <.control_glyph icon={@icon} class={@glyph_class} />
