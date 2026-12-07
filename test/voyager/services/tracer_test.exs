@@ -394,6 +394,43 @@ defmodule Voyager.Services.TracerTest do
     assert %{config: %{}} = TraceSessionQueries.get(id)
   end
 
+  for {target, create_opts} <- [{"an inactive", []}, {"the active", [save: true]}] do
+    test "deletes #{target} saved session behind a Writer backlog without blocking the Tracer" do
+      tracer = Process.whereis(Tracer)
+      %{id: other} = Repo.insert!(%TraceSession{origin: :ui, status: :stopped})
+      assert {:ok, active} = Tracer.create(:ui, unquote(create_opts))
+      id = if active.save, do: active.id, else: other
+
+      on_exit(fn -> :sys.resume(Writer) end)
+      :sys.suspend(Writer)
+      :erlang.trace(Process.whereis(Writer), true, [:receive])
+      delete = Task.async(fn -> Tracer.delete(id) end)
+
+      assert_receive {:trace, _writer, :receive, {:"$gen_call", {caller, _tag}, :flush}}, 2_000
+      assert caller == delete.pid
+      assert %{id: _active} = Tracer.active()
+
+      :sys.resume(Writer)
+      assert {:ok, %{id: ^id}} = Task.await(delete)
+      assert tracer == Process.whereis(Tracer)
+    end
+  end
+
+  test "a restarted Tracer waits for a Writer that is behind instead of exiting" do
+    on_exit(fn -> :sys.resume(Writer) end)
+    :sys.suspend(Writer)
+    old = Process.whereis(Tracer)
+    Process.exit(old, :kill)
+
+    tracer = Enum.find(Stream.repeatedly(fn -> Process.whereis(Tracer) end), &(&1 && &1 != old))
+    ref = Process.monitor(tracer)
+    refute_receive {:DOWN, ^ref, :process, ^tracer, _reason}, 5_500
+
+    :sys.resume(Writer)
+    _ = :sys.get_state(tracer)
+    assert tracer == Process.whereis(Tracer)
+  end
+
   test "broadcasts a deleted saved session that was not active" do
     %{id: other} = Repo.insert!(%TraceSession{origin: :ui, status: :stopped})
 

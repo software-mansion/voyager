@@ -164,11 +164,17 @@ defmodule Voyager.Services.Tracer do
     end
   end
 
-  @doc "Deletes saved session `id` and its entries, unloading it if active; the running one is refused."
+  @doc """
+  Deletes saved session `id` and its entries, unloading it if active; the running one is
+  refused. Its pending entries are written in the caller first.
+  """
   @spec delete(pos_integer()) ::
           {:ok, Voyager.Schemas.TraceSession.t()}
           | {:error, :busy | :not_found | Ecto.Changeset.t()}
-  def delete(id) when is_integer(id), do: GenServer.call(__MODULE__, {:delete, id})
+  def delete(id) when is_integer(id) do
+    Writer.flush()
+    GenServer.call(__MODULE__, {:delete, id})
+  end
 
   @doc """
   Closes the active session. Returns `{:error, :busy}` while it runs, and `{:error, :changed}`
@@ -424,7 +430,8 @@ defmodule Voyager.Services.Tracer do
 
   @impl true
   def handle_continue(:interrupt_running, state) do
-    Writer.flush()
+    # Nothing appends until this returns, so the wait ends; a timeout would exit on every restart.
+    Writer.flush(:infinity)
     TraceSessionActions.interrupt_running()
     TraceSessionActions.delete_unconfigured()
     broadcast({:session_closed, nil})
@@ -498,7 +505,6 @@ defmodule Voyager.Services.Tracer do
     do: {:reply, {:error, :busy}, state}
 
   def handle_call({:delete, id}, _from, %{session: %{id: id, save: true}}) do
-    Writer.flush()
     result = TraceSessionActions.delete(id)
     broadcast({:session_closed, id})
     broadcast_session(nil)
@@ -506,7 +512,6 @@ defmodule Voyager.Services.Tracer do
   end
 
   def handle_call({:delete, id}, _from, state) do
-    Writer.flush()
     result = TraceSessionActions.delete(id)
     if match?({:ok, _row}, result), do: broadcast({:session_deleted, id})
     {:reply, result, refresh_storage_limit(state)}
