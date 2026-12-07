@@ -695,18 +695,21 @@ defmodule VoyagerWeb.TracingSessionsLive do
        when socket.assigns.selected_id == prev_id and prev_id != next_id,
        do: update_selected_tile(socket, next_id)
 
-  defp adjust_selection_after_active_change(socket, %Session{id: prev_id} = prev, nil)
-       when socket.assigns.selected_id == prev_id do
+  defp adjust_selection_after_active_change(socket, prev, nil) do
+    %{selected_id: selected_id, history_by_id: by_id} = socket.assigns
+    closed_selected? = match?(%Session{id: ^selected_id}, prev)
+
     socket =
-      if Map.has_key?(socket.assigns.history_by_id, prev_id),
+      if closed_selected? and Map.has_key?(by_id, selected_id),
         do: socket,
         else: resolve_selection(socket)
 
     # A Tracer restart closes a running session with its live overview shown, or fails a fetch.
     stale? =
-      prev.status == :running or not match?(%{loading: nil, failed: nil}, socket.assigns.overview)
+      (closed_selected? and prev.status == :running) or
+        not match?(%{loading: nil, failed: nil}, socket.assigns.overview)
 
-    if stale? and socket.assigns.selected_id == prev_id,
+    if stale? and socket.assigns.selected_id == selected_id,
       do: fetch_overview(socket),
       else: socket
   end

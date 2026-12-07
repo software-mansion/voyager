@@ -1746,6 +1746,30 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     refute has_element?(view, "#overview-run-1", "Running")
   end
 
+  @tag capture_log: true
+  test "redraws a history session's charts when the Writer dies under its overview fetch", %{
+    conn: conn
+  } do
+    saved = insert_saved!(%{runs: 0})
+    insert_runs!(saved.id, [{1, 61}])
+    other = insert_saved!()
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+
+    :ok = :sys.suspend(Writer)
+    :erlang.trace(Process.whereis(Writer), true, [:receive])
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    assert_flush_requested()
+    restart_tracer!(Writer)
+    render_async(view, 1_000)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs")
+  end
+
   test "redraws the selected running session's charts once it stops", %{conn: conn} do
     start!(%{}, save: true)
     view = open_sessions(conn)
