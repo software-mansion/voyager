@@ -4,6 +4,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
   use VoyagerWeb, :html
 
   alias Phoenix.HTML.Form
+  alias Voyager.MatchSpec
   alias Voyager.Services.Tracer.Config
   alias VoyagerWeb.FormSchemas.TraceConfigParams
 
@@ -57,7 +58,8 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
             else: "Also traces returns and exceptions, which gives call durations."
           ),
         match_spec_enabled?: Form.normalize_value("checkbox", form[:match_spec_enabled].value),
-        match_spec_placeholder: match_spec_placeholder(form[:match_spec_syntax].value)
+        match_spec_placeholder: match_spec_placeholder(form[:match_spec_syntax].value),
+        match_spec_max_length: MatchSpec.max_bytes()
       )
 
     ~H"""
@@ -356,6 +358,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                         data-syntax={@form[:match_spec_syntax].value}
                         data-placeholder={@match_spec_placeholder}
                         data-label="Match spec"
+                        data-max-length={@match_spec_max_length}
                         data-disabled={not @match_spec_enabled?}
                       >
                         <div

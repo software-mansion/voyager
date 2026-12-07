@@ -11,7 +11,7 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { erlang } from '@codemirror/legacy-modes/mode/erlang';
-import { Compartment } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { elixir } from 'codemirror-lang-elixir';
@@ -56,6 +56,7 @@ const CodeEditor = {
     this.syntax = new Compartment();
     this.hint = new Compartment();
     this.editable = new Compartment();
+    const maxLength = Number(this.el.dataset.maxLength);
 
     this.view = new EditorView({
       parent: this.el.querySelector('[data-editor]'),
@@ -78,6 +79,10 @@ const CodeEditor = {
         this.syntax.of(this.language()),
         this.hint.of(placeholder(this.el.dataset.placeholder)),
         this.editable.of(this.editability()),
+        // Bandit closes the LiveView socket on a message over 8 MB, so a huge paste is dropped here.
+        EditorState.transactionFilter.of((tr) =>
+          tr.newDoc.length > maxLength ? [] : tr
+        ),
         EditorView.updateListener.of((update) => {
           if (!update.docChanged) return;
           this.input.value = update.state.doc.toString();

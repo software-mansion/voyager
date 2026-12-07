@@ -160,6 +160,24 @@ test.describe('TracingSessionLive', () => {
     await expect(text).toHaveText(spec);
   });
 
+  test('keeps a match spec within its length limit', async ({ page }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+
+    await page.locator(sel.setParameters).click();
+    await page.locator(sel.matchSpecEnabled).check();
+    const text = page.locator(sel.matchSpecText);
+    await expect(text).toHaveAttribute('contenteditable', 'true');
+    await text.click();
+    const full = 'x'.repeat(4096);
+    await page.keyboard.insertText(full);
+    await page.keyboard.insertText('y'.repeat(10_000_000));
+
+    await expect(page.locator(sel.matchSpecSource)).toHaveValue(full);
+    await expect(page.locator(sel.configModal)).toBeVisible();
+  });
+
   test('picks the top module and function suggestion with Enter', async ({
     page,
   }) => {
