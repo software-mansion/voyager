@@ -320,7 +320,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                           </:content>
                         </.tooltip>
                       </div>
-                      <.input field={@form[:budget]} type="number" min="0" float_errors />
+                      <.input field={@form[:budget]} type="number" min="0" />
                     </div>
                     <div class="col-span-2">
                       <div class="mb-1 flex h-6 items-center gap-2">
