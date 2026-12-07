@@ -44,11 +44,14 @@ defmodule Voyager.MCP.Tools.TraceForm do
     with {:ok, _mfa} <- parse_function(function), do: :ok
   end
 
-  @doc "Checks that a proposed match spec is a function that translates; the accepted form checks the rest."
-  @spec check_match_spec(String.t() | nil) :: :ok | {:error, String.t()}
-  def check_match_spec(source) do
+  @doc """
+  Checks that a proposed match spec is a function that translates; the accepted form checks the
+  rest. Text `current` already holds keeps its syntax, as in `config_attrs/2`.
+  """
+  @spec check_match_spec(String.t() | nil, Config.t()) :: :ok | {:error, String.t()}
+  def check_match_spec(source, current \\ %Config{}) do
     with {:ok, %{"match_spec_enabled" => true, "match_spec_syntax" => syntax}} <-
-           match_spec_attrs(source, %Config{}),
+           match_spec_attrs(source, current),
          {:ok, _spec} <- MatchSpec.parse_fun(source, syntax, :trace) do
       :ok
     else

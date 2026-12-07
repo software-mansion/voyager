@@ -50,6 +50,11 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
 
     assert %{"session_id" => id, "match_spec" => "fn [d] ->"} |> execute() |> error!() =~
              "`match_spec` missing terminator"
+
+    %{id: id} = configure(match_spec_attrs("(fn [d] -> d end)"))
+
+    assert {:reply, %InputRequired{}, _frame} =
+             execute(%{"session_id" => id, "match_spec" => "(fn [d] -> d end)"})
   end
 
   test "applies the accepted match spec, and turns it off when the field is emptied" do
