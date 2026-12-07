@@ -203,14 +203,15 @@ defmodule Voyager.MCP.Tools.TraceForm do
   def format_errors(changeset) do
     changeset
     |> Ecto.Changeset.traverse_errors(fn {message, opts} ->
-      Regex.replace(~r/%\{(\w+)\}/, message, fn _, key ->
-        opts |> Keyword.get(String.to_existing_atom(key), key) |> to_string()
-      end)
+      Enum.reduce(opts, message, &interpolate/2)
     end)
     |> Enum.map_join("; ", fn {field, messages} ->
       "#{form_field(field)} #{Enum.join(messages, ", ")}"
     end)
   end
+
+  defp interpolate({key, value}, message),
+    do: String.replace(message, "%{#{key}}", fn _placeholder -> to_string(value) end)
 
   defp form_field(:match_spec_source), do: :match_spec
   defp form_field(field), do: field

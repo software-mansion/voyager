@@ -40,8 +40,8 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
           },
           %{
             match_spec_enabled: false,
-            match_spec_source: "fn [y] -> message(y) end",
-            match_spec_syntax: :elixir,
+            match_spec_source: "(fun([Y]) -> message(Y) end)",
+            match_spec_syntax: :erlang,
             max_events: 1
           }
         ] do
@@ -97,7 +97,9 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
           {%{defaults | "function" => "Date.leap_year?/2"},
            "match_spec no clause matches arity 2"},
           {%{defaults | "return_trace" => true},
-           "match_spec message is not allowed in a clause that traces returns"}
+           "match_spec message is not allowed in a clause that traces returns"},
+          {%{defaults | "match_spec" => ~s|fn [y] -> Foo.bar("%{zz_no_such_atom}") end|},
+           ~s|match_spec `Foo.bar("%{zz_no_such_atom}")` is not supported|}
         ] do
       assert {:error, %Ecto.Changeset{} = changeset} = TraceForm.config_attrs(changed, current)
       assert TraceForm.format_errors(changeset) == error
