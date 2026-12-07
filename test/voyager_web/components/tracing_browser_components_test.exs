@@ -269,4 +269,23 @@ defmodule VoyagerWeb.Components.TracingBrowserComponentsTest do
 
     assert attrs(html, "#overview-activity", "aria-hidden") == []
   end
+
+  test "overview_charts/1 puts Top functions first and Runs last" do
+    functions = %{{Date, :leap_year?, 1} => 2, {Date, :utc_today, 0} => 1}
+
+    html =
+      render_charts(%{
+        runs: [run(1)],
+        activity: activity(~U[2026-11-09 10:00:00Z], 1_000, [3]),
+        summary: %Summary{calls: 3, functions: functions}
+      })
+
+    ids = html |> LazyHTML.query("[id^='overview-']") |> LazyHTML.attribute("id")
+
+    assert Enum.filter(
+             ids,
+             &(&1 in ~w(overview-functions overview-activity overview-outcome overview-runs))
+           ) ==
+             ~w(overview-functions overview-activity overview-outcome overview-runs)
+  end
 end

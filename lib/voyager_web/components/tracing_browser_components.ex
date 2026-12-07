@@ -702,16 +702,16 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
       )
 
     ~H"""
-    <.overview_runs_card :if={@overview.runs != []} runs={@overview.runs} />
-    <div class="grid flex-none gap-4 xl:grid-cols-2">
-      <.overview_activity_card activity={@overview.activity} aside={@activity_aside} />
-      <.overview_outcome_card runs={@overview.runs} summary={@overview.summary} />
-    </div>
     <.overview_functions_card
       :if={@functions != []}
       functions={@functions}
       total_calls={@overview.summary.calls}
     />
+    <div class="grid flex-none gap-4 xl:grid-cols-2">
+      <.overview_activity_card activity={@overview.activity} aside={@activity_aside} />
+      <.overview_outcome_card runs={@overview.runs} summary={@overview.summary} />
+    </div>
+    <.overview_runs_card :if={@overview.runs != []} runs={@overview.runs} />
     """
   end
 
