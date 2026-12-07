@@ -143,6 +143,7 @@ defmodule Voyager.Services.Tracer.ConfigTest do
       assert {:ok, %Config{return_trace: true} = config} = apply_attrs(attrs)
       assert config.match_spec == [{[:"$1"], [{:>, :"$1", 10}], [{action}]}]
       assert Config.match_spec_return_trace?(config)
+      refute Config.chosen_return_trace?(config)
 
       assert {%{return_trace: false, match_spec: [{_head, _guards, [{encoded}]}]}, _limits} =
                Config.to_agent(config, [self()])
@@ -164,6 +165,7 @@ defmodule Voyager.Services.Tracer.ConfigTest do
 
     assert {:ok, %Config{return_trace: true} = config} = apply_attrs(attrs)
     refute Config.match_spec_return_trace?(config)
+    assert Config.chosen_return_trace?(config)
     assert {%{return_trace: true}, _limits} = Config.to_agent(config, [self()])
 
     off =

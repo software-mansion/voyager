@@ -147,6 +147,14 @@ defmodule Voyager.Services.Tracer.Config do
   def match_spec_return_trace?(%__MODULE__{match_spec: spec}),
     do: Enum.any?(spec || [], fn {_head, _guards, body} -> asks_returns?(body) end)
 
+  @doc """
+  The Return values choice for every clause, which the agent takes and the forms show; `false`
+  while a match spec clause asks for returns itself.
+  """
+  @spec chosen_return_trace?(t()) :: boolean()
+  def chosen_return_trace?(%__MODULE__{} = config),
+    do: config.return_trace and not match_spec_return_trace?(config)
+
   @doc "The `{spec, limits}` pair `trace_start` takes on the agent; `pids` are the resolved `:pids`."
   @spec to_agent(t(), [pid()]) :: {map(), map()}
   def to_agent(%__MODULE__{} = config, pids) do
@@ -158,7 +166,7 @@ defmodule Voyager.Services.Tracer.Config do
       capture: config.capture,
       scope: config.scope,
       # The agent traces returns of every clause on this flag, and of a clause that asks for them.
-      return_trace: config.return_trace and not match_spec_return_trace?(config),
+      return_trace: chosen_return_trace?(config),
       match_spec: if(config.match_spec, do: MatchSpec.encode(config.match_spec), else: :undefined)
     }
 
@@ -308,7 +316,7 @@ defmodule Voyager.Services.Tracer.Config do
 
   defp asks_returns?(body), do: Enum.any?(body, &(&1 in @return_actions))
 
-  # Mirrors the agent's check in trace_match_spec/2; the two must refuse the same specs.
+  # Mirrors the agent's check in trace_match_spec/3; the two must refuse the same specs.
   defp check_actions(spec, every_clause?) do
     Enum.find_value(spec, :ok, fn {head, guards, body} ->
       refused = Refusals.refused_actions(every_clause? or asks_returns?(body))

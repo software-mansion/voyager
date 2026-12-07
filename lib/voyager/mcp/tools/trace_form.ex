@@ -113,7 +113,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
     %{
       "function" => function_name(config),
       "capture_args" => config.capture == :args,
-      "return_trace" => return_trace(config),
+      "return_trace" => Config.chosen_return_trace?(config),
       "max_events" => config.max_events,
       "max_time_ms" => config.max_time_ms,
       "max_rate" => config.max_rate,
@@ -188,7 +188,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
 
   defp kept_match_spec(attrs, current) do
     unchanged? =
-      attrs["return_trace"] == return_trace(current) and
+      attrs["return_trace"] == Config.chosen_return_trace?(current) and
         Enum.all?(
           ~w(module function arity)a,
           &(attrs[Atom.to_string(&1)] == Map.get(current, &1))
@@ -200,10 +200,6 @@ defmodule Voyager.MCP.Tools.TraceForm do
       "match_spec_syntax" => current.match_spec_syntax
     }
   end
-
-  # The user's choice; a match spec clause that asks for returns turns `return_trace` on by itself.
-  defp return_trace(%Config{} = config),
-    do: config.return_trace and not Config.match_spec_return_trace?(config)
 
   defp limit(default, title),
     do: property("integer", default, %{"title" => title, "minimum" => 1})
