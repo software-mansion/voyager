@@ -54,7 +54,7 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
         match_spec_return_trace?: match_spec_return_trace?,
         return_values_hint:
           if(match_spec_return_trace?,
-            do: "Traced by the match spec clauses that ask for them.",
+            do: "Traced, with exceptions, only by the match spec clauses that ask for them.",
             else: "Also traces returns and exceptions, which gives call durations."
           ),
         match_spec_enabled?: Form.normalize_value("checkbox", form[:match_spec_enabled].value),
