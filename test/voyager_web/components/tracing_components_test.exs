@@ -227,6 +227,8 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
     assert prompt =~ CodingAgents.setup_prompt(@mcp_url)
     assert prompt =~ "tracing session `-3` on node `demo@host`"
     assert prompt =~ "`trace_configure` with `session_id: -3`"
+    assert prompt =~ "`trace_watch` with `session_id: -3`"
+    assert prompt =~ "`trace_stop` with `session_id: -3`"
     assert traced_tools(prompt) == ~w(trace_configure trace_watch trace_stop trace_history)
     assert String.ends_with?(prompt, "What to trace: ")
   end
@@ -255,6 +257,8 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
     assert prompt =~ CodingAgents.setup_prompt(@mcp_url)
     assert prompt =~ "tracing session `7`, running on node `demo@host`"
     assert prompt =~ "`trace_history` with `session_id: 7`"
+    assert prompt =~ "`trace_watch` with `session_id: 7`"
+    assert prompt =~ "`trace_stop` with `session_id: 7`"
     assert traced_tools(prompt) == ~w(trace_history trace_watch trace_stop)
   end
 

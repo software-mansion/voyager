@@ -33,6 +33,9 @@ defmodule Voyager.MCP.Tools.TraceReport do
   @spec closed() :: String.t()
   def closed, do: @closed
 
+  @spec not_active(integer(), integer()) :: String.t()
+  def not_active(id, active), do: "Session #{id} is not active; session #{active} is"
+
   @spec not_found(integer()) :: String.t()
   def not_found(id), do: "No tracing session #{id}"
 

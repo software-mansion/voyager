@@ -142,11 +142,23 @@ defmodule Voyager.MCP.Tools.TraceWatchTest do
   end
 
   test "returns a stopped session's report at once" do
-    configure(%{max_events: 2})
+    %{id: id} = configure(%{max_events: 2})
     {:ok, _session} = Tracer.start(:ui)
     trace_calls(1)
 
     assert %{"status" => "stopped"} = json!(TraceWatch.execute(%{}, %Frame{}))
+
+    assert %{"session_id" => ^id, "status" => "stopped"} =
+             json!(TraceWatch.execute(%{session_id: id}, %Frame{}))
+  end
+
+  test "with `session_id`, refuses to start or join another session" do
+    %{id: id} = configure(%{max_events: 2})
+
+    assert error!(TraceWatch.execute(%{session_id: id + 1}, %Frame{})) =~
+             "Session #{id + 1} is not active; session #{id} is"
+
+    assert %{id: ^id, status: :idle} = Tracer.active()
   end
 
   test "refuses without a session or a connection to start it on" do

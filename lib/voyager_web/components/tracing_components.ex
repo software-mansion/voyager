@@ -704,7 +704,8 @@ defmodule VoyagerWeb.Components.TracingComponents do
 
     1. Call `trace_configure` with `session_id: #{id}`, the function to trace and at least one limit \
     (`max_events`, `max_time_ms` or `max_rate`). I review the parameters in a form before they apply.
-    2. Call `trace_watch` to start the session and wait until it ends; `trace_stop` ends it early.
+    2. Call `trace_watch` with `session_id: #{id}` to start the session and wait until it ends; \
+    `trace_stop` with `session_id: #{id}` ends it early.
     3. Summarize its report. Read more of its events with `trace_history` and `session_id: #{id}`.
 
     What to trace: \
@@ -719,8 +720,8 @@ defmodule VoyagerWeb.Components.TracingComponents do
 
     1. Call `trace_history` with `session_id: #{id}` to read what it has captured so far: \
     its summary and its events, page by page (`next_since`) or by `query`.
-    2. Call `trace_watch` to keep observing it until it ends, then read its report; \
-    `trace_stop` ends it early.
+    2. Call `trace_watch` with `session_id: #{id}` to keep observing it until it ends, then read \
+    its report; `trace_stop` with `session_id: #{id}` ends it early.
     3. #{findings()}
     """
   end
