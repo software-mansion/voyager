@@ -299,6 +299,23 @@ defmodule VoyagerAgentTraceTest do
     assert {[%{type: :call, message: "voyager"}], :event_limit, _stats} = collect(tracer)
   end
 
+  test "bounds a match spec message and flags the call when it or the arguments are cut" do
+    Code.ensure_loaded!(Function)
+    long = Enum.to_list(1..100)
+    identity = [module: "Elixir.Function", function: "identity", arity: 1]
+
+    cut_message = [capture: :arity, match_spec: [{[:"$1"], [], [{:message, :"$1"}]}]]
+    {:ok, tracer} = start(spec(identity ++ cut_message), %{@limits | max_events: 1})
+    Function.identity(long)
+    assert {[%{message: message, truncated: true}], :event_limit, _} = collect(tracer)
+    assert List.last(message) == :"$voyager_truncated"
+
+    cut_args = [match_spec: [{:_, [], [{:message, :small}]}]]
+    {:ok, tracer} = start(spec(identity ++ cut_args), %{@limits | max_events: 1})
+    Function.identity(long)
+    assert {[%{message: :small, truncated: true}], :event_limit, _} = collect(tracer)
+  end
+
   test "rejects match specs it cannot or should not install" do
     assert {:error, {:refused_action, :silent}} =
              start(spec(match_spec: [{:_, [], [{:silent, true}]}]), @limits)
@@ -379,6 +396,17 @@ defmodule VoyagerAgentTraceTest do
       assert %{type: :call, message: :"$voyager_returns"} = call
       refute Map.has_key?(call, :returns)
     end
+  end
+
+  test "the mark of a returning call is a reference of the run" do
+    {:ok, _tracer} = start(spec(return_trace: true), @limits)
+    mfa = {String, :jaro_distance, 2}
+    session = Enum.find(:trace.session_info(mfa), &match?({:voyager, _}, &1))
+
+    assert {:match_spec, [{:_, [], [{:message, mark}, {:exception_trace}]}]} =
+             :trace.info(session, mfa, :match_spec)
+
+    assert is_reference(mark)
   end
 
   test "keeps a raw map pair that looks like a tag" do

@@ -124,6 +124,9 @@ defmodule Voyager.Services.Tracer.ConfigTest do
     assert %{match_spec_source: ["no clause matches arity 1"]} =
              errors(match_spec("fn [a, b | _] -> a end", :elixir))
 
+    assert %{match_spec_source: ["no clause matches arity 1"]} =
+             errors(match_spec("fn [] -> true end", :elixir))
+
     assert {:ok, _config} = apply_attrs(match_spec("fn [a] -> a\n[a, _] -> a end", :elixir))
     assert {:ok, _config} = apply_attrs(match_spec("fn [a | _] -> a end", :elixir))
     assert {:ok, _config} = apply_attrs(match_spec("fun([A | _]) -> A end", :erlang))

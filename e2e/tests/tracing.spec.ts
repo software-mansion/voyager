@@ -131,6 +131,10 @@ test.describe('TracingSessionLive', () => {
     await page.locator(sel.configTitle).click();
     const text = page.locator(sel.matchSpecText);
     await expect(text).toHaveAttribute('contenteditable', 'false');
+    await expect(text).toHaveAttribute(
+      'aria-describedby',
+      'config-match-spec-editor-errors'
+    );
 
     await page.locator(sel.matchSpecEnabled).check();
     await expect(text).toHaveAttribute('contenteditable', 'true');

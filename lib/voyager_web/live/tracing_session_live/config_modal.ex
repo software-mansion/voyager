@@ -372,13 +372,15 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                           <div id="config-match-spec-code" phx-update="ignore" data-editor></div>
                         </div>
                         <%!-- phx-update="ignore": the editor owns the text, a patch would put back an older one. --%>
-                        <.input
-                          field={@form[:match_spec_source]}
-                          type="textarea"
-                          class="hidden"
-                          phx-debounce="300"
-                          phx-update="ignore"
-                        />
+                        <div id="config-match-spec-editor-errors" aria-live="polite">
+                          <.input
+                            field={@form[:match_spec_source]}
+                            type="textarea"
+                            class="hidden"
+                            phx-debounce="300"
+                            phx-update="ignore"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>

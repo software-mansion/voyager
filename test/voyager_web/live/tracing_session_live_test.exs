@@ -376,6 +376,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> render_change()
 
     assert has_element?(view, "#config-match-spec-frame.textarea-error")
+    assert has_element?(view, "#config-match-spec-editor-errors[aria-live=polite] p")
 
     view
     |> form("#config-form",
