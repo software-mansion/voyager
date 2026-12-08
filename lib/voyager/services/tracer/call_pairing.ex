@@ -19,7 +19,9 @@ defmodule Voyager.Services.Tracer.CallPairing do
 
   @doc """
   Gives each return or exception event the `duration_us` of its call, matched per
-  `{pid, mfa}` last in, first out. Unmatched returns pass through unchanged.
+  `{pid, mfa}` last in, first out. Unmatched returns pass through unchanged. Only a call the
+  agent marked `returns` waits for one; any other comes out with `returns: false`, as a match
+  spec clause that traces no return made it.
   """
   @spec pair(t(), [map()]) :: {[map()], t()}
   def pair(%__MODULE__{} = pairing, events) do
@@ -46,7 +48,8 @@ defmodule Voyager.Services.Tracer.CallPairing do
   @doc """
   The one of `candidates` that `pair/2` matched `event` with, replayed from their `type` alone;
   nil when none is. They are the trace events of `event`'s pid and MFA on its partner's side of
-  the log, nearest first, taken only up to the partner.
+  the log, nearest first, taken only up to the partner. A call with `returns: false` has no
+  partner and is skipped as a candidate.
   """
   @spec partner(Entry.t(), Enumerable.t(candidate)) :: candidate | nil
         when candidate: %{required(:type) => atom(), optional(atom()) => term()}
@@ -55,11 +58,17 @@ defmodule Voyager.Services.Tracer.CallPairing do
       when type != :call and not is_map_key(outcome, :duration_us),
       do: nil
 
+  def partner(%{returns: false}, _candidates), do: nil
+
   def partner(event, candidates) do
     candidates
-    |> Enum.reduce_while(1, fn candidate, open ->
-      open = if call?(candidate) == call?(event), do: open + 1, else: open - 1
-      if open == 0, do: {:halt, candidate}, else: {:cont, open}
+    |> Enum.reduce_while(1, fn
+      %{returns: false}, open ->
+        {:cont, open}
+
+      candidate, open ->
+        open = if call?(candidate) == call?(event), do: open + 1, else: open - 1
+        if open == 0, do: {:halt, candidate}, else: {:cont, open}
     end)
     |> case do
       %{} = found -> found
@@ -81,7 +90,10 @@ defmodule Voyager.Services.Tracer.CallPairing do
 
   defp call?(event), do: event.type == :call
 
-  defp pair_event(%{type: :call} = event, pairing), do: {event, open_call(pairing, event)}
+  defp pair_event(%{type: :call, returns: true} = event, pairing),
+    do: {Map.delete(event, :returns), open_call(pairing, event)}
+
+  defp pair_event(%{type: :call} = event, pairing), do: {Map.put(event, :returns, false), pairing}
 
   defp pair_event(event, pairing) do
     case close_call(pairing, event) do

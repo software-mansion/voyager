@@ -23,6 +23,7 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
              input.input_requests
 
     assert message =~ "#{id}"
+    refute message =~ "match spec"
     properties = schema["properties"]
     assert properties["function"]["default"] == "Date.leap_year?/1"
     assert properties["capture_args"]["default"] == true
@@ -31,6 +32,21 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
     assert properties["scope"]["default"] == "local"
     refute Map.has_key?(properties, "save")
     assert {:set, {:trace_configure, _node, _connected_at, ^id, "", _nonce}} = input.request_state
+  end
+
+  test "names the match spec the form keeps" do
+    %{id: id} =
+      configure(%{
+        max_events: 10,
+        match_spec_enabled: true,
+        match_spec_source: "fn [d] -> d end",
+        match_spec_syntax: :elixir
+      })
+
+    assert {:reply, %InputRequired{} = input, _frame} = execute(%{"session_id" => id})
+
+    assert %{"session" => %{"params" => %{"message" => message}}} = input.input_requests
+    assert message =~ "Its match spec fn [d] -> d end is turned off if"
   end
 
   test "applies the accepted form to a stopped session, which goes back to idle" do
@@ -105,6 +121,26 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
 
     assert request["params"]["message"] =~ "discards"
     assert %{id: ^unsaved} = Tracer.active()
+  end
+
+  test "asks again when the match spec changed after the form was shown" do
+    %{id: id} = configure(%{return_trace: false})
+    frame = answered(id, accept(%{"function" => "Date.leap_year?/1", "pids" => pid()}))
+
+    spec = %{
+      return_trace: false,
+      match_spec_enabled: true,
+      match_spec_source: "fn [d] -> message(d) end",
+      match_spec_syntax: :elixir
+    }
+
+    {:ok, _session} = Tracer.configure(node(), config_attrs(spec), :ui)
+
+    assert {:reply, %InputRequired{input_requests: %{"session" => request}}, _frame} =
+             execute(%{"session_id" => id, "max_events" => 4}, frame)
+
+    assert request["params"]["message"] =~ "fn [d] -> message(d) end"
+    assert %{config: %{max_events: 1_000}} = Tracer.active()
   end
 
   test "refuses while another session runs, rather than asking again as its events grow" do
