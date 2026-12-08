@@ -406,4 +406,13 @@ defmodule Voyager.Services.Tracer.OverviewTest do
     assert %{index: 2, reason: :running, duration_ms: 10_000, traces: 20, dropped: 3} = second
     assert %{origin: :mcp, config: ^args, previous_config: @first} = second
   end
+
+  test "unbounded?/1 is true only for a stopped run without a stop entry or traces" do
+    open = %{stopped_at: nil, traces: 0, reason: :interrupted}
+
+    assert Overview.unbounded?(open)
+    refute Overview.unbounded?(%{open | traces: 1})
+    refute Overview.unbounded?(%{open | reason: :running})
+    refute Overview.unbounded?(%{open | stopped_at: ~U[2026-11-12 10:00:00Z]})
+  end
 end

@@ -45,6 +45,25 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     if queued < count, do: await_queued_creates(count)
   end
 
+  # A reply Tracer.overview/1 cannot use raises in the fetch task, which the view sees as an exit.
+  defp fail_queued_overview do
+    {:messages, messages} = Process.info(Process.whereis(Tracer), :messages)
+
+    case Enum.find(messages, &match?({:"$gen_call", _from, {:overview, _id}}, &1)) do
+      {:"$gen_call", from, _request} -> GenServer.reply(from, {:saved, :unusable})
+      nil -> fail_queued_overview()
+    end
+  end
+
+  defp assert_flush_requested do
+    assert_receive {:trace, _writer, :receive, {:"$gen_call", _from, :flush}}, 2_000
+  end
+
+  defp await_queued(pid, count) do
+    {:message_queue_len, queued} = Process.info(pid, :message_queue_len)
+    if queued < count, do: await_queued(pid, count)
+  end
+
   defp insert_saved!(overrides \\ %{}) do
     config =
       Map.get(overrides, :config, %Config{
@@ -80,6 +99,43 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     end
 
     row
+  end
+
+  defp insert_runs!(session_id, spans) do
+    entries =
+      spans
+      |> Enum.with_index()
+      |> Enum.flat_map(fn {{from_s, to_s}, idx} ->
+        [
+          %{seq: idx * 2, kind: :started, at: from_s * 1_000_000, origin: :ui},
+          %{
+            seq: idx * 2 + 1,
+            kind: :stopped,
+            at: to_s * 1_000_000,
+            origin: :ui,
+            reason: :stopped,
+            traces: 0,
+            dropped: 0
+          }
+        ]
+      end)
+
+    TraceEntryActions.insert_all(session_id, entries)
+  end
+
+  defp trace_entry(seq, at, fields \\ %{}) do
+    Map.merge(
+      %{
+        seq: seq,
+        kind: :trace,
+        type: :call,
+        pid: self(),
+        process: nil,
+        mfa: {Date, :leap_year?, 1},
+        at: at
+      },
+      fields
+    )
   end
 
   defp duplicate_with_failing_pid_resolve(conn, resolve) do
@@ -736,6 +792,27 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
 
     assert has_element?(view, "#history-#{row.id}", "42 traces")
     assert has_element?(view, "#overview-totals")
+    assert has_element?(view, "#overview-runs", "1 run")
+    refute has_element?(view, "#overview-idle")
+  end
+
+  test "keeps the charts of the active session once it is reconfigured after a run", %{
+    conn: conn
+  } do
+    start!()
+    call_traced!(1, 1)
+    :ok = Tracer.stop(:ui)
+
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-runs", "1 run")
+
+    {:ok, _session} = configure(%{max_events: 5})
+    settle(view)
+    render_async(view)
+
+    assert has_element?(view, "#overview-status", "Ready")
+    assert has_element?(view, "#overview-runs", "1 run")
+    assert has_element?(view, "#overview-activity")
     refute has_element?(view, "#overview-idle")
   end
 
@@ -878,47 +955,151 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#total-storage", "of 250 MB")
   end
 
-  test "shows run time only for a saved session with one uninterrupted run", %{conn: conn} do
-    single = insert_saved!()
-    multi = insert_saved!(%{runs: 2})
-    interrupted = insert_saved!(%{stop_reason: :interrupted})
+  test "sums the run times of a saved session's runs", %{conn: conn} do
+    single = insert_saved!(%{runs: 0})
+    insert_runs!(single.id, [{1, 61}])
+    multi = insert_saved!(%{runs: 0})
+    insert_runs!(multi.id, [{1, 31}, {100, 115}])
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{single.id}")
     assert has_element?(view, "#total-runs", "1:00 run time")
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{multi.id}")
     assert has_element?(view, "#total-runs", "2")
-    refute has_element?(view, "#total-runs", "run time")
-
-    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{interrupted.id}")
-    assert has_element?(view, "#total-runs", "1")
-    refute has_element?(view, "#total-runs", "run time")
+    assert has_element?(view, "#total-runs", "0:45 run time")
   end
 
-  test "shows the last run's time for a loaded session that ran twice", %{conn: conn} do
+  test "sums the run times of a loaded session that ran twice", %{conn: conn} do
     row = insert_saved!(%{runs: 0})
-    first = DateTime.to_unix(~U[2026-11-12 10:00:00Z], :microsecond)
-    last = DateTime.to_unix(~U[2026-11-12 10:00:30Z], :microsecond)
+    insert_runs!(row.id, [{1, 21}, {31, 61}])
+
+    {:ok, _session} = Tracer.load(row.id)
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+
+    assert has_element?(view, "#total-runs", "0:50 run time")
+  end
+
+  test "counts an interrupted run up to its last trace", %{conn: conn} do
+    row = insert_saved!(%{runs: 0, stop_reason: :interrupted})
 
     TraceEntryActions.insert_all(row.id, [
-      %{seq: 0, kind: :started, at: first, origin: :ui},
-      %{seq: 1, kind: :started, at: last, origin: :ui}
+      %{seq: 0, kind: :started, at: 1_000_000, origin: :ui},
+      trace_entry(1, 21_000_000)
     ])
 
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    assert has_element?(view, "#total-runs", "0:20 run time")
+
     {:ok, _session} = Tracer.load(row.id)
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
-
-    assert has_element?(view, "#total-runs", "0:30 run time")
+    assert has_element?(view, "#total-runs", "0:20 run time")
   end
 
-  test "shows no run time for a loaded interrupted session", %{conn: conn} do
-    row = insert_saved!(%{stop_reason: :interrupted})
-    {:ok, _session} = Tracer.load(row.id)
+  test "shows no run time for an interrupted run without traces", %{conn: conn} do
+    row = insert_saved!(%{runs: 0, traces: 0, stop_reason: :interrupted})
+    TraceEntryActions.insert_all(row.id, [%{seq: 0, kind: :started, at: 1_000_000, origin: :ui}])
 
     view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
-
-    assert has_element?(view, "#total-runs", "1")
+    assert has_element?(view, "#overview-runs", "1 run")
     refute has_element?(view, "#total-runs", "run time")
+
+    {:ok, _session} = Tracer.load(row.id)
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    assert has_element?(view, "#overview-runs", "1 run")
+    refute has_element?(view, "#total-runs", "run time")
+  end
+
+  test "shows no run time once one of several runs was interrupted without traces", %{
+    conn: conn
+  } do
+    row = insert_saved!(%{runs: 0, traces: 0, stop_reason: :interrupted})
+    insert_runs!(row.id, [{1, 31}])
+
+    TraceEntryActions.insert_all(row.id, [%{seq: 2, kind: :started, at: 100_000_000, origin: :ui}])
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{row.id}")
+    assert has_element?(view, "#overview-runs", "2 runs")
+    refute has_element?(view, "#total-runs", "run time")
+  end
+
+  test "shows only an exact run time while the overview loads", %{conn: conn} do
+    single = insert_saved!()
+    multi = insert_saved!(%{runs: 2})
+    interrupted = insert_saved!(%{stop_reason: :interrupted})
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?node=all")
+    :sys.suspend(Tracer)
+
+    view
+    |> element("#history-tiles #history-#{multi.id}")
+    |> render_click()
+
+    assert has_element?(view, "#total-runs", "2")
+    refute has_element?(view, "#total-runs", "run time")
+
+    view
+    |> element("#history-tiles #history-#{interrupted.id}")
+    |> render_click()
+
+    refute has_element?(view, "#total-runs", "run time")
+
+    view
+    |> element("#history-tiles #history-#{single.id}")
+    |> render_click()
+
+    assert has_element?(view, "#total-runs", "1:00 run time")
+  end
+
+  test "shows a running session's run time on a later run only once the overview loads", %{
+    conn: conn
+  } do
+    other = insert_saved!()
+    start!()
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    {:ok, _session} = Tracer.start(:ui)
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#active-session-tile")
+    |> render_click()
+
+    assert has_element?(view, "#stop-session")
+    assert has_element?(view, "#total-runs", "2")
+    refute has_element?(view, "#total-runs", "run time")
+
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#total-runs", "run time")
+  end
+
+  test "shows a stopped session's run time after a later run only once the overview loads", %{
+    conn: conn
+  } do
+    other = insert_saved!()
+    start!()
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    {:ok, _session} = Tracer.start(:ui)
+    :ok = Tracer.stop(:ui)
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#active-session-tile")
+    |> render_click()
+
+    assert has_element?(view, "#total-runs", "2")
+    refute has_element?(view, "#total-runs", "run time")
+
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#total-runs", "run time")
   end
 
   test "describes an unloaded saved idle session as not started", %{conn: conn} do
@@ -1034,6 +1215,265 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#history-tiles #history-#{second_oldest.id}")
     assert has_element?(view, "#session-count", "21")
     refute has_element?(view, "#show-older")
+  end
+
+  test "renders overview Runs, Activity, Outcome and Top functions cards", %{conn: conn} do
+    first_cfg = %Config{
+      module: "Elixir.Date",
+      function: "_",
+      arity: nil,
+      return_trace: true,
+      max_events: 100
+    }
+
+    second_cfg = %{first_cfg | scope: :local}
+
+    saved =
+      insert_saved!(%{
+        config: second_cfg,
+        runs: 0,
+        traces: 8,
+        stop_reason: :event_limit
+      })
+
+    in_a = %{pid: self(), process: :worker_a, mfa: {Date, :f1, 1}}
+    in_b = %{pid: spawn(fn -> :ok end), process: :worker_b, mfa: {Date, :f6, 1}}
+
+    TraceEntryActions.insert_all(saved.id, [
+      %{
+        seq: 0,
+        kind: :configured,
+        at: 1_000_000,
+        origin: :ui,
+        node: Node.self(),
+        config: first_cfg
+      },
+      %{seq: 1, kind: :started, at: 2_000_000, origin: :ui},
+      trace_entry(2, 3_000_000, in_a),
+      trace_entry(3, 4_000_000, Map.merge(in_a, %{type: :return, value: :ok, duration_us: 10})),
+      %{
+        seq: 4,
+        kind: :stopped,
+        at: 6_000_000,
+        origin: :ui,
+        reason: :stopped,
+        traces: 2,
+        dropped: 0
+      },
+      %{
+        seq: 5,
+        kind: :configured,
+        at: 7_000_000,
+        origin: :ui,
+        node: Node.self(),
+        config: second_cfg
+      },
+      %{seq: 6, kind: :started, at: 8_000_000, origin: :mcp},
+      trace_entry(7, 9_000_000, %{in_b | mfa: {Date, :f2, 1}}),
+      trace_entry(8, 9_100_000, %{in_b | mfa: {Date, :f3, 1}}),
+      trace_entry(9, 9_200_000, %{in_b | mfa: {Date, :f4, 1}}),
+      trace_entry(10, 9_300_000, %{in_b | mfa: {Date, :f5, 1}}),
+      trace_entry(11, 9_400_000, in_b),
+      trace_entry(
+        12,
+        9_500_000,
+        Map.merge(in_b, %{type: :exception, value: :boom, duration_us: 20})
+      ),
+      %{
+        seq: 13,
+        kind: :stopped,
+        at: 12_000_000,
+        origin: :mcp,
+        reason: :event_limit,
+        traces: 6,
+        dropped: 0
+      }
+    ])
+
+    {:ok, view, _html} = live(conn, ~p"/node/#{@node_name}/tracing")
+    render_async(view)
+
+    assert has_element?(view, "#overview-runs", "2 runs")
+    assert has_element?(view, "#overview-runs", "Scope")
+    assert has_element?(view, "#overview-run-1", "Stopped on request")
+    assert has_element?(view, "#overview-run-2", "Event limit reached")
+    assert has_element?(view, "#overview-activity", "traces over all runs · 1s slices")
+    assert has_element?(view, "#overview-activity [data-tip='2s without a run']", "+2s")
+    assert has_element?(view, "#activity-bars[data-tooltip-target='#activity-bars-tip']")
+    assert view |> element("#activity-bars-portal") |> render() =~ ~s(id="activity-bars-tip")
+    assert has_element?(view, "#activity-scale", "/s")
+    assert has_element?(view, "#overview-outcome", "Exceptions")
+    assert has_element?(view, "#outcome-processes", "2")
+    assert has_element?(view, "#overview-functions", "others (1)")
+  end
+
+  test "says the activity covers only the latest runs once they pass the bucket cap", %{
+    conn: conn
+  } do
+    saved = insert_saved!(%{runs: 0, traces: 61})
+    config = %Config{module: "Elixir.Date", function: "leap_year?", arity: 1, max_events: 100}
+
+    runs =
+      Enum.flat_map(1..61, fn idx ->
+        seq = idx * 3 - 2
+        started_at = idx * 10_000_000
+
+        [
+          %{seq: seq, kind: :started, at: started_at, origin: :ui},
+          trace_entry(seq + 1, started_at + 1_000_000),
+          %{
+            seq: seq + 2,
+            kind: :stopped,
+            at: started_at + 2_000_000,
+            origin: :ui,
+            reason: :stopped,
+            traces: 1,
+            dropped: 0
+          }
+        ]
+      end)
+
+    TraceEntryActions.insert_all(saved.id, [
+      %{seq: 0, kind: :configured, at: 0, origin: :ui, node: Node.self(), config: config} | runs
+    ])
+
+    view = open_sessions(conn)
+
+    assert has_element?(view, "#overview-runs", "61 runs")
+    assert has_element?(view, "#overview-activity", "latest 60 of 61 runs · 2s slices")
+    assert has_element?(view, "#overview-activity [data-tip='8s without a run']")
+    refute has_element?(view, "#overview-activity [data-tip='8s without a run']", "+8s")
+  end
+
+  @tag capture_log: true
+  test "keeps the charts and flags the failure when a running session's refresh fails", %{
+    conn: conn
+  } do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-runs", "1 run")
+    refute has_element?(view, "#overview-error")
+
+    :ok = :sys.suspend(Tracer)
+    send(view.pid, :tick)
+    fail_queued_overview()
+    render_async(view)
+
+    assert has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs", "1 run")
+
+    send(view.pid, :tick)
+    assert has_element?(view, "#overview-error")
+
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs", "1 run")
+  end
+
+  @tag capture_log: true
+  test "retries a stopped session's failed overview on request", %{conn: conn} do
+    saved = insert_saved!(%{runs: 0})
+    insert_runs!(saved.id, [{1, 61}])
+    other = insert_saved!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    fail_queued_overview()
+    render_async(view)
+
+    assert has_element?(view, "#overview-error")
+    refute has_element?(view, "#overview-runs")
+
+    send(view.pid, :tick)
+    refute has_element?(view, "#overview-loading")
+
+    view
+    |> element("#retry-overview")
+    |> render_click()
+
+    assert has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-loading")
+
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs", "1 run")
+  end
+
+  test "flags the overview of a session that is gone", %{conn: conn} do
+    saved = insert_saved!()
+    other = insert_saved!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    Repo.delete!(saved)
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#overview-error")
+    refute has_element?(view, "#overview-loading")
+    refute has_element?(view, "#overview-runs")
+  end
+
+  @tag capture_log: true
+  test "drops an overview failure that lands after the selection left for an unstarted session",
+       %{conn: conn} do
+    saved = insert_saved!()
+    other = insert_saved!()
+
+    idle =
+      %{status: :idle, stop_reason: nil, runs: 0, traces: 0}
+      |> insert_saved!()
+      |> Ecto.Changeset.change(started_at: nil, stopped_at: nil)
+      |> Repo.update!()
+
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+    :ok = :sys.suspend(Tracer)
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    :ok = :sys.suspend(view.pid)
+    send(view.pid, {:session_deleted, saved.id})
+    fail_queued_overview()
+    await_queued(view.pid, 2)
+    :ok = :sys.resume(view.pid)
+    :ok = :sys.resume(Tracer)
+    render_async(view)
+
+    assert has_element?(view, "#session-card[data-session-id='#{idle.id}']")
+    assert has_element?(view, "#overview-idle")
+    refute has_element?(view, "#overview-error")
+  end
+
+  @tag capture_log: true
+  test "redraws a running session's charts once a Tracer restart interrupts it", %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-run-1", "Running")
+    assert has_element?(view, "#overview-activity", "last 1m")
+
+    restart_tracer!()
+    render_async(view)
+
+    assert has_element?(view, "#overview-run-1", "Voyager restarted during the run")
+    refute has_element?(view, "#overview-run-1", "Running")
+    refute has_element?(view, "#overview-activity", "last 1m")
+    refute has_element?(view, "#overview-error")
   end
 
   test "keeps an active unconfigured saved session loaded and deletes it when unloaded", %{
@@ -1255,5 +1695,107 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     assert has_element?(view, "#active-session-tile[data-tone='running']")
     refute has_element?(view, "#history-tiles #history-#{saved.id}")
     assert has_element?(view, "#session-count", "1")
+  end
+
+  @tag capture_log: true
+  test "redraws a stopped session's charts once a Writer backlog that timed out its overview drains",
+       %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Writer)
+    on_exit(fn -> :sys.resume(Writer) end)
+    :erlang.trace(Process.whereis(Writer), true, [:receive])
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    put_queued(view)
+    assert_flush_requested()
+    render_async(view, 7_000)
+
+    assert has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-retrying")
+    refute has_element?(view, "#retry-overview")
+    assert has_element?(view, "#overview-run-1", "Running")
+
+    assert_flush_requested()
+    :ok = :sys.resume(Writer)
+    render_async(view, 1_000)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-run-1", "Stopped on request")
+  end
+
+  @tag capture_log: true
+  test "redraws a stopped session's charts when the Writer dies under its overview fetch", %{
+    conn: conn
+  } do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Writer)
+    :erlang.trace(Process.whereis(Writer), true, [:receive])
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    put_queued(view)
+    assert_flush_requested()
+
+    restart_tracer!(Writer)
+    render_async(view, 1_000)
+
+    refute has_element?(view, "#overview-error")
+    refute has_element?(view, "#overview-run-1", "Running")
+  end
+
+  @tag capture_log: true
+  test "redraws a history session's charts when the Writer dies under its overview fetch", %{
+    conn: conn
+  } do
+    saved = insert_saved!(%{runs: 0})
+    insert_runs!(saved.id, [{1, 61}])
+    other = insert_saved!()
+    view = open_sessions(conn, ~p"/node/#{@node_name}/tracing?session=#{other.id}")
+
+    :ok = :sys.suspend(Writer)
+    :erlang.trace(Process.whereis(Writer), true, [:receive])
+
+    view
+    |> element("#history-tiles #history-#{saved.id}")
+    |> render_click()
+
+    assert_flush_requested()
+    restart_tracer!(Writer)
+    render_async(view, 1_000)
+
+    refute has_element?(view, "#overview-error")
+    assert has_element?(view, "#overview-runs")
+  end
+
+  test "redraws the selected running session's charts once it stops", %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+    assert has_element?(view, "#overview-run-1", "Running")
+
+    :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}, 2_000
+    settle(view)
+    render_async(view)
+
+    assert has_element?(view, "#overview-run-1", "Stopped on request")
+    refute has_element?(view, "#overview-run-1", "Running")
+  end
+
+  test "a tick leaves a running session's pending overview fetch alone", %{conn: conn} do
+    start!(%{}, save: true)
+    view = open_sessions(conn)
+
+    :ok = :sys.suspend(Tracer)
+    on_exit(fn -> :sys.resume(Tracer) end)
+    send(view.pid, :tick)
+    render(view)
+    send(view.pid, :tick)
+    render(view)
+
+    {:messages, messages} = Process.info(Process.whereis(Tracer), :messages)
+    assert Enum.count(messages, &match?({:"$gen_call", _from, {:overview, _id}}, &1)) == 1
   end
 end

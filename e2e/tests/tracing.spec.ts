@@ -354,4 +354,22 @@ test.describe('TracingSessionLive', () => {
     await term.click();
     await expect(page).toHaveURL(/seq=/);
   });
+
+  test('shows an Activity bar’s value on hover and keeps it current', async ({
+    page,
+  }) => {
+    rpc('mock_app_ctl trace_session [false]');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing`);
+    await waitForLiveView(page);
+
+    await page.locator('#activity-bars [data-tip]').last().hover();
+    const tip = page.locator('#activity-bars-tip');
+    await expect(tip).toHaveClass(/is-open/);
+    await expect(tip).toContainText('trace');
+
+    // The live chart slides every second, so the bar under the pointer gets a new time.
+    const shown = (await tip.textContent())!;
+    await expect(tip).not.toHaveText(shown);
+    await expect(tip).toHaveClass(/is-open/);
+  });
 });

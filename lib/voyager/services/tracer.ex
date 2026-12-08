@@ -164,11 +164,17 @@ defmodule Voyager.Services.Tracer do
     end
   end
 
-  @doc "Deletes saved session `id` and its entries, unloading it if active; the running one is refused."
+  @doc """
+  Deletes saved session `id` and its entries, unloading it if active; the running one is
+  refused. Its pending entries are written in the caller first.
+  """
   @spec delete(pos_integer()) ::
           {:ok, Voyager.Schemas.TraceSession.t()}
           | {:error, :busy | :not_found | Ecto.Changeset.t()}
-  def delete(id) when is_integer(id), do: GenServer.call(__MODULE__, {:delete, id})
+  def delete(id) when is_integer(id) do
+    Writer.flush()
+    GenServer.call(__MODULE__, {:delete, id})
+  end
 
   @doc """
   Closes the active session. Returns `{:error, :busy}` while it runs, and `{:error, :changed}`
@@ -374,8 +380,15 @@ defmodule Voyager.Services.Tracer do
           | {:error, :not_found}
   def overview(id) when is_integer(id) do
     case GenServer.call(__MODULE__, {:overview, id}, @call_timeout) do
+      {:saved, nil} ->
+        with_saved(id, fn row -> {:ok, saved_overview(row)} end)
+
+      # A running session is polled, and Writer.flush/0 behind a backlog outlasts its call timeout.
+      {:saved, %{live: %{}} = active} ->
+        {:ok, active_overview(id, active)}
+
       {:saved, active} ->
-        with_saved(id, fn row -> {:ok, saved_overview(row, active)} end)
+        with_saved(id, fn _row -> {:ok, active_overview(id, active)} end)
 
       reply ->
         reply
@@ -417,7 +430,8 @@ defmodule Voyager.Services.Tracer do
 
   @impl true
   def handle_continue(:interrupt_running, state) do
-    Writer.flush()
+    # Nothing appends until this returns, so the wait ends; a timeout would exit on every restart.
+    Writer.flush(:infinity)
     TraceSessionActions.interrupt_running()
     TraceSessionActions.delete_unconfigured()
     broadcast({:session_closed, nil})
@@ -491,7 +505,6 @@ defmodule Voyager.Services.Tracer do
     do: {:reply, {:error, :busy}, state}
 
   def handle_call({:delete, id}, _from, %{session: %{id: id, save: true}}) do
-    Writer.flush()
     result = TraceSessionActions.delete(id)
     broadcast({:session_closed, id})
     broadcast_session(nil)
@@ -499,7 +512,6 @@ defmodule Voyager.Services.Tracer do
   end
 
   def handle_call({:delete, id}, _from, state) do
-    Writer.flush()
     result = TraceSessionActions.delete(id)
     if match?({:ok, _row}, result), do: broadcast({:session_deleted, id})
     {:reply, result, refresh_storage_limit(state)}
@@ -614,6 +626,7 @@ defmodule Voyager.Services.Tracer do
   def handle_call({:overview, id}, _from, %{session: %{id: id} = session} = state) do
     active = %{
       session: session,
+      controls: state.log.controls,
       summary: state.log.summary,
       last_run_summary: state.log.last_run_summary,
       live: live_activity(state)
@@ -817,7 +830,7 @@ defmodule Voyager.Services.Tracer do
 
   defp fill_interrupted_run(_session_id, run, max_ats), do: {run, max_ats}
 
-  defp saved_overview(row, nil) do
+  defp saved_overview(row) do
     controls = TraceEntryQueries.controls(row.id)
     traces_before = TraceEntryQueries.traces_before_last_run(row.id)
 
@@ -834,17 +847,20 @@ defmodule Voyager.Services.Tracer do
     }
   end
 
-  defp saved_overview(row, %{
+  defp active_overview(id, %{
          session: session,
+         controls: kept_controls,
          summary: summary,
          last_run_summary: last_run_summary,
          live: live
        }) do
-    {runs, max_ats} = saved_runs(row.id, TraceEntryQueries.controls(row.id), session)
+    # The Writer may still hold this activation's newest controls; the log keeps them all.
+    controls = Enum.uniq_by(kept_controls ++ TraceEntryQueries.controls(id), & &1.seq)
+    {runs, max_ats} = saved_runs(id, controls, session)
 
     %{
       runs: runs,
-      activity: live || TraceEntryQueries.activity(row.id, runs, max_ats),
+      activity: live || TraceEntryQueries.activity(id, runs, max_ats),
       summary: summary,
       last_run_summary: last_run_summary
     }
