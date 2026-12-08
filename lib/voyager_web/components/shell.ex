@@ -18,14 +18,14 @@ defmodule VoyagerWeb.Components.Shell do
   attr :session, Session, required: true
   attr :mcp_agents, McpAgents, default: %McpAgents{}
   attr :tracing_session, Tracer.Session, default: nil
-  attr :survey_pending?, :boolean, default: false
+  attr :survey_nudge, :atom, default: :none
   slot :inner_block, required: true
 
   def shell(assigns) do
     ~H"""
     <div class="bg-base-200 flex h-full flex-col overflow-x-auto overflow-y-hidden">
       <div class="min-w-lg flex min-h-0 flex-1 flex-col">
-        <.topbar session={@session} tracing_session={@tracing_session} />
+        <.topbar session={@session} tracing_session={@tracing_session} survey_nudge={@survey_nudge} />
 
         <div class="relative flex flex-1 overflow-y-hidden">
           <.sidebar
@@ -33,10 +33,13 @@ defmodule VoyagerWeb.Components.Shell do
             session={@session}
             mcp_agents={@mcp_agents}
             tracing_running?={match?(%Tracer.Session{status: :running}, @tracing_session)}
-            survey_pending?={@survey_pending?}
           />
 
-          <main class="min-w-lg relative flex-1 overflow-y-auto">
+          <main
+            id="main-content"
+            tabindex="-1"
+            class="min-w-lg relative flex-1 overflow-y-auto focus:outline-none"
+          >
             {render_slot(@inner_block)}
           </main>
         </div>
@@ -48,6 +51,7 @@ defmodule VoyagerWeb.Components.Shell do
   attr :session, Session, default: nil
   attr :tracing_session, Tracer.Session, default: nil
   attr :settings_link?, :boolean, default: true
+  attr :survey_nudge, :atom, default: :none
 
   def topbar(assigns) do
     ~H"""
@@ -56,6 +60,7 @@ defmodule VoyagerWeb.Components.Shell do
       <div class="@container/nav-status flex min-w-0 items-center gap-3">
         <.node_indicator :if={@session} session={@session} />
         <.tracing_indicator :if={@session} session={@tracing_session} connected_node={@session.node} />
+        <SurveyComponents.survey_button on_open="open-survey" nudge={@survey_nudge} />
       </div>
       <.link
         :if={@settings_link?}
@@ -187,6 +192,29 @@ defmodule VoyagerWeb.Components.Shell do
     """
   end
 
+  @feedback_url "https://github.com/software-mansion/voyager/issues/new/choose"
+
+  defp feedback_link(assigns) do
+    assigns = assign(assigns, :feedback_url, @feedback_url)
+
+    ~H"""
+    <.tooltip id="sidebar-feedback-tip" position="top" class="w-full">
+      <a
+        id="sidebar-feedback"
+        href={@feedback_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Feedback"
+        class="sidebar-nav-row text-base-content/70 flex w-full items-center justify-start gap-2 rounded-md px-2 py-1.5 hover:text-base-content"
+      >
+        <.icon name="icon-message-square-share" class="toolbar-icon shrink-0" />
+        <span class="sidebar-label font-mono truncate text-xs">Feedback</span>
+      </a>
+      <:content>Share your feedback with us here!</:content>
+    </.tooltip>
+    """
+  end
+
   attr :agents, McpAgents, required: true
 
   defp mcp_status_indicator(assigns) do
@@ -308,7 +336,6 @@ defmodule VoyagerWeb.Components.Shell do
   attr :session, Session, required: true
   attr :mcp_agents, McpAgents, default: %McpAgents{}
   attr :tracing_running?, :boolean, default: false
-  attr :survey_pending?, :boolean, default: false
 
   defp sidebar(assigns) do
     ~H"""
@@ -349,7 +376,7 @@ defmodule VoyagerWeb.Components.Shell do
       </ul>
 
       <div class="mb-2.5 flex flex-none flex-col p-3 pb-0">
-        <SurveyComponents.feedback_link on_open="open-feedback" survey_pending?={@survey_pending?} />
+        <.feedback_link />
       </div>
 
       <div class="border-base-content/10 border-t mx-[length:var(--sidebar-compact-pad)]"></div>

@@ -45,6 +45,32 @@
   --color-brand-vscode: #007acc;
   --color-brand-antigravity: #4285f4;
   --color-brand-zed: #084ccf;
+
+  /* The bounce fills the first second of each 8 s cycle. */
+  --animate-bump: bump 8s infinite;
+
+  @keyframes bump {
+    0%,
+    6.25%,
+    10%,
+    12%,
+    100% {
+      transform: translateY(0);
+      animation-timing-function: ease-out;
+    }
+    3.125% {
+      transform: translateY(-0.5rem);
+      animation-timing-function: ease-in;
+    }
+    8.125% {
+      transform: translateY(-0.1875rem);
+      animation-timing-function: ease-in;
+    }
+    11% {
+      transform: translateY(-0.0625rem);
+      animation-timing-function: ease-in;
+    }
+  }
 }
 
 @plugin 'daisyui/theme' {

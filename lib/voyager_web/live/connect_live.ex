@@ -65,7 +65,11 @@ defmodule VoyagerWeb.ConnectLive do
               <ConnectComponents.connected_indicator session={@connected_session} />
 
               <div class="mb-6">
-                <h1 class="text-base-content mb-1 text-2xl font-semibold tracking-tight">
+                <h1
+                  id="connect-title"
+                  tabindex="-1"
+                  class="text-base-content mb-1 text-2xl font-semibold tracking-tight focus:outline-none"
+                >
                   Connect to a node
                 </h1>
                 <.link

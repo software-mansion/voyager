@@ -17,11 +17,33 @@ defmodule VoyagerWeb.Layouts do
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
   def connect(assigns) do
+    # The startup update check can open its popup at launch too: whichever reached the screen first stays.
+    survey_shown? = assigns[:survey_shown?] == true
+
+    assigns =
+      assign(assigns,
+        show_survey?:
+          assigns[:survey_open?] == true and
+            (survey_shown? or not app_update_popup?(assigns[:app_update])),
+        show_update?: !assigns[:show_onboarding?] and not survey_shown?
+      )
+
     ~H"""
     {@inner_content}
     <.flash_group flash={@flash} />
     <.onboarding_modal show={assigns[:show_onboarding?]} />
-    <.app_update_modal :if={!assigns[:show_onboarding?]} update={assigns[:app_update]} />
+    <.app_update_modal :if={@show_update?} update={assigns[:app_update]} />
+    <SurveyComponents.survey_modal
+      :if={@show_survey?}
+      survey={@survey}
+      form={@survey_form}
+      status={@survey_status}
+      on_change="validate-survey"
+      on_submit="submit-survey"
+      on_close="close-survey"
+      on_shown="survey-shown"
+      return_focus="#connect-title"
+    />
     """
   end
 
@@ -54,17 +76,10 @@ defmodule VoyagerWeb.Layouts do
       session={@session}
       mcp_agents={assigns[:mcp_agents]}
       tracing_session={assigns[:tracing_session]}
-      survey_pending?={assigns[:survey_pending?]}
+      survey_nudge={assigns[:survey_nudge]}
     >
       {@inner_content}
     </VoyagerWeb.Components.Shell.shell>
-    <SurveyComponents.feedback_modal
-      :if={assigns[:feedback_open?]}
-      survey={@survey}
-      survey_pending?={@survey_pending?}
-      on_survey="open-survey"
-      on_close="close-feedback"
-    />
     <SurveyComponents.survey_modal
       :if={assigns[:survey_open?]}
       survey={@survey}
@@ -73,6 +88,7 @@ defmodule VoyagerWeb.Layouts do
       on_change="validate-survey"
       on_submit="submit-survey"
       on_close="close-survey"
+      on_shown="survey-shown"
     />
     <.onboarding_modal show={assigns[:show_onboarding?]} />
     <.app_update_modal :if={!assigns[:show_onboarding?]} update={assigns[:app_update]} />
@@ -104,6 +120,13 @@ defmodule VoyagerWeb.Layouts do
     """
   end
 
+  defp app_update_popup?(update),
+    do:
+      match?(
+        %{popup?: true, status: status} when status in [:available, :installing, :failed],
+        update
+      )
+
   @doc """
   Renders the popup offering the desktop app update announced by the Tauri shell.
   Its buttons send `"install-app-update"` and `"dismiss-app-update"`, handled by
@@ -114,7 +137,7 @@ defmodule VoyagerWeb.Layouts do
   def app_update_modal(assigns) do
     ~H"""
     <div
-      :if={@update && @update.popup? && @update.status in [:available, :installing, :failed]}
+      :if={app_update_popup?(@update)}
       id="app-update-modal"
       role="dialog"
       aria-modal="true"

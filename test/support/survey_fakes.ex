@@ -7,35 +7,60 @@ defmodule Voyager.SurveyFakes do
   @spec survey_json() :: map()
   def survey_json do
     %{
-      "version" => 1,
+      "version" => 3,
       "questions" => [
         %{
           "type" => "scale",
-          "id" => "rating",
-          "label" => "How would you rate Voyager?",
-          "options" => ~w(1 2 3 4 5),
-          "lowLabel" => "Very poor",
-          "highLabel" => "Excellent",
-          "required" => true
+          "id" => "enjoyment",
+          "label" => "How much did you enjoy using Voyager?",
+          "required" => true,
+          "options" => ["1", "2", "3", "4", "5"],
+          "lowLabel" => "Not at all",
+          "highLabel" => "A lot"
         },
         %{
-          "type" => "group",
+          "type" => "multiple",
+          "id" => "connect_targets",
+          "label" => "Where do you plan to connect Voyager?",
+          "max" => 3,
+          "options" => [
+            "A node on my machine",
+            "A server over SSH",
+            "Docker / Docker Compose",
+            "Kubernetes",
+            "Fly.io",
+            "Gigalixir",
+            "AWS",
+            "Google Cloud",
+            "Azure",
+            "Render / Heroku"
+          ]
+        },
+        %{
+          "type" => "multiple",
+          "id" => "blockers",
           "label" => "What keeps you from using Voyager more?",
-          "hint" => "Select all that apply.",
-          "questions" => [
-            %{
-              "type" => "multiple",
-              "id" => "features",
-              "label" => "Missing features",
-              "options" => ["No logs", "No runtime charts"]
-            },
-            %{
-              "type" => "multiple",
-              "id" => "reasons",
-              "label" => "Other reasons",
-              "options" => ["I use Windows"],
-              "otherMaxLength" => 500
-            }
+          "max" => 2,
+          "options" => [
+            "Connecting to my nodes",
+            "Slow on my nodes",
+            "My current tool is enough",
+            "License or price",
+            "I rarely need to inspect a node"
+          ]
+        },
+        %{
+          "type" => "multiple",
+          "id" => "missing_features",
+          "label" => "What features are you missing the most?",
+          "max" => 3,
+          "options" => [
+            "Logs",
+            "Cluster view",
+            "Runtime charts",
+            "Sockets & ports",
+            "Memory allocators",
+            "Windows build"
           ]
         },
         %{

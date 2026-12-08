@@ -1,151 +1,54 @@
 defmodule VoyagerWeb.Components.SurveyComponents do
   @moduledoc """
-  The sidebar's Feedback entry: `feedback_link/1` opens `feedback_modal/1`, which
-  links to GitHub issues or opens `survey_modal/1`. Closing either modal returns
-  focus to the link.
+  The topbar's survey button: `survey_button/1` opens `survey_modal/1`, and
+  closing the modal returns focus to the button, or to its `return_focus`.
   """
 
   use VoyagerWeb, :component
 
   alias Voyager.Services.Survey
 
-  @issues_url "https://github.com/software-mansion/voyager/issues/new/choose"
-  @feedback_tip_id "sidebar-feedback-tip"
+  @button_id "open-survey"
 
   attr :on_open, :string, required: true
-  attr :survey_pending?, :boolean, required: true
+  attr :nudge, :atom, default: :none, doc: "`Voyager.Services.Survey.nudge/1`; none hides it"
 
-  def feedback_link(assigns) do
-    assigns = assign(assigns, :tip_id, @feedback_tip_id)
+  def survey_button(assigns) do
+    assigns = assign(assigns, :id, @button_id)
 
     ~H"""
-    <.tooltip id={@tip_id} position="top" class="w-full">
+    <.tooltip :if={@nudge != :none} id={"#{@id}-tip"} position="bottom" class="ml-auto shrink-0">
       <button
         type="button"
-        id="sidebar-feedback"
-        phx-click={JS.push_focus() |> JS.push(@on_open)}
-        aria-label={if @survey_pending?, do: "Feedback, survey waiting", else: "Feedback"}
-        class="sidebar-nav-row text-base-content/70 flex w-full cursor-pointer items-center justify-start gap-2 rounded-md px-2 py-1.5 hover:text-base-content"
+        id={@id}
+        data-nudge={@nudge}
+        phx-click={@on_open}
+        aria-label="Take survey, survey available"
+        class={[
+          "btn btn-ghost btn-sm text-base-content/70 gap-2 @max-sm/nav-status:toolbar-btn hover:text-base-content",
+          @nudge == :bump && "motion-safe:animate-bump"
+        ]}
       >
         <span class="relative inline-flex shrink-0">
-          <.icon name="icon-message-square-share" class="toolbar-icon" />
-          <.ping_dot :if={@survey_pending?} id="sidebar-feedback-dot" />
+          <.icon name="icon-pencil" class="toolbar-icon-sm" />
+          <span
+            id={"#{@id}-dot"}
+            class="bg-info size-2 absolute -top-0.5 -right-0.5 rounded-full"
+            aria-hidden="true"
+          ></span>
         </span>
-        <span class="sidebar-label font-mono truncate text-xs">Feedback</span>
+        <span class="@max-sm/nav-status:hidden">Take survey</span>
       </button>
-      <:content>Report an issue or share feedback</:content>
+      <:content>A few quick questions, about two minutes</:content>
     </.tooltip>
     """
   end
 
-  attr :survey, :map, default: nil, doc: "`Voyager.Services.Survey.survey()`, nil without one"
-  attr :survey_pending?, :boolean, required: true
-  attr :on_survey, :string, required: true
-  attr :on_close, :string, required: true
-
-  def feedback_modal(assigns) do
-    assigns =
-      assign(assigns, issues_url: @issues_url, close: close(assigns.on_close))
-
-    ~H"""
-    <div
-      id="feedback-modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="feedback-modal-title"
-      phx-window-keydown={@close}
-      phx-key="Escape"
-      class="modal modal-open"
-    >
-      <.focus_wrap
-        id="feedback-modal-box"
-        phx-mounted={JS.focus_first()}
-        class="modal-box border-base-300 max-w-sm border p-0 shadow-2xl"
-      >
-        <div class="border-base-300 flex items-center justify-between border-b py-3 pr-3 pl-5">
-          <h2 id="feedback-modal-title" class="text-base-content text-lg font-semibold tracking-tight">
-            Feedback
-          </h2>
-          <button
-            type="button"
-            id="feedback-modal-close"
-            phx-click={@close}
-            title="Close"
-            aria-label="Close feedback"
-            class="btn btn-ghost btn-square toolbar-btn text-base-content/70 hover:text-base-content"
-          >
-            <.icon name="icon-x" class="toolbar-icon" />
-          </button>
-        </div>
-        <div class="flex flex-col gap-1 p-2">
-          <.link
-            id="feedback-report"
-            href={@issues_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            phx-click={@close}
-            class="rounded-box flex items-center gap-3 p-3 hover:bg-base-200"
-          >
-            <span class="bg-primary/10 text-primary rounded-box size-10 flex shrink-0 items-center justify-center">
-              <.icon name="icon-github" class="size-5" />
-            </span>
-            <span class="min-w-0">
-              <span class="text-base-content block text-sm font-medium">Report</span>
-              <span class="text-base-content/70 block text-xs">
-                A bug or a feature request, on GitHub
-              </span>
-            </span>
-          </.link>
-          <button
-            :if={@survey}
-            type="button"
-            id="feedback-take-survey"
-            phx-click={@on_survey}
-            class="rounded-box flex cursor-pointer items-center gap-3 p-3 text-left hover:bg-base-200"
-          >
-            <span class="bg-primary/10 text-primary rounded-box size-10 relative flex shrink-0 items-center justify-center">
-              <.icon name="icon-pencil" class="size-5" />
-              <.ping_dot :if={@survey_pending?} id="feedback-survey-dot" />
-            </span>
-            <span class="min-w-0">
-              <span class="text-base-content block text-sm font-medium">Take survey</span>
-              <span class="text-base-content/70 block text-xs">
-                A few quick questions, about two minutes
-              </span>
-            </span>
-          </button>
-        </div>
-      </.focus_wrap>
-
-      <button
-        type="button"
-        id="feedback-modal-backdrop"
-        phx-click={@close}
-        class="modal-backdrop"
-        aria-label="Close feedback"
-      >
-        Close
-      </button>
-    </div>
-    """
-  end
-
-  # Returning focus to Feedback opens its tooltip via focusin; the Tooltip hook's focusout closes it.
+  # Returning focus to the survey button opens its tooltip via focusin; the Tooltip hook's focusout closes it.
   defp close(on_close) do
-    JS.pop_focus()
-    |> JS.dispatch("focusout", to: "##{@feedback_tip_id}")
+    JS.focus(to: "##{@button_id}")
+    |> JS.dispatch("focusout", to: "##{@button_id}-tip")
     |> JS.push(on_close)
-  end
-
-  attr :id, :string, required: true
-
-  defp ping_dot(assigns) do
-    ~H"""
-    <span id={@id} class="size-2 absolute -top-0.5 -right-0.5 flex" aria-hidden="true">
-      <span class="bg-info size-full absolute inline-flex rounded-full opacity-75 motion-safe:animate-ping"></span>
-      <span class="bg-info size-2 relative inline-flex rounded-full"></span>
-    </span>
-    """
   end
 
   attr :survey, :map, required: true, doc: "`Voyager.Services.Survey.survey()`"
@@ -154,115 +57,47 @@ defmodule VoyagerWeb.Components.SurveyComponents do
   attr :on_change, :string, required: true
   attr :on_submit, :string, required: true
   attr :on_close, :string, required: true
+  attr :on_shown, :string, required: true, doc: "pushed once the popup is on screen"
+
+  attr :return_focus, :string,
+    default: nil,
+    doc: "selector focused on close, for a page without the survey button"
 
   def survey_modal(assigns) do
-    questions = Enum.map(assigns.survey.questions, &question_field(&1, assigns.form.params))
+    close =
+      cond do
+        assigns.status == :sending -> nil
+        assigns.return_focus -> JS.focus(to: assigns.return_focus) |> JS.push(assigns.on_close)
+        # Sending hides the survey button, so Done moves focus to the page's main content.
+        assigns.status == :sent -> JS.focus(to: "#main-content") |> JS.push(assigns.on_close)
+        true -> close(assigns.on_close)
+      end
 
-    assigns =
-      assign(assigns,
-        questions: questions,
-        send_hint:
-          send_hint(for %{required?: true, value: nil, number: number} <- questions, do: number),
-        close: if(assigns.status != :sending, do: close(assigns.on_close))
-      )
+    assigns = assign(assigns, :close, close)
 
     ~H"""
     <div
       id="survey-modal"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="survey-modal-title"
+      aria-labelledby="survey-title"
       phx-window-keydown={@close}
       phx-key="Escape"
-      class="modal modal-open"
+      class="modal modal-open grid-rows-1"
     >
       <.focus_wrap
         id="survey-modal-box"
-        phx-mounted={JS.focus_first()}
-        class="modal-box border-base-300 max-h-11/12 flex max-w-3xl flex-col overflow-hidden border p-0 shadow-2xl"
+        phx-mounted={JS.focus(to: "#survey-title") |> JS.push(@on_shown)}
+        class="modal-box border-base-300 max-h-11/12 flex max-w-2xl flex-col overflow-hidden border p-0 shadow-2xl"
       >
-        <div class="border-base-300 flex items-start gap-4 border-b p-6">
-          <div class="bg-primary/10 text-primary rounded-box size-11 flex shrink-0 items-center justify-center">
-            <.icon name="icon-pencil" class="size-5" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <h2 id="survey-modal-title" class="text-base-content text-xl font-semibold tracking-tight">
-              Help shape Voyager
-            </h2>
-            <p class="text-base-content/70 mt-1 text-base">
-              Your answers shape what we build next.
-            </p>
-          </div>
-          <button
-            type="button"
-            id="survey-modal-close"
-            phx-click={@close}
-            disabled={@status == :sending}
-            title="Close survey"
-            aria-label="Close survey"
-            class="btn btn-ghost btn-square toolbar-btn text-base-content/70 hover:text-base-content"
-          >
-            <.icon name="icon-x" class="toolbar-icon" />
-          </button>
-        </div>
-
-        <div :if={@status == :sent} id="survey-sent" class="flex flex-col items-center gap-3 p-10">
-          <h3 class="text-base-content text-lg font-semibold tracking-tight">
-            Thank you for your feedback
-          </h3>
-          <button
-            type="button"
-            id="survey-done"
-            phx-click={@close}
-            phx-mounted={JS.focus()}
-            class="btn btn-primary mt-3"
-          >
-            Done
-          </button>
-        </div>
-
-        <.form
-          :if={@status != :sent}
-          for={@form}
-          id="survey-form"
-          phx-change={@on_change}
-          phx-submit={@on_submit}
-          class="flex min-h-0 flex-1 flex-col"
-        >
-          <%!-- Chrome doesn't clip a scrolling fieldset's overflow, so a div scrolls it. --%>
-          <div class="wrap-anywhere min-h-0 flex-1 overflow-y-auto">
-            <fieldset disabled={@status == :sending} class="flex flex-col gap-6 p-6">
-              <.question :for={question <- @questions} question={question} />
-            </fieldset>
-          </div>
-
-          <div class="border-base-300 flex flex-col gap-3 border-t p-4">
-            <div
-              :if={@status == :error}
-              id="survey-error"
-              role="alert"
-              class="alert alert-warning text-sm"
-            >
-              <.icon name="icon-circle-alert" class="text-warning size-4 shrink-0" />
-              <span>Couldn't send your answers. Please try again.</span>
-            </div>
-            <div class="flex items-center justify-end gap-3">
-              <p :if={@send_hint} id="survey-send-hint" class="text-base-content/70 text-sm">
-                {@send_hint}
-              </p>
-              <button
-                type="submit"
-                id="survey-submit"
-                disabled={@status == :sending or @send_hint != nil}
-                aria-describedby={@send_hint && "survey-send-hint"}
-                class="btn btn-primary gap-2"
-              >
-                <span :if={@status == :sending} class="loading loading-spinner loading-sm"></span>
-                {if @status == :sending, do: "Sending…", else: "Send answers"}
-              </button>
-            </div>
-          </div>
-        </.form>
+        <.survey_panel
+          survey={@survey}
+          form={@form}
+          status={@status}
+          close={@close}
+          on_change={@on_change}
+          on_submit={@on_submit}
+        />
       </.focus_wrap>
 
       <button
@@ -278,28 +113,214 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     """
   end
 
-  defp send_hint([]), do: nil
-  defp send_hint([number]), do: "Answer question #{number} to send"
-  defp send_hint(numbers), do: "Answer questions #{Enum.join(numbers, ", ")} to send"
+  attr :survey, :map, required: true
+  attr :form, Phoenix.HTML.Form, required: true
+  attr :status, :atom, required: true
+  attr :close, JS, default: nil
+  attr :on_change, :string, required: true
+  attr :on_submit, :string, required: true
 
-  attr :question, :map, required: true
+  defp survey_panel(assigns) do
+    questions = Enum.map(assigns.survey.questions, &question_field(&1, assigns.form.params))
+    count = length(questions)
 
-  defp question(%{question: %{type: :heading}} = assigns) do
+    assigns = assign(assigns, count: count, steps: Enum.map(questions, &step(&1, count)))
+
     ~H"""
-    <div class="-mb-3">
-      <h3 class="text-base-content text-lg font-medium">
-        <.question_number number={@question.number} />{@question.label} <.optional_mark />
-      </h3>
-      <p class="text-base-content/70 text-sm">{@question.description}</p>
+    <div class="border-base-300 flex items-start gap-4 border-b py-4 pr-4 pl-6">
+      <div class="min-w-0 flex-1">
+        <%!-- focus_wrap cycles Tab to any [tabindex], so the title drops it once it loses the opening focus. --%>
+        <h2
+          id="survey-title"
+          tabindex="-1"
+          phx-blur={JS.remove_attribute("tabindex")}
+          class="text-base-content text-xl font-semibold tracking-tight focus:outline-none"
+        >
+          Help shape Voyager
+        </h2>
+        <p class="text-base-content/70 text-sm">
+          A few quick questions. Your answers guide what we build next.
+        </p>
+      </div>
+      <button
+        type="button"
+        id="survey-close"
+        phx-click={@close}
+        disabled={@status == :sending}
+        title="Close survey"
+        aria-label="Close survey"
+        class="btn btn-ghost btn-square toolbar-btn text-base-content/70 hover:text-base-content"
+      >
+        <.icon name="icon-x" class="toolbar-icon" />
+      </button>
     </div>
+
+    <div
+      :if={@status == :sent}
+      id="survey-sent"
+      class="flex flex-col items-center gap-3 px-6 py-12 text-center"
+    >
+      <span class="bg-success/15 text-success size-12 flex items-center justify-center rounded-full">
+        <.icon name="icon-check" class="size-6" />
+      </span>
+      <h3 class="text-base-content text-lg font-semibold tracking-tight">
+        Thank you for your feedback
+      </h3>
+      <button
+        type="button"
+        id="survey-done"
+        phx-click={@close}
+        phx-mounted={JS.focus()}
+        class="btn btn-primary mt-3"
+      >
+        Done
+      </button>
+    </div>
+
+    <.form
+      :if={@status != :sent}
+      for={@form}
+      id="survey-form"
+      phx-change={@on_change}
+      phx-submit={@on_submit}
+      class="flex min-h-0 flex-1 flex-col"
+    >
+      <%!-- As the form's first submit button, a disabled one keeps Enter on an answer from sending the form. --%>
+      <button type="submit" disabled hidden aria-hidden="true"></button>
+      <%!-- focus_wrap's Shift+Tab lands on the last [tabindex], so the steps get one only while a step changes. --%>
+      <div
+        id="survey-steps"
+        phx-blur={JS.remove_attribute("tabindex")}
+        class="grid min-h-0 flex-1 grid-rows-1 focus:outline-none"
+      >
+        <section
+          :for={step <- @steps}
+          id={"survey-step-#{step.number}"}
+          aria-labelledby={"survey-step-#{step.number}-progress"}
+          class={["col-start-1 row-start-1 flex min-h-0 flex-col", step.number != 1 && "invisible"]}
+        >
+          <progress
+            class="progress progress-primary h-1 shrink-0 rounded-none"
+            value={step.number - 1}
+            max={@count}
+            aria-hidden="true"
+          ></progress>
+          <div class="wrap-anywhere min-h-0 flex-1 overflow-y-auto">
+            <fieldset disabled={@status == :sending} class="flex flex-col gap-4 p-6">
+              <p
+                id={"survey-step-#{step.number}-progress"}
+                tabindex="-1"
+                class="font-mono tracking-label text-base-content/70 text-xs uppercase focus:outline-none"
+              >
+                Step {step.number} of {@count}
+              </p>
+              <.question question={step} />
+            </fieldset>
+          </div>
+          <div class="border-base-300 flex flex-col gap-3 border-t px-6 py-4">
+            <div
+              :if={step.last? and @status == :error}
+              id="survey-error"
+              role="alert"
+              class="alert alert-warning text-sm"
+            >
+              <.icon name="icon-circle-alert" class="text-warning size-4 shrink-0" />
+              <span>Couldn't send your answers. Please try again.</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <button
+                :if={step.number > 1}
+                type="button"
+                id={"survey-step-#{step.number}-back"}
+                phx-click={go_to_step(step.number, step.number - 1)}
+                disabled={@status == :sending}
+                class="btn btn-ghost"
+              >
+                Back
+              </button>
+              <div class="ml-auto flex items-center gap-3">
+                <p
+                  :if={step.hint}
+                  id={"survey-step-#{step.number}-hint"}
+                  class="text-base-content/70 text-sm"
+                >
+                  {step.hint}
+                </p>
+                <%!-- aria-disabled, not disabled, keeps the button focusable so its hint is read. --%>
+                <button
+                  :if={!step.last?}
+                  type="button"
+                  id={"survey-step-#{step.number}-next"}
+                  phx-click={
+                    if step.blocked,
+                      do: show_missing(step.blocked),
+                      else: go_to_step(step.number, step.number + 1)
+                  }
+                  disabled={@status == :sending}
+                  aria-disabled={step.blocked && "true"}
+                  aria-describedby={step.hint && "survey-step-#{step.number}-hint"}
+                  class="btn btn-primary aria-disabled:pointer-events-auto"
+                >
+                  Next
+                </button>
+                <%!-- Chromium's Enter on a radio or checkbox skips a disabled default button and clicks the next submit button, so Send isn't one. --%>
+                <button
+                  :if={step.last?}
+                  type="button"
+                  id="survey-submit"
+                  phx-click={
+                    if step.blocked,
+                      do: show_missing(step.blocked),
+                      else: JS.dispatch("submit", to: "#survey-form")
+                  }
+                  aria-disabled={(step.blocked || @status == :sending) && "true"}
+                  aria-describedby={step.hint && "survey-step-#{step.number}-hint"}
+                  class="btn btn-primary gap-2 aria-disabled:pointer-events-auto"
+                >
+                  <span :if={@status == :sending} class="loading loading-spinner loading-sm"></span>
+                  {if @status == :sending, do: "Sending…", else: "Send answers"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </.form>
     """
   end
+
+  defp step(question, count) do
+    blocked = if missing?(question), do: question
+    hint = blocked && "Answer this question to continue"
+    Map.merge(question, %{last?: question.number == count, blocked: blocked, hint: hint})
+  end
+
+  defp missing?(question), do: match?(%{required?: true, value: nil}, question)
+
+  # JS.focus/1 retries only while focus stays put, and hiding the clicked button would blur it first.
+  defp go_to_step(from, to) do
+    JS.set_attribute({"tabindex", "-1"}, to: "#survey-steps")
+    |> JS.focus(to: "#survey-steps")
+    |> JS.add_class("invisible", to: "#survey-step-#{from}")
+    |> JS.remove_class("invisible", to: "#survey-step-#{to}")
+    |> JS.focus(to: "#survey-step-#{to}-progress")
+  end
+
+  defp show_missing(%{number: number, id: id}) do
+    JS.remove_class("text-base-content/70", to: "#survey-step-#{number}-hint")
+    |> JS.add_class("text-base-content font-medium", to: "#survey-step-#{number}-hint")
+    |> JS.show(to: "#survey-#{id}-missing", display: "flex")
+    |> JS.set_attribute({"aria-describedby", "survey-#{id}-missing"}, to: "#survey-#{id}")
+    |> JS.focus(to: "#survey-#{id}")
+  end
+
+  attr :question, :map, required: true
 
   defp question(%{question: %{type: :text}} = assigns) do
     ~H"""
     <div id={"survey-#{@question.id}"}>
-      <label for={@question.input_id} class="text-base-content mb-2 block text-lg font-medium">
-        <.question_number number={@question.number} />{@question.label} <.optional_mark />
+      <label for={@question.input_id} class="mb-3 block">
+        <.question_title question={@question} />
       </label>
       <textarea
         id={@question.input_id}
@@ -315,40 +336,51 @@ defmodule VoyagerWeb.Components.SurveyComponents do
 
   defp question(%{question: %{type: :scale}} = assigns) do
     ~H"""
-    <fieldset id={"survey-#{@question.id}"}>
-      <legend class="text-base-content mb-2 text-lg font-medium">
-        <.question_number number={@question.number} />{@question.label}
-        <span :if={@question.required?} class="text-error" aria-hidden="true">*</span>
-        <.optional_mark :if={!@question.required?} />
-      </legend>
+    <fieldset id={"survey-#{@question.id}"} tabindex="-1" class="focus:outline-none">
+      <legend class="mb-3"><.question_title question={@question} /></legend>
+      <.missing_note question={@question} />
       <.segmented
         name={@question.name}
         value={@question.value}
         options={@question.choices}
         size="md"
         full_width
+        tiles
         required={@question.required?}
-        class="w-full *:min-h-10 *:h-auto *:py-2"
+        class="w-full *:min-h-11 *:h-auto *:px-1 *:py-2 *:text-base"
       />
-      <div class="text-base-content/70 mt-1.5 grid grid-cols-2 gap-4 text-sm">
-        <span>{@question.scale_labels.min}</span>
-        <span class="text-right">{@question.scale_labels.max}</span>
+      <div class="text-base-content/70 mt-2 grid grid-cols-2 gap-4 text-sm">
+        <span id={"survey_#{@question.id}-min"}>{@question.scale_labels.min}</span>
+        <span id={"survey_#{@question.id}-max"} class="text-right">
+          {@question.scale_labels.max}
+        </span>
       </div>
     </fieldset>
     """
   end
 
-  defp question(%{question: %{type: :multiple}} = assigns) do
+  defp question(assigns) do
     ~H"""
-    <fieldset id={"survey-#{@question.id}"}>
-      <legend class="font-mono tracking-label text-base-content/70 mb-1 text-sm uppercase">
-        {@question.label}
-      </legend>
-      <div class="grid grid-cols-2 gap-x-2">
+    <fieldset
+      id={"survey-#{@question.id}"}
+      tabindex="-1"
+      aria-describedby={@question[:max] && "survey-#{@question.id}-limit"}
+      class="focus:outline-none"
+    >
+      <legend class="mb-3"><.question_title question={@question} /></legend>
+      <p
+        :if={@question[:max]}
+        id={"survey-#{@question.id}-limit"}
+        class="text-base-content/70 -mt-2 mb-3 text-sm"
+      >
+        Pick up to {@question.max}
+      </p>
+      <.missing_note question={@question} />
+      <div class="rounded-box border-base-300 divide-base-300 divide-y overflow-hidden border">
         <label
           :for={choice <- @question.choices}
           for={choice.id}
-          class="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-base hover:bg-base-200"
+          class="flex cursor-pointer items-start gap-3 px-4 py-2.5 text-base has-checked:bg-primary/10 has-disabled:text-base-content/60 has-disabled:cursor-not-allowed hover:not-has-checked:not-has-disabled:bg-base-content/5"
         >
           <input
             type="checkbox"
@@ -356,65 +388,76 @@ defmodule VoyagerWeb.Components.SurveyComponents do
             name={@question.name}
             value={choice.value}
             checked={choice.checked?}
-            class="checkbox checkbox-sm checkbox-primary mt-0.5"
+            disabled={choice.disabled?}
+            class="border-base-content/60 checkbox checkbox-sm mt-0.5 shrink-0 checked:border-primary checked:bg-primary checked:text-primary-content"
           />
           <span>{choice.value}</span>
         </label>
       </div>
-      <div :if={@question.other_field} class="mt-1 flex items-start gap-3 px-2">
-        <label for={@question.other_field.id} class="mt-2 shrink-0 text-base">Other</label>
-        <.input
-          id={@question.other_field.id}
-          name={@question.other_field.name}
-          value={@question.other_field.value}
-          maxlength={@question.other_max_length}
-          placeholder="Tell us more"
-          phx-debounce="300"
-        />
-      </div>
+      <p
+        :if={@question[:max]}
+        id={"survey-#{@question.id}-picked"}
+        aria-live="polite"
+        class="text-base-content/70 mt-2 text-sm"
+      >
+        {@question.picked_note}
+      </p>
     </fieldset>
     """
   end
 
-  attr :number, :integer, required: true
+  attr :question, :map, required: true
 
-  defp question_number(assigns) do
+  defp missing_note(assigns) do
     ~H"""
-    <span class="text-base-content/50 mr-1.5 tabular-nums">{@number}.</span>
+    <p
+      :if={missing?(@question)}
+      id={"survey-#{@question.id}-missing"}
+      class="text-base-content mb-3 hidden items-center gap-2 text-sm font-medium"
+    >
+      <.icon name="icon-circle-alert" class="text-error size-4 shrink-0" />
+      Choose an answer to continue
+    </p>
     """
   end
 
-  defp optional_mark(assigns) do
+  attr :question, :map, required: true
+
+  defp question_title(assigns) do
     ~H"""
-    <span class="text-base-content/70 font-normal">(optional)</span>
+    <span class="text-base-content text-lg font-semibold">
+      <span class="text-primary mr-1 tabular-nums">{@question.number}.</span>&nbsp;{@question.label}
+      <span class="text-base-content/70 text-sm font-normal">
+        {if @question[:required?], do: "(required)", else: "(optional)"}
+      </span>
+    </span>
     """
   end
-
-  defp question_field(%{type: :heading} = question, _answers), do: question
 
   defp question_field(%{type: :scale} = question, answers) do
-    value = answers |> Survey.answer(question) |> List.first()
-    Map.merge(question, choice_fields(question, "survey[choices][#{question.id}]", [value]))
+    name = "survey[choices][#{question.id}]"
+
+    %{choices: choices} =
+      fields = choice_fields(question, name, Survey.answer(answers, question), false)
+
+    ends = %{
+      0 => "survey_#{question.id}-min",
+      (length(choices) - 1) => "survey_#{question.id}-max"
+    }
+
+    choices = Enum.with_index(choices, &Map.put(&1, :describedby, ends[&2]))
+    Map.merge(question, %{fields | choices: choices})
   end
 
-  defp question_field(%{type: :multiple, other_max_length: other_max_length} = question, answers) do
+  defp question_field(%{type: :multiple} = question, answers) do
+    picked = Survey.answer(answers, question)
+    count = length(picked)
+    full? = question.max != nil and count >= question.max
+    name = "survey[choices][#{question.id}][]"
+
     question
-    |> Map.merge(
-      choice_fields(
-        question,
-        "survey[choices][#{question.id}][]",
-        Survey.answer(answers, question)
-      )
-    )
-    |> Map.put(
-      :other_field,
-      other_max_length &&
-        %{
-          id: "survey_#{question.id}_other",
-          name: "survey[other][#{question.id}]",
-          value: Survey.other_answer(answers, question)
-        }
-    )
+    |> Map.merge(choice_fields(question, name, picked, full?))
+    |> Map.put(:picked_note, if(full?, do: "#{count} of #{question.max} picked"))
   end
 
   defp question_field(%{type: :text} = question, answers) do
@@ -425,7 +468,7 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     })
   end
 
-  defp choice_fields(question, name, picked) do
+  defp choice_fields(question, name, picked, full?) do
     %{
       name: name,
       value: List.first(picked),
@@ -433,11 +476,14 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         question.options
         |> Enum.with_index()
         |> Enum.map(fn {option, index} ->
+          checked? = option in picked
+
           %{
             id: "survey_#{question.id}-#{index}",
             value: option,
             label: option,
-            checked?: option in picked
+            checked?: checked?,
+            disabled?: full? and not checked?
           }
         end)
     }

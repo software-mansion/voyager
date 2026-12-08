@@ -48,7 +48,10 @@ defmodule VoyagerWeb.NodeInfoLiveTest do
 
       {:ok, view, _html} = live(conn, @path)
 
-      assert has_element?(view, "#sidebar-feedback")
+      assert has_element?(
+               view,
+               "#sidebar-feedback[href='https://github.com/software-mansion/voyager/issues/new/choose']"
+             )
     end
 
     test "toggles the sidebar width on the client without patching the url", %{conn: conn} do

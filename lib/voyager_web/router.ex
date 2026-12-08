@@ -25,7 +25,8 @@ defmodule VoyagerWeb.Router do
         {VoyagerWeb.Hooks.NodeSessionHook, :observe_node_session},
         {VoyagerWeb.Hooks.DemoNodeHook, :notify_stopped},
         VoyagerWeb.Hooks.OnboardingHook,
-        VoyagerWeb.Hooks.AppUpdateHook
+        VoyagerWeb.Hooks.AppUpdateHook,
+        VoyagerWeb.Hooks.SurveyHook
       ] do
       live "/", ConnectLive, :index
     end
