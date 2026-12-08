@@ -34,8 +34,8 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
           },
           %{
             match_spec_enabled: true,
-            match_spec_source: "(fun([Y]) -> true end)",
-            match_spec_syntax: :erlang,
+            match_spec_source: ";fn [y] -> true end",
+            match_spec_syntax: :elixir,
             max_events: 1
           },
           %{
@@ -106,6 +106,16 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
     end
   end
 
+  test "refuses return values while a match spec clause asks for returns itself" do
+    current = config(match_spec_attrs("fn [y] when y > 1 -> return_trace(); _ -> true end"))
+    defaults = TraceForm.defaults(current)
+
+    assert {:ok, _attrs} = TraceForm.config_attrs(defaults, current)
+
+    assert {:error, "`return_trace` must be off" <> _} =
+             TraceForm.config_attrs(%{defaults | "return_trace" => true}, current)
+  end
+
   test "refuses a match spec that is not a function" do
     for match_spec <- ["[{'_', [], []}]", "true", "function() end", 5] do
       content = %{"function" => "Date", "max_events" => 1, "match_spec" => match_spec}
@@ -127,7 +137,13 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
   end
 
   test "checks a proposed match spec's syntax before the form shows it" do
-    for match_spec <- [nil, "", "fn [y] when y > 1 -> return_trace() end", "fun(_) -> true end"] do
+    for match_spec <- [
+          nil,
+          "",
+          "fn [y] when y > 1 -> return_trace() end",
+          "fun(_) -> true end",
+          "(fn [y] -> y end) "
+        ] do
       assert TraceForm.check_match_spec(match_spec) == :ok
     end
 

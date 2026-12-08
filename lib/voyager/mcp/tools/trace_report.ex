@@ -290,7 +290,7 @@ defmodule Voyager.MCP.Tools.TraceReport do
         ),
       processes: if(config.processes == :pids, do: config.pids, else: config.processes),
       capture: config.capture,
-      return_trace: config.return_trace,
+      return_trace: Config.chosen_return_trace?(config),
       limits:
         config
         |> Map.take([:max_events, :max_rate, :max_time_ms])

@@ -51,12 +51,12 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
     assert %{"session_id" => id, "match_spec" => "fn [d] ->"} |> execute() |> error!() =~
              "`match_spec` missing terminator"
 
-    %{id: id} = configure(match_spec_attrs("(fn [d] -> d end)"))
+    %{id: id} = configure(match_spec_attrs(";fn [d] -> d end"))
 
     assert {:reply, %InputRequired{}, _frame} =
-             execute(%{"session_id" => id, "match_spec" => "(fn [d] -> d end)"})
+             execute(%{"session_id" => id, "match_spec" => ";fn [d] -> d end"})
 
-    assert %{"session_id" => id, "match_spec" => "(fn [d] -> true end)"} |> execute() |> error!() =~
+    assert %{"session_id" => id, "match_spec" => ";fn [d] -> true end"} |> execute() |> error!() =~
              "`match_spec` must be"
   end
 

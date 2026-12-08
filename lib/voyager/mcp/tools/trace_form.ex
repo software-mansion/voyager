@@ -10,6 +10,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
   @function_format ~s(`function` must look like "MyApp.Repo.insert/2", "MyApp.Repo" or ":lists.map/2")
   @pids_format ~s(`pids` must be pids separated by commas, like "<0.123.0>, <0.456.0>", or empty for all processes)
   @match_spec_format "`match_spec` must be an Elixir `fn ... end` or an Erlang `fun ... end`, or empty for none"
+  @return_trace_overridden "`return_trace` must be off while a `match_spec` clause asks for returns itself"
 
   @elixir_mfa ~r/^((?:[A-Z]\w*\.)*[A-Z]\w*)(?:\.([a-z_]\w*[?!]?))?(?:\/(\d{1,3}|_))?$/
   @erlang_mfa ~r/^:?([a-z]\w*)(?:[:.]([a-z_]\w*))?(?:\/(\d{1,3}|_))?$/
@@ -194,8 +195,9 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "max_time_ms" => content["max_time_ms"]
         })
 
-      with {:ok, _config} <-
+      with {:ok, config} <-
              attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
+           :ok <- check_return_trace(attrs["return_trace"], config),
            do: {:ok, attrs}
     end
   end
@@ -218,6 +220,12 @@ defmodule Voyager.MCP.Tools.TraceForm do
 
   defp form_field(:match_spec_source), do: :match_spec
   defp form_field(field), do: field
+
+  defp check_return_trace(chosen?, config) do
+    if chosen? and Config.match_spec_return_trace?(config),
+      do: {:error, @return_trace_overridden},
+      else: :ok
+  end
 
   defp match_spec_attrs(source, current) when is_binary(source) do
     cond do

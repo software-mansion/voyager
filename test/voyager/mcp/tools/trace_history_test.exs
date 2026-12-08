@@ -126,6 +126,12 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     refute Map.has_key?(report, "match_spec_syntax")
   end
 
+  test "reports the Return values choice, not the returns a match spec clause asks for" do
+    %{id: id} = configure(match_spec_attrs("fn [d] -> return_trace() end"))
+
+    assert %{"return_trace" => false} = history(%{"session_id" => id})
+  end
+
   test "leaves out a match spec that is turned off" do
     %{id: id} = configure(%{match_spec_source: "fn [d] -> d end", match_spec_syntax: :elixir})
 

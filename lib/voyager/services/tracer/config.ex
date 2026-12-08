@@ -142,7 +142,7 @@ defmodule Voyager.Services.Tracer.Config do
   @doc "The syntax a match spec's leading keyword names: `fn` is Elixir, `fun` is Erlang."
   @spec infer_match_spec_syntax(String.t()) :: :elixir | :erlang | nil
   def infer_match_spec_syntax(source) when is_binary(source) do
-    case Regex.run(~r/^(?:\s|[#%][^\n]*)*+(fn|fun)\b/, source, capture: :all_but_first) do
+    case Regex.run(~r/^(?:[\s(]|[#%][^\n]*)*+(fn|fun)\b/, source, capture: :all_but_first) do
       ["fn"] -> :elixir
       ["fun"] -> :erlang
       nil -> nil
