@@ -142,19 +142,30 @@ defmodule VoyagerWeb.Components.TracingComponents do
       |> Enum.reject(&is_nil/1)
       |> Enum.join(" · ")
 
-    [
+    chips = [
       {:where, "Where", "#{processes} · #{config.scope}"},
       {:capture, "Capture", capture_chip(config)},
       {:stop_after, "Stop after", limits}
     ]
+
+    case Config.match_spec_source(config) do
+      nil -> chips
+      source -> chips ++ [{:match_spec, "Match spec", source}]
+    end
   end
 
   @doc "Every parameter of `config`, the ones that differ from `previous` highlighted with their old value."
   attr :config, Config, required: true
   attr :previous, Config, default: nil
 
-  def config_table(assigns) do
-    assigns = assign(assigns, :rows, config_rows(assigns.config, assigns.previous))
+  def config_table(%{config: config} = assigns) do
+    term =
+      List.wrap(
+        config.match_spec &&
+          %{label: "As term", value: TermFormatter.inspect(config.match_spec), old: nil}
+      )
+
+    assigns = assign(assigns, :rows, config_rows(config, assigns.previous) ++ term)
 
     ~H"""
     <table class="font-mono">
@@ -166,10 +177,13 @@ defmodule VoyagerWeb.Components.TracingComponents do
           {row.label}
         </td>
         <td class="break-all py-0.5 pr-1">
-          <span :if={row.old} class="text-base-content/50 mr-1 font-normal line-through">
-            {row.old}
-          </span>
-          {row.value}
+          <%!-- whitespace-pre-wrap would draw a line break left between the tag and its value --%>
+          <span
+            :if={row.old}
+            class="text-base-content/50 mr-1 whitespace-pre-wrap font-normal line-through"
+            phx-no-format
+          >{row.old}</span>
+          <span class="whitespace-pre-wrap">{row.value}</span>
         </td>
       </tr>
     </table>
@@ -400,6 +414,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
       id="session-params"
       position="bottom"
       class="mt-1.5 flex w-fit min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1.5"
+      tip_class="max-w-xl!"
     >
       <.session_title config={@trace_session.config} />
       <span
@@ -695,7 +710,8 @@ defmodule VoyagerWeb.Components.TracingComponents do
       {"Returns", returns(config)},
       {"Max events", config.max_events && Formatters.format_integer(config.max_events)},
       {"Max rate", config.max_rate && "#{Formatters.format_integer(config.max_rate)}/s"},
-      {"Max time", config.max_time_ms && format_time_limit(config.max_time_ms)}
+      {"Max time", config.max_time_ms && format_time_limit(config.max_time_ms)},
+      {"Match spec", Config.match_spec_source(config)}
     ]
     |> Enum.map(fn {label, value} -> {label, value || "None"} end)
   end
