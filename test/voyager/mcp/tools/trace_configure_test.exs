@@ -55,6 +55,15 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
 
     assert {:reply, %InputRequired{}, _frame} =
              execute(%{"session_id" => id, "match_spec" => "(fn [d] -> d end)"})
+
+    assert %{"session_id" => id, "match_spec" => "(fn [d] -> true end)"} |> execute() |> error!() =~
+             "`match_spec` must be"
+  end
+
+  test "asks about a session that was never configured" do
+    {:ok, %{id: id}} = Tracer.create(:ui)
+
+    assert {:reply, %InputRequired{}, _frame} = execute(%{"session_id" => id})
   end
 
   test "applies the accepted match spec, and turns it off when the field is emptied" do
