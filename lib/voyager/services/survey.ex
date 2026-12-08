@@ -190,8 +190,7 @@ defmodule Voyager.Services.Survey do
 
   defp parse(%{"version" => version, "questions" => [_ | _] = items})
        when is_integer(version) and version > 0 do
-    questions =
-      items |> Enum.with_index(1) |> Enum.map(fn {item, number} -> question(item, number) end)
+    questions = Enum.with_index(items, &question(&1, &2 + 1))
 
     if Enum.all?(questions),
       do: {:ok, %{version: version, questions: questions}},
@@ -241,19 +240,14 @@ defmodule Voyager.Services.Survey do
   defp pos_integer?(value), do: is_integer(value) and value > 0
 
   defp payload(questions, answers) do
-    choices =
-      for %{type: type} = question <- questions,
-          type in [:scale, :multiple],
-          into: %{},
-          do: {question.id, answer(answers, question)}
+    {texts, choices} = Enum.split_with(questions, &(&1.type == :text))
 
-    texts =
-      for %{type: :text} = question <- questions,
-          into: %{},
-          do: {question.id, answer(answers, question)}
-
-    Map.merge(texts, %{"choices" => choices, "app" => app_info()})
+    texts
+    |> answers_by_id(answers)
+    |> Map.merge(%{"choices" => answers_by_id(choices, answers), "app" => app_info()})
   end
+
+  defp answers_by_id(questions, answers), do: Map.new(questions, &{&1.id, answer(answers, &1)})
 
   # Raw params reach here unchanged, so a tampered value may not be a map or a string.
   defp dig(%{} = map, [key | path]), do: dig(Map.get(map, key), path)

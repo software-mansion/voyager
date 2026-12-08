@@ -72,6 +72,15 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
        when event in ["submit-survey", "close-survey"],
        do: {:halt, socket}
 
+  # A click landing after the send finished or the popup closed would send the answers again.
+  defp handle_event(
+         "submit-survey",
+         _params,
+         %{assigns: %{survey_popup: popup, survey_status: status}} = socket
+       )
+       when popup not in [:open, :shown] or status == :sent,
+       do: {:halt, socket}
+
   defp handle_event("close-survey", _params, %{assigns: %{survey_status: :sent}} = socket) do
     socket
     |> assign(:survey_popup, :closed)
@@ -127,11 +136,8 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
 
   defp handle_info(:survey_nudge, socket), do: {:halt, advance(socket, "nudged")}
 
-  defp handle_info(:survey_prompt, %{assigns: %{survey: %{version: version}}} = socket) do
-    if Survey.prompt?(version),
-      do: {:halt, queue_survey(socket)},
-      else: {:halt, socket}
-  end
+  defp handle_info(:survey_prompt, %{assigns: %{survey: %{version: version}}} = socket),
+    do: {:halt, if(Survey.prompt?(version), do: queue_survey(socket), else: socket)}
 
   defp handle_info(:survey_offer, socket), do: {:halt, offer_survey(socket)}
 

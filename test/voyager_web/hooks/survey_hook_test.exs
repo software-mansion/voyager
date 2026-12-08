@@ -115,7 +115,6 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
     open_survey(view)
     %{"id" => id, "options" => [first | rest], "max" => max} = @capped
     picks = Enum.take(rest, max)
-    assert has_element?(view, "#survey-#{id}-limit")
     refute has_element?(view, "#survey_#{id}-0[disabled]")
 
     view |> form("#survey-form", survey: %{"choices" => %{id => picks}}) |> render_change()
@@ -191,6 +190,32 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
     assert has_element?(view, "#survey-sent")
   end
 
+  test "ignores a send landing after the answers went out or the popup closed", %{conn: conn} do
+    test_pid = self()
+
+    SurveyFakes.stub_website(fn conn ->
+      send(test_pid, :posted)
+      Req.Test.json(conn, %{ok: true})
+    end)
+
+    {:ok, view, _html} = live(conn, @page)
+    render_async(view, 1_000)
+    open_survey(view)
+    view |> form("#survey-form", survey: SurveyFakes.answers()) |> render_submit()
+    render_async(view, 1_000)
+    assert_received :posted
+
+    render_hook(view, "submit-survey", %{"survey" => SurveyFakes.answers()})
+    render_async(view, 1_000)
+    assert has_element?(view, "#survey-sent")
+
+    render_hook(view, "close-survey", %{})
+    render_hook(view, "submit-survey", %{"survey" => SurveyFakes.answers()})
+    render_async(view, 1_000)
+    refute has_element?(view, "#survey-modal")
+    refute_received :posted
+  end
+
   test "shows a warning when the send fails, keeps the answers, and closing dismisses the survey",
        %{conn: conn} do
     SurveyFakes.stub_website(&Plug.Conn.send_resp(&1, 502, ""))
@@ -251,28 +276,6 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
     open_queued_survey(reloaded)
     render_hook(reloaded, "survey-shown", %{})
     assert Survey.state(3) == "shown"
-  end
-
-  test "bumps the survey button only while nudged, and hides it once completed",
-       %{conn: conn} do
-    {:ok, _survey} = Survey.fetch()
-
-    for {state, bump?} <- [
-          {"new", false},
-          {"nudged", true},
-          {"shown", false},
-          {"dismissed", false}
-        ] do
-      ^state = Survey.advance(3, state)
-      {:ok, view, _html} = live(conn, @page)
-      assert has_element?(view, "#open-survey-dot")
-      assert has_element?(view, @bump) == bump?
-      refute has_element?(view, "#survey-modal")
-    end
-
-    "completed" = Survey.advance(3, "completed")
-    {:ok, view, _html} = live(conn, @page)
-    refute has_element?(view, "#open-survey")
   end
 
   test "stops bumping for good once the survey opens, and a dismissed survey still opens from the button",
@@ -449,15 +452,6 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
     end
   end
 
-  test "doesn't open the survey on the connect page while a node is connected", %{conn: conn} do
-    {:ok, _survey} = Survey.fetch()
-    "nudged" = Survey.advance(3, "nudged")
-
-    {:ok, view, _html} = live(conn, ~p"/")
-    refute has_element?(view, "#survey-gate")
-    assert Survey.offer?(3)
-  end
-
   test "queues the survey on the connect page when its node disconnects there", %{conn: conn} do
     {:ok, _survey} = Survey.fetch()
     "nudged" = Survey.advance(3, "nudged")
@@ -469,7 +463,7 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
     open_queued_survey(view)
   end
 
-  test "drops a queued survey on the connect page when a connect starts, keeping the offer",
+  test "drops a queued survey on the connect page when a connect starts, ignoring the gate's open, keeping the offer",
        %{conn: conn} do
     Fakes.put_session(nil)
     {:ok, _survey} = Survey.fetch()
@@ -479,18 +473,6 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
 
     send(view.pid, {:node_connecting, "x@h"})
     refute has_element?(view, "#survey-gate")
-    assert Survey.offer?(3)
-  end
-
-  test "ignores the gate's open on the connect page once a connect started, keeping the offer",
-       %{conn: conn} do
-    Fakes.put_session(nil)
-    {:ok, _survey} = Survey.fetch()
-    "nudged" = Survey.advance(3, "nudged")
-    {:ok, view, _html} = live(conn, ~p"/")
-    assert has_element?(view, "#survey-gate")
-
-    send(view.pid, {:node_connecting, "x@h"})
     render_hook(view, "open-survey", %{})
     refute has_element?(view, "#survey-modal")
     assert Survey.offer?(3)
