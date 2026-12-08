@@ -7,9 +7,11 @@ defmodule VoyagerWeb.TracingSessionsLive do
 
   use VoyagerWeb, :live_view
 
+  alias Phoenix.LiveView.AsyncResult
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Config
+  alias Voyager.Services.Tracer.Overview
   alias Voyager.Services.Tracer.Session
   alias Voyager.Services.Tracer.Writer
   alias VoyagerWeb.Components.TracingBrowserComponents
@@ -45,6 +47,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
       |> assign(:extra_selected, nil)
       |> assign(:selected_id, nil)
       |> assign(:selected_param, nil)
+      |> assign(:overview, AsyncResult.ok(nil))
       |> assign(:used_bytes, 0)
       |> assign(:storage_limit_mb, Tracer.storage_limit_mb())
       |> assign(:now, DateTime.utc_now())
@@ -100,7 +103,8 @@ defmodule VoyagerWeb.TracingSessionsLive do
         history_empty?: map_size(assigns.history_by_id) == 0,
         displayed_count: displayed_count(assigns),
         hidden_count: hidden_count(assigns),
-        runtime_seconds: item_runtime_seconds(selected, assigns.now)
+        runtime_seconds: item_runtime_seconds(selected, assigns.overview.result, assigns.now),
+        retrying_overview?: retrying_overview?(assigns.overview)
       )
 
     ~H"""
@@ -206,6 +210,39 @@ defmodule VoyagerWeb.TracingSessionsLive do
         <TracingBrowserComponents.idle_overview_state :if={
           @selected_item != nil and @selected_item.started_at == nil
         } />
+        <div
+          :if={@overview.failed}
+          id="overview-error"
+          role="alert"
+          class="alert alert-error flex-none"
+        >
+          <.icon name="icon-circle-alert" class="text-error size-5" />
+          <span>Could not load session overview.</span>
+          <span :if={@retrying_overview?} id="overview-retrying">Retrying…</span>
+          <button
+            :if={!@retrying_overview?}
+            type="button"
+            id="retry-overview"
+            phx-click="retry-overview"
+            class="btn btn-sm"
+          >
+            Retry
+          </button>
+        </div>
+        <.async_result
+          :let={overview}
+          :if={@selected_item != nil and @selected_item.started_at != nil}
+          assign={@overview}
+        >
+          <:loading>
+            <.loading_state id="overview-loading" message="Loading session overview…" />
+          </:loading>
+          <TracingBrowserComponents.overview_charts
+            :if={overview}
+            item={@selected_item}
+            overview={overview}
+          />
+        </.async_result>
       </section>
 
       <.browser_confirm_modal
@@ -403,6 +440,12 @@ defmodule VoyagerWeb.TracingSessionsLive do
     end
   end
 
+  def handle_event("retry-overview", _params, socket) do
+    socket
+    |> fetch_overview()
+    |> noreply()
+  end
+
   def handle_event("cancel-confirm", _params, socket) do
     socket
     |> assign(:confirm, nil)
@@ -438,6 +481,24 @@ defmodule VoyagerWeb.TracingSessionsLive do
     |> assign(:loaded?, true)
     |> reload_history()
     |> put_flash(:error, format_error(:exit))
+    |> noreply()
+  end
+
+  # cancel_async/2 keeps the task's ref, so its result still arrives once nothing is loading.
+  def handle_async(:overview, _result, %{assigns: %{overview: %{loading: nil}}} = socket),
+    do: {:noreply, socket}
+
+  def handle_async(:overview, result, socket) do
+    overview =
+      case result do
+        {:ok, {:ok, data}} -> AsyncResult.ok(data)
+        {:ok, {:error, :not_found}} -> AsyncResult.failed(socket.assigns.overview, :not_found)
+        {:exit, reason} -> AsyncResult.failed(socket.assigns.overview, reason)
+      end
+
+    socket
+    |> assign(:overview, overview)
+    |> schedule_tick()
     |> noreply()
   end
 
@@ -549,6 +610,7 @@ defmodule VoyagerWeb.TracingSessionsLive do
     socket
     |> assign(:tick_scheduled?, false)
     |> assign(:now, DateTime.utc_now())
+    |> refresh_overview()
     |> schedule_tick()
     |> noreply()
   end
@@ -633,11 +695,23 @@ defmodule VoyagerWeb.TracingSessionsLive do
        when socket.assigns.selected_id == prev_id and prev_id != next_id,
        do: update_selected_tile(socket, next_id)
 
-  defp adjust_selection_after_active_change(socket, %Session{id: prev_id}, nil)
-       when socket.assigns.selected_id == prev_id do
-    if Map.has_key?(socket.assigns.history_by_id, prev_id),
-      do: socket,
-      else: resolve_selection(socket)
+  defp adjust_selection_after_active_change(socket, prev, nil) do
+    %{selected_id: selected_id, history_by_id: by_id} = socket.assigns
+    closed_selected? = match?(%Session{id: ^selected_id}, prev)
+
+    socket =
+      if closed_selected? and Map.has_key?(by_id, selected_id),
+        do: socket,
+        else: resolve_selection(socket)
+
+    # A Tracer restart closes a running session with its live overview shown, or fails a fetch.
+    stale? =
+      (closed_selected? and prev.status == :running) or
+        not match?(%{loading: nil, failed: nil}, socket.assigns.overview)
+
+    if stale? and socket.assigns.selected_id == selected_id,
+      do: fetch_overview(socket),
+      else: socket
   end
 
   defp adjust_selection_after_active_change(socket, _prev, _next), do: resolve_selection(socket)
@@ -653,12 +727,17 @@ defmodule VoyagerWeb.TracingSessionsLive do
          %{assigns: %{active_session: %Session{id: id}}} = socket,
          %Session{id: id} = session
        ) do
-    socket
-    |> assign(:active_session, session)
-    |> assign(:queued_active, nil)
-    |> assign(:used_bytes, TraceSessionQueries.bytes_except(0))
-    |> drop_stale_confirm(session)
-    |> schedule_tick()
+    socket =
+      socket
+      |> assign(:active_session, session)
+      |> assign(:queued_active, nil)
+      |> assign(:used_bytes, TraceSessionQueries.bytes_except(0))
+      |> drop_stale_confirm(session)
+      |> schedule_tick()
+
+    if socket.assigns.selected_id == session.id,
+      do: fetch_overview(socket),
+      else: socket
   end
 
   # The view missed this session's activation, so history may still list its row.
@@ -684,12 +763,14 @@ defmodule VoyagerWeb.TracingSessionsLive do
     assign(socket, :flush_scheduled?, true)
   end
 
-  defp schedule_tick(
-         %{assigns: %{tick_scheduled?: false, active_session: %Session{status: :running}}} =
-           socket
-       ) do
-    Process.send_after(self(), :tick, @tick_ms)
-    assign(socket, :tick_scheduled?, true)
+  defp schedule_tick(%{assigns: %{tick_scheduled?: false} = assigns} = socket) do
+    if match?(%Session{status: :running}, assigns.active_session) or
+         retrying_overview?(assigns.overview) do
+      Process.send_after(self(), :tick, @tick_ms)
+      assign(socket, :tick_scheduled?, true)
+    else
+      socket
+    end
   end
 
   defp schedule_tick(socket), do: socket
@@ -845,12 +926,50 @@ defmodule VoyagerWeb.TracingSessionsLive do
     Enum.reduce([prev_id, next_id], socket, fn id, acc ->
       if row = by_id[id], do: stream_insert(acc, :history, row), else: acc
     end)
+    |> assign(:overview, AsyncResult.ok(nil))
+    |> fetch_overview()
   end
 
   defp drop_selected_item_confirm(%{assigns: %{confirm: {_kind, _item}}} = socket),
     do: assign(socket, :confirm, nil)
 
   defp drop_selected_item_confirm(socket), do: socket
+
+  defp fetch_overview(socket) do
+    case selected_item(socket.assigns) do
+      %{started_at: %DateTime{}, id: id} ->
+        socket
+        |> cancel_async(:overview)
+        |> assign(:overview, loading_overview(socket.assigns.overview))
+        |> start_async(:overview, fn -> Tracer.overview(id) end)
+
+      _none_or_not_started ->
+        socket
+        |> cancel_async(:overview)
+        |> assign(:overview, AsyncResult.ok(nil))
+    end
+  end
+
+  # AsyncResult.loading/1 resets `failed`, which would hide the error on every retry.
+  defp loading_overview(%AsyncResult{result: %{}} = overview), do: %{overview | loading: true}
+
+  defp loading_overview(%AsyncResult{failed: failed}),
+    do: %AsyncResult{loading: true, failed: failed}
+
+  defp refresh_overview(%{assigns: %{overview: %{loading: nil} = overview} = assigns} = socket) do
+    selected_running? =
+      match?(%{selected_id: id, active_session: %Session{id: id, status: :running}}, assigns)
+
+    if selected_running? or retrying_overview?(overview),
+      do: fetch_overview(socket),
+      else: socket
+  end
+
+  defp refresh_overview(socket), do: socket
+
+  # Writer.flush/0 behind a backlog outlasts its call timeout; the fetch works once it drains.
+  defp retrying_overview?(%AsyncResult{failed: {:timeout, _call}}), do: true
+  defp retrying_overview?(_overview), do: false
 
   defp default_selected_id(%Session{id: id}, _by_id), do: id
 
@@ -869,26 +988,32 @@ defmodule VoyagerWeb.TracingSessionsLive do
   defp selected_item(%{selected_id: id, extra_selected: %{id: id} = extra}), do: extra
   defp selected_item(_assigns), do: nil
 
-  defp item_runtime_seconds(%Session{status: :running, run_started_at: %DateTime{} = at}, now),
-    do: max(DateTime.diff(now, at, :second), 0)
-
-  # interrupt_running/0 stamps stopped_at at boot, so an interrupted span includes the downtime.
-  defp item_runtime_seconds(%{stop_reason: :interrupted}, _now), do: nil
+  defp item_runtime_seconds(_item, %{runs: [_ | _] = runs}, _now) do
+    if Enum.any?(runs, &Overview.unbounded?/1),
+      do: nil,
+      else: runs |> Enum.sum_by(& &1.duration_ms) |> div(1_000)
+  end
 
   defp item_runtime_seconds(
-         %Session{run_started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
-         _now
-       ),
-       do: max(DateTime.diff(to, from, :second), 0)
+         %Session{status: :running, runs: runs, run_started_at: %DateTime{} = at},
+         _overview,
+         now
+       )
+       when runs <= 1,
+       do: max(DateTime.diff(now, at, :second), 0)
+
+  # interrupt_running/0 stamps stopped_at at boot, so an interrupted span includes the downtime.
+  defp item_runtime_seconds(%{stop_reason: :interrupted}, _overview, _now), do: nil
 
   defp item_runtime_seconds(
          %{runs: runs, started_at: %DateTime{} = from, stopped_at: %DateTime{} = to},
+         _overview,
          _now
        )
        when runs <= 1,
        do: max(DateTime.diff(to, from, :second), 0)
 
-  defp item_runtime_seconds(_item, _now), do: nil
+  defp item_runtime_seconds(_item, _overview, _now), do: nil
 
   defp displayed_count(assigns) do
     assigns.shown_history_count + if(assigns.active_session, do: 1, else: 0)

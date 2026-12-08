@@ -272,6 +272,14 @@ defmodule Voyager.Services.Tracer.Overview do
   defp segment_buckets({start_us, end_us}, bucket_us),
     do: max(div(end_us - start_us + bucket_us - 1, bucket_us), 1)
 
+  @doc """
+  True for a run cut off by a restart that captured nothing: it has no stop entry and no last
+  trace, so its `duration_ms` of 0 is unknown, not measured.
+  """
+  @spec unbounded?(run()) :: boolean()
+  def unbounded?(%{stopped_at: nil, traces: 0, reason: reason}), do: reason != :running
+  def unbounded?(_run), do: false
+
   @doc "Pairs each `:trace` entry with the `index` of the run its `seq` falls into."
   @spec trace_timestamps([run()], [Entry.t()]) :: [{pos_integer(), integer()}]
   def trace_timestamps(runs, entries) do

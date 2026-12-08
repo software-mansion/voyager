@@ -47,4 +47,12 @@ defmodule Voyager.Services.Tracer.SummaryTest do
     assert summary.processes[:busy] == {:worker, 2}
     assert summary.processes[:late] == {:worker, 2}
   end
+
+  test "capped?/1 is false until a map could be what a full one was cut down to" do
+    kept = div(Summary.max_keys(), 2)
+    summary = Summary.add(%Summary{}, Enum.map(1..kept, &call/1))
+
+    refute Summary.capped?(summary.processes)
+    assert Summary.capped?(Summary.add(summary, [call(:one_more)]).processes)
+  end
 end
