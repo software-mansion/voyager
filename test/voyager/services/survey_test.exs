@@ -10,6 +10,12 @@ defmodule Voyager.Services.SurveyTest do
   alias Voyager.Telemetry
   alias Voyager.Telemetry.InstallId
 
+  [scale, capped, single, text] = SurveyFakes.survey_json()["questions"]
+  @scale scale
+  @capped capped
+  @single single
+  @text text
+
   setup do: reset_cached_setting({Survey, :survey})
 
   test "fetches the website's survey and caches it" do
@@ -19,45 +25,45 @@ defmodule Voyager.Services.SurveyTest do
 
     assert {:ok, survey} = Survey.fetch()
 
-    assert [
-             enjoyment,
-             %{type: :multiple, id: "connect_targets", number: 2, max: 3},
-             %{type: :multiple, id: "blockers", number: 3, max: 2},
-             %{type: :multiple, id: "missing_features", number: 4, max: 3},
-             %{type: :text, id: "feedback", number: 5, max_length: 2000}
-           ] = survey.questions
-
-    assert enjoyment == %{
-             type: :scale,
-             id: "enjoyment",
-             number: 1,
-             label: "How much did you enjoy using Voyager?",
-             options: ~w(1 2 3 4 5),
-             scale_labels: %{min: "Not at all", max: "A lot"},
-             required?: true
-           }
+    assert survey.questions == [
+             %{
+               type: :scale,
+               id: @scale["id"],
+               number: 1,
+               label: @scale["label"],
+               options: @scale["options"],
+               low_label: @scale["lowLabel"],
+               high_label: @scale["highLabel"],
+               required?: true
+             },
+             multiple(@capped, 2),
+             multiple(@single, 3),
+             %{
+               type: :text,
+               id: @text["id"],
+               number: 4,
+               label: @text["label"],
+               max_length: @text["maxLength"]
+             }
+           ]
 
     assert survey.version == 3
     assert Survey.cached() == survey
   end
 
   test "rejects a survey it cannot render, and a failed reply" do
-    [enjoyment, _connect_targets, blockers, _missing_features, feedback] =
-      SurveyFakes.survey_json()["questions"]
-
     for questions <- [
           [],
-          [%{enjoyment | "type" => "date"}],
-          [%{enjoyment | "type" => "single"}],
-          [%{"type" => "group", "label" => "Group", "hint" => "Hint", "questions" => [blockers]}],
-          [%{enjoyment | "id" => "../enjoyment"}],
-          [%{enjoyment | "id" => "enjoyment\n"}],
-          [%{enjoyment | "options" => [1, 2]}],
-          [Map.delete(enjoyment, "lowLabel")],
-          [%{blockers | "max" => 0}],
-          [%{blockers | "max" => "2"}],
-          [%{feedback | "maxLength" => "2000"}],
-          ["enjoyment"]
+          [%{@scale | "type" => "date"}],
+          [%{@scale | "id" => "../" <> @scale["id"]}],
+          [%{@scale | "id" => @scale["id"] <> "\n"}],
+          [%{@scale | "options" => [1, 2]}],
+          [Map.delete(@scale, "lowLabel")],
+          [Map.delete(@capped, "max")],
+          [%{@capped | "max" => 0}],
+          [%{@capped | "max" => to_string(@capped["max"])}],
+          [%{@text | "maxLength" => to_string(@text["maxLength"])}],
+          [@scale["id"]]
         ] do
       Req.Test.stub(Survey, &Req.Test.json(&1, %{"version" => 2, "questions" => questions}))
       assert Survey.fetch() == {:error, :invalid_survey}
@@ -92,35 +98,34 @@ defmodule Voyager.Services.SurveyTest do
 
     Req.Test.stub(Survey, &Plug.Conn.send_resp(&1, 502, ""))
 
-    assert Survey.submit(survey, %{"choices" => %{"enjoyment" => "4"}}) ==
-             {:error, {:http_status, 502}}
+    assert Survey.submit(survey, SurveyFakes.answers()) == {:error, {:http_status, 502}}
 
     Req.Test.stub(Survey, &Plug.Conn.send_resp(&1, 200, "<html>Log in to Wi-Fi</html>"))
 
-    assert Survey.submit(survey, %{"choices" => %{"enjoyment" => "4"}}) ==
-             {:error, {:http_status, 200}}
+    assert Survey.submit(survey, SurveyFakes.answers()) == {:error, {:http_status, 200}}
 
     assert Survey.state(3) == "new"
 
     stub_website_capturing()
 
-    answers = %{
-      "choices" => %{"enjoyment" => "4", "blockers" => ["Slow on my nodes"]},
-      "feedback" => "Nice"
-    }
+    [pick | _rest] = @capped["options"]
+
+    answers =
+      SurveyFakes.answers()
+      |> put_in(["choices", @capped["id"]], [pick])
+      |> Map.put(@text["id"], "Nice")
 
     assert :ok = Survey.submit(survey, answers)
     assert_receive {:posted, payload}
 
     assert payload["choices"] == %{
-             "enjoyment" => ["4"],
-             "connect_targets" => [],
-             "blockers" => ["Slow on my nodes"],
-             "missing_features" => []
+             @scale["id"] => [SurveyFakes.answers()["choices"][@scale["id"]]],
+             @capped["id"] => [pick],
+             @single["id"] => []
            }
 
-    assert payload |> Map.keys() |> Enum.sort() == ~w(app choices feedback)
-    assert payload["feedback"] == "Nice"
+    assert payload |> Map.keys() |> Enum.sort() == Enum.sort(["app", "choices", @text["id"]])
+    assert payload[@text["id"]] == "Nice"
     assert payload["app"]["version"] == Voyager.version()
     assert Survey.state(3) == "completed"
     assert Survey.state(4) == "new"
@@ -131,24 +136,45 @@ defmodule Voyager.Services.SurveyTest do
     {:ok, survey} = Survey.fetch()
     stub_website_capturing()
 
+    [pick | _rest] = @capped["options"]
+
     answers = %{
-      "choices" => %{"enjoyment" => %{"0" => "4"}, "blockers" => ["Slow on my nodes", 7]},
-      "other" => "Tracing",
-      "feedback" => ["Nice"]
+      "choices" => %{@scale["id"] => %{"0" => "3"}, @capped["id"] => [pick, 7]},
+      "other" => "Hiking",
+      @text["id"] => ["Nice"]
     }
 
     assert :ok = Survey.submit(survey, answers)
     assert_receive {:posted, payload}
 
     assert payload["choices"] == %{
-             "enjoyment" => [],
-             "connect_targets" => [],
-             "blockers" => ["Slow on my nodes"],
-             "missing_features" => []
+             @scale["id"] => [],
+             @capped["id"] => [pick],
+             @single["id"] => []
            }
 
     refute Map.has_key?(payload, "other")
-    assert payload["feedback"] == ""
+    assert payload[@text["id"]] == ""
+  end
+
+  test "returns a failed send's transport error and keeps the state" do
+    SurveyFakes.stub_website()
+    {:ok, survey} = Survey.fetch()
+    Req.Test.stub(Survey, &Req.Test.transport_error(&1, :econnrefused))
+
+    assert {:error, %Req.TransportError{reason: :econnrefused}} =
+             Survey.submit(survey, SurveyFakes.answers())
+
+    assert Survey.state(3) == "new"
+  end
+
+  test "keeps the stored state when saving a new one fails" do
+    :error = Application.fetch_env(:voyager, :survey)
+    Application.put_env(:voyager, :survey, %{version: 3, state: "nudged"})
+    on_exit(fn -> Application.delete_env(:voyager, :survey) end)
+
+    assert Survey.advance(3, "shown") == "nudged"
+    assert Survey.state(3) == "nudged"
   end
 
   test "sends the install id only while telemetry is enabled" do
@@ -157,7 +183,7 @@ defmodule Voyager.Services.SurveyTest do
     SurveyFakes.stub_website()
     {:ok, survey} = Survey.fetch()
     stub_website_capturing()
-    answers = %{"choices" => %{"enjoyment" => "4"}}
+    answers = SurveyFakes.answers()
 
     assert Telemetry.enabled?()
     assert :ok = Survey.submit(survey, answers)
@@ -172,7 +198,7 @@ defmodule Voyager.Services.SurveyTest do
   test "bumps only while nudged, shows a dot until completed, then nothing" do
     assert Survey.nudge("new") == :dot
     assert Survey.nudge("nudged") == :bump
-    assert Survey.nudge("prompted") == :dot
+    assert Survey.nudge("shown") == :dot
     assert Survey.nudge("dismissed") == :dot
     assert Survey.nudge("completed") == :none
   end
@@ -186,7 +212,7 @@ defmodule Voyager.Services.SurveyTest do
     assert Survey.prompt?(3)
     assert Survey.offer?(3)
 
-    "prompted" = Survey.advance(3, "prompted")
+    "shown" = Survey.advance(3, "shown")
     refute Survey.prompt?(3)
     assert Survey.offer?(3)
 
@@ -197,21 +223,13 @@ defmodule Voyager.Services.SurveyTest do
   test "caps picks at each question's max, keeping the previous ones first" do
     SurveyFakes.stub_website()
     {:ok, survey} = Survey.fetch()
-    previous = %{"choices" => %{"blockers" => ["Slow on my nodes", "License or price"]}}
+    %{"id" => id, "options" => [first | rest], "max" => max} = @capped
+    picks = Enum.take(rest, max)
+    previous = %{"choices" => %{id => picks}}
+    answers = put_in(SurveyFakes.answers(), ["choices", id], [first | picks])
 
-    answers = %{
-      "choices" => %{
-        "enjoyment" => "4",
-        "blockers" => ["Connecting to my nodes", "Slow on my nodes", "License or price"]
-      }
-    }
-
-    assert Survey.cap_picks(survey, answers, previous) == %{
-             "choices" => %{
-               "enjoyment" => "4",
-               "blockers" => ["Slow on my nodes", "License or price"]
-             }
-           }
+    assert Survey.cap_picks(survey, answers, previous) ==
+             put_in(SurveyFakes.answers(), ["choices", id], picks)
 
     assert Survey.cap_picks(survey, previous, %{}) == previous
     assert Survey.cap_picks(survey, %{"choices" => "tampered"}, %{}) == %{"choices" => "tampered"}
@@ -222,11 +240,11 @@ defmodule Voyager.Services.SurveyTest do
     assert Survey.advance(2, "nudged") == "nudged"
     assert Survey.advance(2, "new") == "nudged"
     assert Survey.advance(2, "dismissed") == "dismissed"
-    assert Survey.advance(2, "prompted") == "dismissed"
+    assert Survey.advance(2, "shown") == "dismissed"
     assert Survey.state(2) == "dismissed"
 
     assert Survey.state(3) == "new"
-    assert Survey.advance(3, "prompted") == "prompted"
+    assert Survey.advance(3, "shown") == "shown"
     assert Survey.state(2) == "new"
   end
 
@@ -235,6 +253,17 @@ defmodule Voyager.Services.SurveyTest do
       {:ok, _setting} = Settings.put(:survey, value)
       assert Survey.state(2) == "new"
     end
+  end
+
+  defp multiple(question, number) do
+    %{
+      type: :multiple,
+      id: question["id"],
+      number: number,
+      label: question["label"],
+      options: question["options"],
+      max: question["max"]
+    }
   end
 
   defp stub_website_capturing do

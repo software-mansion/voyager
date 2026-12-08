@@ -43,15 +43,12 @@ defmodule VoyagerWeb.NodeInfoLiveTest do
       assert has_element?(view, "#node-status-label", "Connected via SSH")
     end
 
-    test "shows the feedback link", %{conn: conn} do
+    test "shows the feedback button", %{conn: conn} do
       stub_erpc(Fakes.node_data())
 
       {:ok, view, _html} = live(conn, @path)
 
-      assert has_element?(
-               view,
-               "#sidebar-feedback[href='https://github.com/software-mansion/voyager/issues/new/choose']"
-             )
+      assert has_element?(view, "#sidebar-feedback[data-tooltip-show-when='sidebar-compact']")
     end
 
     test "toggles the sidebar width on the client without patching the url", %{conn: conn} do

@@ -35,11 +35,7 @@ defmodule VoyagerWeb.Components.Shell do
             tracing_running?={match?(%Tracer.Session{status: :running}, @tracing_session)}
           />
 
-          <main
-            id="main-content"
-            tabindex="-1"
-            class="min-w-lg relative flex-1 overflow-y-auto focus:outline-none"
-          >
+          <main class="min-w-lg relative flex-1 overflow-y-auto">
             {render_slot(@inner_block)}
           </main>
         </div>
@@ -192,26 +188,27 @@ defmodule VoyagerWeb.Components.Shell do
     """
   end
 
-  @feedback_url "https://github.com/software-mansion/voyager/issues/new/choose"
+  attr :on_open, :string, required: true
 
-  defp feedback_link(assigns) do
-    assigns = assign(assigns, :feedback_url, @feedback_url)
-
+  defp feedback_button(assigns) do
     ~H"""
-    <.tooltip id="sidebar-feedback-tip" position="top" class="w-full">
-      <a
-        id="sidebar-feedback"
-        href={@feedback_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Feedback"
-        class="sidebar-nav-row text-base-content/70 flex w-full items-center justify-start gap-2 rounded-md px-2 py-1.5 hover:text-base-content"
-      >
-        <.icon name="icon-message-square-share" class="toolbar-icon shrink-0" />
-        <span class="sidebar-label font-mono truncate text-xs">Feedback</span>
-      </a>
-      <:content>Share your feedback with us here!</:content>
-    </.tooltip>
+    <button
+      type="button"
+      id="sidebar-feedback"
+      phx-click={JS.push_focus() |> JS.push(@on_open)}
+      aria-label="Feedback"
+      aria-haspopup="dialog"
+      phx-hook="Tooltip"
+      data-tooltip-target="#sidebar-feedback-tip"
+      data-tooltip-position="right"
+      data-tooltip-interactive="false"
+      data-tooltip-show-when="sidebar-compact"
+      class="sidebar-nav-row text-base-content/70 flex w-full cursor-pointer items-center justify-start gap-2 rounded-md px-2 py-1.5 hover:text-base-content"
+    >
+      <.icon name="icon-message-square-share" class="toolbar-icon shrink-0" />
+      <span class="sidebar-label font-mono truncate text-xs">Feedback</span>
+    </button>
+    <.tooltip_portal id="sidebar-feedback">Feedback</.tooltip_portal>
     """
   end
 
@@ -376,7 +373,7 @@ defmodule VoyagerWeb.Components.Shell do
       </ul>
 
       <div class="mb-2.5 flex flex-none flex-col p-3 pb-0">
-        <.feedback_link />
+        <.feedback_button on_open="open-feedback" />
       </div>
 
       <div class="border-base-content/10 border-t mx-[length:var(--sidebar-compact-pad)]"></div>

@@ -3,7 +3,10 @@ defmodule Voyager.SurveyFakes do
 
   alias Voyager.Services.Survey
 
-  @doc "The survey as the website's `GET /api/survey` serves it."
+  @doc """
+  A made-up survey in the website's `GET /api/survey` shape, so tests don't depend on the real
+  questions: a required scale, a multiple capped at 2, one capped at 1, and a text.
+  """
   @spec survey_json() :: map()
   def survey_json do
     %{
@@ -11,67 +14,40 @@ defmodule Voyager.SurveyFakes do
       "questions" => [
         %{
           "type" => "scale",
-          "id" => "enjoyment",
-          "label" => "How much did you enjoy using Voyager?",
+          "id" => "trip",
+          "label" => "How was your trip?",
           "required" => true,
-          "options" => ["1", "2", "3", "4", "5"],
-          "lowLabel" => "Not at all",
-          "highLabel" => "A lot"
+          "options" => ["1", "2", "3", "4"],
+          "lowLabel" => "Bumpy",
+          "highLabel" => "Smooth"
         },
         %{
           "type" => "multiple",
-          "id" => "connect_targets",
-          "label" => "Where do you plan to connect Voyager?",
-          "max" => 3,
-          "options" => [
-            "A node on my machine",
-            "A server over SSH",
-            "Docker / Docker Compose",
-            "Kubernetes",
-            "Fly.io",
-            "Gigalixir",
-            "AWS",
-            "Google Cloud",
-            "Azure",
-            "Render / Heroku"
-          ]
-        },
-        %{
-          "type" => "multiple",
-          "id" => "blockers",
-          "label" => "What keeps you from using Voyager more?",
+          "id" => "snacks",
+          "label" => "Which snacks did you pack?",
           "max" => 2,
-          "options" => [
-            "Connecting to my nodes",
-            "Slow on my nodes",
-            "My current tool is enough",
-            "License or price",
-            "I rarely need to inspect a node"
-          ]
+          "options" => ["Apples", "Crackers", "Dried mango", "Pretzels"]
         },
         %{
           "type" => "multiple",
-          "id" => "missing_features",
-          "label" => "What features are you missing the most?",
-          "max" => 3,
-          "options" => [
-            "Logs",
-            "Cluster view",
-            "Runtime charts",
-            "Sockets & ports",
-            "Memory allocators",
-            "Windows build"
-          ]
+          "id" => "pets",
+          "label" => "Who came along?",
+          "max" => 1,
+          "options" => ["A cat", "A dog", "A parrot"]
         },
         %{
           "type" => "text",
-          "id" => "feedback",
-          "label" => "Anything else you'd like to tell us?",
-          "maxLength" => 2000
+          "id" => "notes",
+          "label" => "Any notes from the road?",
+          "maxLength" => 300
         }
       ]
     }
   end
+
+  @doc "Answers `survey_json/0`'s required scale with its third option, and nothing else."
+  @spec answers() :: map()
+  def answers, do: %{"choices" => %{"trip" => "3"}}
 
   @doc "Serves `survey_json/0` on GET and answers POSTs with `post`."
   @spec stub_website((Plug.Conn.t() -> Plug.Conn.t())) :: :ok
@@ -80,5 +56,20 @@ defmodule Voyager.SurveyFakes do
       %{method: "GET"} = conn -> Req.Test.json(conn, survey_json())
       conn -> post.(conn)
     end)
+  end
+
+  @doc """
+  Holds each request until the test sends `:reply` to the stub, then answers with `reply`.
+
+  Sends `{:held, stub_pid}` to the calling process as the request arrives.
+  """
+  @spec hold((Plug.Conn.t() -> Plug.Conn.t())) :: (Plug.Conn.t() -> Plug.Conn.t())
+  def hold(reply) do
+    test_pid = self()
+
+    fn conn ->
+      send(test_pid, {:held, self()})
+      receive do: (:reply -> reply.(conn))
+    end
   end
 end

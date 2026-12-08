@@ -17,31 +17,19 @@ defmodule VoyagerWeb.Layouts do
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
   def connect(assigns) do
-    # The startup update check can open its popup at launch too: whichever reached the screen first stays.
-    survey_shown? = assigns[:survey_shown?] == true
-
-    assigns =
-      assign(assigns,
-        show_survey?:
-          assigns[:survey_open?] == true and
-            (survey_shown? or not app_update_popup?(assigns[:app_update])),
-        show_update?: !assigns[:show_onboarding?] and not survey_shown?
-      )
+    assigns = assign_popups(assigns)
 
     ~H"""
     {@inner_content}
     <.flash_group flash={@flash} />
     <.onboarding_modal show={assigns[:show_onboarding?]} />
     <.app_update_modal :if={@show_update?} update={assigns[:app_update]} />
-    <SurveyComponents.survey_modal
-      :if={@show_survey?}
+    <.survey_popup
+      show={@show_survey?}
+      queued={@survey_popup == :queued}
       survey={@survey}
       form={@survey_form}
       status={@survey_status}
-      on_change="validate-survey"
-      on_submit="submit-survey"
-      on_close="close-survey"
-      on_shown="survey-shown"
       return_focus="#connect-title"
     />
     """
@@ -69,6 +57,8 @@ defmodule VoyagerWeb.Layouts do
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
   def app(assigns) do
+    assigns = assign_popups(assigns)
+
     ~H"""
     <.flash_group flash={@flash} />
     <VoyagerWeb.Components.Shell.shell
@@ -76,23 +66,62 @@ defmodule VoyagerWeb.Layouts do
       session={@session}
       mcp_agents={assigns[:mcp_agents]}
       tracing_session={assigns[:tracing_session]}
-      survey_nudge={assigns[:survey_nudge]}
+      survey_nudge={@survey_nudge}
     >
       {@inner_content}
     </VoyagerWeb.Components.Shell.shell>
-    <SurveyComponents.survey_modal
-      :if={assigns[:survey_open?]}
+    <SurveyComponents.feedback_modal
+      :if={@feedback_open?}
+      survey?={@survey != nil}
+      on_survey="open-survey"
+      on_close="close-feedback"
+    />
+    <.survey_popup
+      show={@show_survey?}
+      queued={@survey_popup == :queued}
       survey={@survey}
       form={@survey_form}
       status={@survey_status}
+      return_focus="#sidebar-feedback"
+    />
+    <.onboarding_modal show={assigns[:show_onboarding?]} />
+    <.app_update_modal :if={@show_update?} update={assigns[:app_update]} />
+    """
+  end
+
+  attr :show, :boolean, required: true
+  attr :queued, :boolean, required: true
+  attr :survey, :map, default: nil
+  attr :form, Phoenix.HTML.Form, required: true
+  attr :status, :atom, required: true
+  attr :return_focus, :string, required: true
+
+  defp survey_popup(assigns) do
+    ~H"""
+    <SurveyComponents.survey_gate :if={@queued} on_open="open-survey" />
+    <SurveyComponents.survey_modal
+      :if={@show}
+      survey={@survey}
+      form={@form}
+      status={@status}
       on_change="validate-survey"
       on_submit="submit-survey"
       on_close="close-survey"
       on_shown="survey-shown"
+      return_focus={@return_focus}
     />
-    <.onboarding_modal show={assigns[:show_onboarding?]} />
-    <.app_update_modal :if={!assigns[:show_onboarding?]} update={assigns[:app_update]} />
     """
+  end
+
+  # An update popup and the survey can open over each other; whichever reached the screen first stays.
+  defp assign_popups(assigns) do
+    popup = assigns[:survey_popup]
+
+    assign(assigns,
+      show_survey?:
+        popup == :shown or (popup == :open and not app_update_popup?(assigns[:app_update])),
+      show_update?: !assigns[:show_onboarding?] and popup != :shown and !assigns[:feedback_open?]
+    )
   end
 
   @doc """

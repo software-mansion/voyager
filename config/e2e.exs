@@ -14,6 +14,7 @@ config :voyager, :distribution_suffix, "_e2e"
 
 # Port 1 refuses the connection, so e2e runs never reach the live website.
 config :voyager, :survey_url, "http://127.0.0.1:1/api/survey"
+config :voyager, :survey_req_options, retry: false
 
 # Skip the first-launch onboarding modal so it doesn't block interactions.
 config :voyager, :terms_accepted, true

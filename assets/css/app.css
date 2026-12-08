@@ -46,29 +46,28 @@
   --color-brand-antigravity: #4285f4;
   --color-brand-zed: #084ccf;
 
-  /* The bounce fills the first second of each 8 s cycle. */
-  --animate-bump: bump 8s infinite;
+  --animate-bump: bump 2s infinite;
 
   @keyframes bump {
     0%,
-    6.25%,
     10%,
-    12%,
+    20%,
+    27%,
     100% {
       transform: translateY(0);
-      animation-timing-function: ease-out;
+      animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
     }
-    3.125% {
+    5% {
       transform: translateY(-0.5rem);
-      animation-timing-function: ease-in;
+      animation-timing-function: cubic-bezier(0.7, 0, 0.8, 0.1);
     }
-    8.125% {
+    15% {
       transform: translateY(-0.1875rem);
-      animation-timing-function: ease-in;
+      animation-timing-function: cubic-bezier(0.7, 0, 0.8, 0.1);
     }
-    11% {
+    23.5% {
       transform: translateY(-0.0625rem);
-      animation-timing-function: ease-in;
+      animation-timing-function: cubic-bezier(0.7, 0, 0.8, 0.1);
     }
   }
 }
