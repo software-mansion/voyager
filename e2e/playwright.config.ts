@@ -144,6 +144,19 @@ export default defineConfig({
       dependencies: ['recent-connections firefox'],
     },
 
+    {
+      name: 'backspace chromium',
+      use: { ...devices['Desktop Chrome'] },
+      testMatch: '**/backspace.spec.ts',
+      dependencies: ['recent-connections firefox'],
+    },
+    {
+      name: 'backspace firefox',
+      use: { ...devices['Desktop Firefox'] },
+      testMatch: '**/backspace.spec.ts',
+      dependencies: ['recent-connections firefox'],
+    },
+
     // Supervision Tree tests mutate shared state on the target node, so run them in order.
     {
       name: 'supervision-tree chromium',
@@ -166,6 +179,8 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/processes.spec.ts',
       dependencies: [
+        'backspace chromium',
+        'backspace firefox',
         'ets chromium',
         'ets firefox',
         'node chromium',

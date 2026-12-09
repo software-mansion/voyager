@@ -96,6 +96,13 @@ if (window.__TAURI_INTERNALS__) {
   document.addEventListener('wheel', (e) => {
     if (e.ctrlKey) e.stopPropagation();
   });
+
+  // WKWebView goes back on Backspace outside an editable field; Tauri leaves BackspaceKeyNavigationEnabled on.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Backspace' && !e.target.matches(':read-write')) {
+      e.preventDefault();
+    }
+  });
 }
 
 const isMac = navigator.platform.startsWith('Mac');
