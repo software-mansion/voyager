@@ -320,9 +320,10 @@ test.describe('TracingSessionLive', () => {
   });
 
   test(
-    'hides the tooltip of a row re-inserted under the pointer',
+    'keeps a row tooltip open over its children and hides it once a re-inserted row is left',
     { tag: '@webkit' },
     async ({ page }) => {
+      await page.clock.install();
       const id = rpc('mock_app_ctl trace_session [false]');
       await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
       await waitForLiveView(page);
@@ -338,6 +339,11 @@ test.describe('TracingSessionLive', () => {
 
       await term.hover();
       const tip = page.locator('#log-term-tip');
+      await expect(tip).toHaveClass(/is-open/);
+      const box = (await term.boundingBox())!;
+      await page.mouse.move(box.x + 2, box.y + box.height / 2, { steps: 10 });
+      // Runs out the close grace period, which a mouseover on a child must not start.
+      await page.clock.runFor(500);
       await expect(tip).toHaveClass(/is-open/);
 
       await term.evaluate((el) => {

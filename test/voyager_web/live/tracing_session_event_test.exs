@@ -27,10 +27,14 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     assert has_element?(view, "#event-panel-duration", ~r/\d+ µs|\d+\.\d+ ms/)
     assert has_element?(view, "#log-selection[data-selected='entry-2'][data-partner='entry-3']")
 
+    assert render(element(view, "#log-selection")) =~
+             ~r/#entry-2 \{[^}]*12%.*\n#entry-3 \{[^}]*5%/
+
     view |> element("#entry-2-time") |> render_click()
     assert_patch(view, path)
     assert has_element?(view, "#event-panel.translate-x-full")
     refute has_element?(view, "#log-selection[data-selected]")
+    refute render(element(view, "#log-selection")) =~ "background-color"
   end
 
   test "shows the same call from its outcome's row and moves the highlight", %{conn: conn} do
