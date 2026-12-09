@@ -139,6 +139,7 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
     render_hook(view, "open-survey", %{})
     render_hook(view, "survey-shown", %{})
     render_hook(view, "close-survey", %{})
+    render_hook(view, "validate-survey", %{"survey" => SurveyFakes.answers()})
     render_hook(view, "submit-survey", %{"survey" => SurveyFakes.answers()})
     refute has_element?(view, "#survey-modal")
   end

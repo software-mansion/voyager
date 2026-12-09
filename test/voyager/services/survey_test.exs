@@ -118,6 +118,10 @@ defmodule Voyager.Services.SurveyTest do
 
     assert Survey.submit(survey, SurveyFakes.answers()) == {:error, {:http_status, 200}}
 
+    Req.Test.stub(Survey, &Req.Test.json(&1, %{"ok" => false}))
+
+    assert Survey.submit(survey, SurveyFakes.answers()) == {:error, {:http_status, 200}}
+
     assert Survey.state(3) == "new"
 
     stub_website_capturing()

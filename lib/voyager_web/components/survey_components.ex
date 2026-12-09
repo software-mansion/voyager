@@ -308,15 +308,17 @@ defmodule VoyagerWeb.Components.SurveyComponents do
                   <.question question={step} />
                 </fieldset>
               </div>
-              <div class="border-base-300 flex flex-col gap-3 border-t px-6 py-4">
-                <div
-                  :if={step.last? and @status == :error}
-                  id="survey-error"
-                  role="alert"
-                  class="alert alert-warning text-sm"
-                >
-                  <.icon name="icon-circle-alert" class="size-4 shrink-0" />
-                  <span>Couldn't send your answers. Please try again.</span>
+              <div class="border-base-300 border-t px-6 py-4">
+                <%!-- The warning goes in a standing region: one inserted before the buttons makes LiveView move them, blurring Send. --%>
+                <div :if={step.last?} role="alert">
+                  <div
+                    :if={@status == :error}
+                    id="survey-error"
+                    class="alert alert-warning mb-3 text-sm"
+                  >
+                    <.icon name="icon-circle-alert" class="size-4 shrink-0" />
+                    <span>Couldn't send your answers. Please try again.</span>
+                  </div>
                 </div>
                 <div class="flex items-center gap-3">
                   <button
@@ -438,7 +440,9 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         <.icon name="icon-circle-alert" class="text-error size-4 shrink-0" />
         Choose an answer to continue
       </p>
+      <%!-- Without an id, the paragraph above leaving makes LiveView rebuild this and blur the focused radio. --%>
       <.segmented
+        id={"survey-#{@question.id}-scale"}
         name={@question.name}
         value={@question.value}
         options={@question.choices}

@@ -833,6 +833,7 @@ defmodule VoyagerWeb.CoreComponents do
   defp copy_icon_class(false, _size), do: "size-4"
 
   @doc "Segmented radio group for a set of mutually exclusive options."
+  attr :id, :string, default: nil
   attr :name, :string, required: true
   attr :value, :any, required: true, doc: "Currently selected value (compared as a string)"
 
@@ -849,7 +850,7 @@ defmodule VoyagerWeb.CoreComponents do
 
   def segmented(assigns) do
     ~H"""
-    <div class={[if(@tiles, do: "flex gap-2", else: "join"), @class]}>
+    <div id={@id} class={[if(@tiles, do: "flex gap-2", else: "join"), @class]}>
       <input
         :for={opt <- @options}
         type="radio"
