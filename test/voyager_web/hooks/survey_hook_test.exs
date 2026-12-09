@@ -354,7 +354,7 @@ defmodule VoyagerWeb.Hooks.SurveyHookTest do
 
     send(view.pid, :survey_nudge)
     send(view.pid, :survey_prompt)
-    refute has_element?(view, "#survey-modal")
+    refute has_element?(view, "#survey-gate")
     refute has_element?(view, @bump)
     assert has_element?(view, "#open-survey")
 

@@ -221,13 +221,16 @@ defmodule Voyager.Services.SurveyTest do
     assert Survey.nudge("completed", false) == :none
   end
 
-  test "prompts only once a node was connected, until the popup is shown" do
+  test "prompts only once a node was connected, until the popup is shown or the survey completed" do
     refute Survey.prompt?(3)
 
     "connected" = Survey.advance(3, "connected")
     assert Survey.prompt?(3)
 
     "dismissed" = Survey.advance(3, "dismissed")
+    refute Survey.prompt?(3)
+
+    "completed" = Survey.advance(3, "completed")
     refute Survey.prompt?(3)
   end
 
