@@ -11,8 +11,8 @@ type TestWindow = {
   lastKeydownPrevented?: boolean;
 };
 
-async function backspacePrevented(page: Page) {
-  await page.keyboard.press('Backspace');
+async function keyPrevented(page: Page, key = 'Backspace') {
+  await page.keyboard.press(key);
   return page.evaluate(() => (window as TestWindow).lastKeydownPrevented);
 }
 
@@ -31,14 +31,15 @@ test.describe('Desktop app › Backspace', () => {
   });
 
   test('does not go back when nothing is focused', async ({ page }) => {
-    expect(await backspacePrevented(page)).toBe(true);
+    expect(await keyPrevented(page)).toBe(true);
+    expect(await keyPrevented(page, 'a')).toBe(false);
   });
 
   test('does not go back from a focused checkbox', async ({ page }) => {
     const toggle = page.locator(sel.telemetryToggle);
     await toggle.focus();
     await expect(toggle).toBeFocused();
-    expect(await backspacePrevented(page)).toBe(true);
+    expect(await keyPrevented(page)).toBe(true);
   });
 
   test('deletes in a text field', async ({ page }) => {
@@ -46,5 +47,17 @@ test.describe('Desktop app › Backspace', () => {
     await input.fill('123');
     await input.press('Backspace');
     await expect(input).toHaveValue('12');
+  });
+
+  test('keeps Backspace in a contenteditable', async ({ page }) => {
+    await page.evaluate(() => {
+      const div = document.createElement('div');
+      div.id = 'editable';
+      div.contentEditable = 'true';
+      document.body.appendChild(div);
+    });
+    await page.locator('#editable').focus();
+    await expect(page.locator('#editable')).toBeFocused();
+    expect(await keyPrevented(page)).toBe(false);
   });
 });
