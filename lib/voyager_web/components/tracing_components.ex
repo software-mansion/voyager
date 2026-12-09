@@ -464,7 +464,9 @@ defmodule VoyagerWeb.Components.TracingComponents do
     <div class="flex shrink-0 flex-col-reverse items-end gap-2 lg:flex-row lg:items-center">
       <.analyze_with_ai
         :if={@trace_session.runs > 0}
-        trace_session={@trace_session}
+        session_id={@trace_session.id}
+        node={@trace_session.node}
+        status={@trace_session.status}
         mcp_server={@mcp_server}
       />
       <.action_button
@@ -670,19 +672,21 @@ defmodule VoyagerWeb.Components.TracingComponents do
     """
   end
 
-  attr :trace_session, Session, required: true
+  attr :session_id, :integer, required: true
+  attr :node, :atom, required: true
+  attr :status, :atom, required: true
   attr :mcp_server, :map, required: true
 
   defp analyze_with_ai(assigns) do
-    assigns =
-      assign(assigns, :prompt, analyze_prompt(assigns.trace_session, assigns.mcp_server.url))
+    %{session_id: id, node: node, status: status, mcp_server: %{url: url}} = assigns
+    assigns = assign(assigns, :prompt, analyze_prompt(id, node, status, url))
 
     ~H"""
     <span
       :if={@mcp_server.alive?}
       id="session-analyze-prompt"
-      data-session-id={@trace_session.id}
-      data-session-status={@trace_session.status}
+      data-session-id={@session_id}
+      data-session-status={@status}
       class="hidden"
     >{@prompt}</span>
     <.copy_button
@@ -724,7 +728,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
     """
   end
 
-  defp analyze_prompt(%Session{id: id, node: node, status: :running}, url) do
+  defp analyze_prompt(id, node, :running, url) do
     """
     #{mcp_setup(url)}
 
@@ -738,7 +742,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
     """
   end
 
-  defp analyze_prompt(%Session{id: id, node: node}, url) do
+  defp analyze_prompt(id, node, _status, url) do
     """
     #{mcp_setup(url)}
 

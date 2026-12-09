@@ -92,8 +92,9 @@ defmodule VoyagerWeb.TracingSessionLive do
           <:failed>
             <.error_state id="session-error" message="Could not load the tracing session." />
           </:failed>
+          <%!-- The assign, not the `:let` variable: a variable re-sends the whole bar on every flush. --%>
           <TracingComponents.session_bar
-            trace_session={trace_session}
+            trace_session={@trace_session.result}
             mode={@mode}
             pending?={@pending != nil}
             show_back_arrow={@can_go_back?}
