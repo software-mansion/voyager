@@ -5,8 +5,9 @@ defmodule Voyager.Services.Survey do
   posts the answers to `POST /api/survey`, the endpoint its own survey form uses.
 
   The `:survey` setting holds the survey's `version` and its `state/1`, which
-  only moves forward through `advance/2`. The website bumps the version to ask
-  everyone again.
+  only moves forward through `advance/2`: `"connected"` once a node page opens,
+  `"dismissed"` once the popup is on screen, `"completed"` once the answers are
+  recorded. The website bumps the version to ask everyone again.
   """
 
   alias Voyager.Settings
@@ -16,9 +17,9 @@ defmodule Voyager.Services.Survey do
   require Logger
 
   @state_key :survey
-  @states ~w(new nudged shown dismissed completed)
+  @states ~w(new connected dismissed completed)
   @cache_key {__MODULE__, :survey}
-  @offer_key {__MODULE__, :offered}
+  @refresh_ms 60_000
   @survey_url Application.compile_env!(:voyager, :survey_url)
   @connect_timeout_ms 5_000
   @types %{"scale" => :scale, "multiple" => :multiple, "text" => :text}
@@ -45,19 +46,26 @@ defmodule Voyager.Services.Survey do
   """
   @type answers :: %{optional(String.t()) => term()}
 
-  @typedoc "One of, in order: new, nudged, shown, dismissed, completed."
+  @typedoc "One of, in order: new, connected, dismissed, completed."
   @type state :: String.t()
 
-  @doc "The survey from the last `fetch/0` of this run, nil when that one failed."
+  @doc "The survey from the last `fetch/0`, nil when that one failed."
   @spec cached() :: survey() | nil
   def cached do
-    survey = :persistent_term.get(@cache_key, nil)
-    if is_map(survey), do: survey
+    case :persistent_term.get(@cache_key, nil) do
+      {%{} = survey, _fetched_at} -> survey
+      _other -> nil
+    end
   end
 
-  @doc "Whether `fetch/0` has returned this run, successfully or not."
-  @spec fetched?() :: boolean()
-  def fetched?, do: :persistent_term.get(@cache_key, nil) != nil
+  @doc "Whether `fetch/0` returned in the last minute, successfully or not."
+  @spec fresh?() :: boolean()
+  def fresh? do
+    case :persistent_term.get(@cache_key, nil) do
+      {_survey, fetched_at} -> now_ms() - fetched_at < @refresh_ms
+      _other -> false
+    end
+  end
 
   @doc "Fetches the survey from the website and caches it for `cached/0`, which returns nil after a failure."
   @spec fetch() ::
@@ -66,7 +74,7 @@ defmodule Voyager.Services.Survey do
   def fetch do
     with {:ok, %Req.Response{status: 200, body: body}} <- Req.get(@survey_url, req_options()),
          {:ok, survey} <- parse(body) do
-      :persistent_term.put(@cache_key, survey)
+      cache(survey)
       {:ok, survey}
     else
       {:ok, %Req.Response{status: status}} -> forget({:http_status, status})
@@ -104,27 +112,15 @@ defmodule Voyager.Services.Survey do
     end
   end
 
-  @doc "What the survey button shows in `state`: it bumps while nudged, until the survey is first opened."
-  @spec nudge(state()) :: :none | :dot | :bump
-  def nudge("nudged"), do: :bump
-  def nudge("completed"), do: :none
-  def nudge(_state), do: :dot
+  @doc "What the survey button shows in `state`: it bumps once `bump?` until the popup is first shown."
+  @spec nudge(state(), boolean()) :: :none | :still | :bump
+  def nudge("completed", _bump?), do: :none
+  def nudge("connected", true), do: :bump
+  def nudge(_state, _bump?), do: :still
 
-  @doc "Whether the popup still opens by itself for `version`: it hasn't been shown yet."
+  @doc "Whether the popup opens by itself for `version`: a node was connected and it hasn't been shown yet."
   @spec prompt?(pos_integer()) :: boolean()
-  def prompt?(version), do: state(version) in ~w(new nudged)
-
-  @doc """
-  Whether the connect page opens `version`'s survey: it is `"nudged"` or
-  `"shown"`, and the connect page hasn't offered it this app run (`mark_offered/0`).
-  """
-  @spec offer?(pos_integer()) :: boolean()
-  def offer?(version),
-    do: state(version) in ~w(nudged shown) and not :persistent_term.get(@offer_key, false)
-
-  @doc "Uses up the connect page's offer for the rest of the run, so `offer?/1` is false."
-  @spec mark_offered() :: :ok
-  def mark_offered, do: :persistent_term.put(@offer_key, true)
+  def prompt?(version), do: state(version) == "connected"
 
   @doc """
   `answers` with each `:multiple` question's picks cut to its `max`, keeping
@@ -182,9 +178,13 @@ defmodule Voyager.Services.Survey do
   end
 
   defp forget(reason) do
-    :persistent_term.put(@cache_key, :failed)
+    cache(:failed)
     failed("fetch", reason)
   end
+
+  defp cache(survey), do: :persistent_term.put(@cache_key, {survey, now_ms()})
+
+  defp now_ms, do: System.monotonic_time(:millisecond)
 
   defp rank(state), do: Enum.find_index(@states, &(&1 == state))
 
@@ -270,7 +270,8 @@ defmodule Voyager.Services.Survey do
   end
 
   defp req_options,
+    # Callers refetch on their own; Req's retries would hold an opening survey for seconds.
     do:
-      [connect_options: [timeout: @connect_timeout_ms]] ++
+      [connect_options: [timeout: @connect_timeout_ms], retry: false] ++
         Application.get_env(:voyager, :survey_req_options, [])
 end

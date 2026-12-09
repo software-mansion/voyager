@@ -17,20 +17,14 @@ defmodule VoyagerWeb.Components.SurveyComponents do
         type="button"
         id="open-survey"
         phx-click={JS.push_focus() |> JS.push(@on_open)}
-        aria-label="Take survey, survey available"
+        aria-label="Take survey"
+        aria-haspopup="dialog"
         class={[
           "btn btn-ghost btn-sm text-base-content/70 gap-2 @max-sm/nav-status:toolbar-btn hover:text-base-content",
           @nudge == :bump && "motion-safe:animate-bump"
         ]}
       >
-        <span class="relative inline-flex shrink-0">
-          <.icon name="icon-pencil" class="toolbar-icon-sm" />
-          <span
-            id="open-survey-dot"
-            class="bg-info size-2 absolute -top-0.5 -right-0.5 rounded-full"
-            aria-hidden="true"
-          ></span>
-        </span>
+        <.icon name="icon-pencil" class="toolbar-icon-sm text-warning shrink-0" />
         <span class="@max-sm/nav-status:hidden">Take survey</span>
       </button>
       <:content>A few quick questions, about two minutes</:content>
@@ -384,16 +378,6 @@ defmodule VoyagerWeb.Components.SurveyComponents do
           </div>
         </.form>
       </.focus_wrap>
-
-      <button
-        type="button"
-        id="survey-modal-backdrop"
-        phx-click={@close}
-        class="modal-backdrop"
-        aria-label="Close survey"
-      >
-        Close
-      </button>
     </div>
     """
   end

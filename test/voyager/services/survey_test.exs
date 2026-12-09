@@ -21,7 +21,7 @@ defmodule Voyager.Services.SurveyTest do
   test "fetches the website's survey and caches it" do
     SurveyFakes.stub_website()
     assert Survey.cached() == nil
-    refute Survey.fetched?()
+    refute Survey.fresh?()
 
     assert {:ok, survey} = Survey.fetch()
 
@@ -48,6 +48,20 @@ defmodule Voyager.Services.SurveyTest do
            ]
 
     assert survey.version == 3
+    assert Survey.cached() == survey
+    assert Survey.fresh?()
+  end
+
+  test "goes stale a minute after the last fetch, keeping the survey" do
+    SurveyFakes.stub_website()
+    {:ok, survey} = Survey.fetch()
+
+    :persistent_term.put(
+      {Survey, :survey},
+      {survey, System.monotonic_time(:millisecond) - 60_000}
+    )
+
+    refute Survey.fresh?()
     assert Survey.cached() == survey
   end
 
@@ -88,7 +102,7 @@ defmodule Voyager.Services.SurveyTest do
       Req.Test.stub(Survey, website_down)
       assert {:error, _reason} = Survey.fetch()
       assert Survey.cached() == nil
-      assert Survey.fetched?()
+      assert Survey.fresh?()
     end
   end
 
@@ -170,11 +184,11 @@ defmodule Voyager.Services.SurveyTest do
 
   test "keeps the stored state when saving a new one fails" do
     :error = Application.fetch_env(:voyager, :survey)
-    Application.put_env(:voyager, :survey, %{version: 3, state: "nudged"})
+    Application.put_env(:voyager, :survey, %{version: 3, state: "connected"})
     on_exit(fn -> Application.delete_env(:voyager, :survey) end)
 
-    assert Survey.advance(3, "shown") == "nudged"
-    assert Survey.state(3) == "nudged"
+    assert Survey.advance(3, "dismissed") == "connected"
+    assert Survey.state(3) == "connected"
   end
 
   test "sends the install id only while telemetry is enabled" do
@@ -195,29 +209,22 @@ defmodule Voyager.Services.SurveyTest do
     assert_receive {:posted, %{"app" => %{"install_id" => ""}}}
   end
 
-  test "bumps only while nudged, shows a dot until completed, then nothing" do
-    assert Survey.nudge("new") == :dot
-    assert Survey.nudge("nudged") == :bump
-    assert Survey.nudge("shown") == :dot
-    assert Survey.nudge("dismissed") == :dot
-    assert Survey.nudge("completed") == :none
+  test "bumps only while connected, shows the button until completed, then nothing" do
+    assert Survey.nudge("new", true) == :still
+    assert Survey.nudge("connected", false) == :still
+    assert Survey.nudge("connected", true) == :bump
+    assert Survey.nudge("dismissed", true) == :still
+    assert Survey.nudge("completed", false) == :none
   end
 
-  test "prompts until the survey is shown, and offers it on the connect page until shown there" do
-    reset_cached_setting({Survey, :offered})
-    assert Survey.prompt?(3)
-    refute Survey.offer?(3)
-
-    "nudged" = Survey.advance(3, "nudged")
-    assert Survey.prompt?(3)
-    assert Survey.offer?(3)
-
-    "shown" = Survey.advance(3, "shown")
+  test "prompts only once a node was connected, until the popup is shown" do
     refute Survey.prompt?(3)
-    assert Survey.offer?(3)
 
-    Survey.mark_offered()
-    refute Survey.offer?(3)
+    "connected" = Survey.advance(3, "connected")
+    assert Survey.prompt?(3)
+
+    "dismissed" = Survey.advance(3, "dismissed")
+    refute Survey.prompt?(3)
   end
 
   test "caps picks at each question's max, keeping the previous ones first" do
@@ -237,19 +244,19 @@ defmodule Voyager.Services.SurveyTest do
 
   test "advances the state only forward, per survey version" do
     assert Survey.state(2) == "new"
-    assert Survey.advance(2, "nudged") == "nudged"
-    assert Survey.advance(2, "new") == "nudged"
+    assert Survey.advance(2, "connected") == "connected"
+    assert Survey.advance(2, "new") == "connected"
     assert Survey.advance(2, "dismissed") == "dismissed"
-    assert Survey.advance(2, "shown") == "dismissed"
+    assert Survey.advance(2, "connected") == "dismissed"
     assert Survey.state(2) == "dismissed"
 
     assert Survey.state(3) == "new"
-    assert Survey.advance(3, "shown") == "shown"
+    assert Survey.advance(3, "connected") == "connected"
     assert Survey.state(2) == "new"
   end
 
   test "reads an unknown stored state as new" do
-    for value <- [%{version: 2, state: "snoozed"}, %{version: 2, state: :nudged}, 2] do
+    for value <- [%{version: 2, state: "nudged"}, %{version: 2, state: :connected}, 2] do
       {:ok, _setting} = Settings.put(:survey, value)
       assert Survey.state(2) == "new"
     end

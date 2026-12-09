@@ -2,6 +2,7 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
   use VoyagerWeb, :live_component
 
   alias Voyager.Services.DemoNode
+  alias VoyagerWeb.ConnectComponents
   alias VoyagerWeb.ConnectLive.DirectConnect
 
   @impl true
@@ -35,29 +36,22 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
   def render(assigns) do
     ~H"""
     <div id={@id}>
-      <div
-        :if={@offer != :hidden}
-        id="demo-tab"
-        role="note"
-        class="border-primary/30 bg-primary/5 rounded-t-box -top-9.5 pb-4.5 absolute left-10 flex items-center gap-2 whitespace-nowrap border-2 pt-1.5 pr-1.5 pl-3 text-xs"
-      >
+      <ConnectComponents.card_tab :if={@offer != :hidden} id="demo-tab" class="left-10">
         <.icon :if={not @starting?} name="icon-binoculars" class="text-primary size-4 shrink-0" />
         <span :if={@starting?} class="loading loading-spinner loading-xs text-primary"></span>
         <span class="text-base-content/70">No node at hand?</span>
-        <button
-          type="button"
+        <ConnectComponents.card_tab_button
           id="start-demo-btn"
           phx-click="start_demo"
           phx-target={@myself}
           disabled={@disabled? or @starting?}
-          class="text-primary group inline-flex h-6 cursor-pointer items-center gap-1 rounded font-semibold hover:underline focus-visible:outline-primary focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:text-base-content/40 disabled:cursor-not-allowed disabled:no-underline"
         >
           Start demo
           <.icon
             name="icon-arrow-right"
             class="size-3.5 transition-transform group-hover:translate-x-0.5 group-disabled:translate-x-0"
           />
-        </button>
+        </ConnectComponents.card_tab_button>
         <button
           :if={@offer == :dismissible}
           type="button"
@@ -70,7 +64,7 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
         >
           <.icon name="icon-x" class="size-3.5" />
         </button>
-      </div>
+      </ConnectComponents.card_tab>
     </div>
     """
   end
