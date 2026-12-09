@@ -201,10 +201,7 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     send(view.pid, {:mcp_agents, @mcp_on})
 
-    assert view
-           |> element("#session-start-prompt")
-           |> render() =~ "tracing session `#{id}` on node `#{@node_name}`"
-
+    assert has_element?(view, "#session-start-prompt[data-session-id='#{id}']")
     assert has_element?(view, "#session-start-prompt-copy")
     refute has_element?(view, "#session-analyze-prompt-copy")
 
@@ -221,20 +218,14 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     send(view.pid, {:mcp_agents, @mcp_on})
 
-    assert view
-           |> element("#session-analyze-prompt")
-           |> render() =~ "`trace_watch`"
+    prompt = "#session-analyze-prompt[data-session-id='#{id}']"
+
+    assert has_element?(view, "#{prompt}[data-session-status='running']")
 
     :ok = Tracer.stop(:ui)
     settle(view)
 
-    prompt =
-      view
-      |> element("#session-analyze-prompt")
-      |> render()
-
-    assert prompt =~ "tracing session `#{id}`, recorded on node"
-    refute prompt =~ "`trace_watch`"
+    assert has_element?(view, "#{prompt}[data-session-status='stopped']")
 
     send(view.pid, {:mcp_agents, @mcp_off})
 

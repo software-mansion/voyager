@@ -42,6 +42,9 @@ defmodule Voyager.MCP.Tools.TraceWatch do
     {:reply, reply, frame}
   end
 
+  defp watch(nil, id, _frame) when is_integer(id),
+    do: Response.error(Response.tool(), TraceReport.not_active(id))
+
   defp watch(nil, _id, _frame), do: Response.error(Response.tool(), TraceReport.no_session())
 
   defp watch(%{id: active}, id, _frame) when is_integer(id) and id != active,

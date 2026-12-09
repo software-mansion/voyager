@@ -17,6 +17,7 @@ defmodule VoyagerWeb.Components.EtsPeekComponents do
   alias VoyagerWeb.Formatters
   alias VoyagerWeb.FormSchemas.EtsLookupControls
   alias VoyagerWeb.FormSchemas.EtsPeekControls
+  alias VoyagerWeb.Helpers
   alias VoyagerWeb.TermTree.State
 
   @truncated :"$voyager_truncated"
@@ -225,7 +226,7 @@ defmodule VoyagerWeb.Components.EtsPeekComponents do
         Voyager's MCP server is off. Turn it on in
         <.link
           id="ets-search-hint-settings"
-          href={~p"/settings?focus=mcp_enabled#mcp-server"}
+          href={Helpers.mcp_settings_path()}
           class="text-primary font-medium underline-offset-2 hover:underline"
         >Settings</.link>
         to search records by key prefix, value or match spec with an AI agent.

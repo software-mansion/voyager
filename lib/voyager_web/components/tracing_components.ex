@@ -15,6 +15,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
   alias Voyager.Services.Tracer.Session
   alias Voyager.TermFormatter
   alias VoyagerWeb.Formatters
+  alias VoyagerWeb.Helpers
 
   @type tone :: :running | :warning | :error | :open
 
@@ -637,7 +638,12 @@ defmodule VoyagerWeb.Components.TracingComponents do
         >
           <.icon name="icon-pencil" class="size-3.5" /> Set parameters
         </button>
-        <span :if={@mcp_server.alive?} id="session-start-prompt" class="hidden">{@prompt}</span>
+        <span
+          :if={@mcp_server.alive?}
+          id="session-start-prompt"
+          data-session-id={@session_id}
+          class="hidden"
+        >{@prompt}</span>
         <.copy_button
           :if={@mcp_server.alive?}
           id="session-start-prompt-copy"
@@ -655,7 +661,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
         Voyager's MCP server is off. Turn it on in
         <.link
           id="session-start-prompt-settings"
-          href={~p"/settings?focus=mcp_enabled#mcp-server"}
+          href={Helpers.mcp_settings_path()}
           class="text-primary font-medium underline-offset-2 hover:underline"
         >Settings</.link>
         to set this session up with an AI agent.
@@ -672,7 +678,13 @@ defmodule VoyagerWeb.Components.TracingComponents do
       assign(assigns, :prompt, analyze_prompt(assigns.trace_session, assigns.mcp_server.url))
 
     ~H"""
-    <span :if={@mcp_server.alive?} id="session-analyze-prompt" class="hidden">{@prompt}</span>
+    <span
+      :if={@mcp_server.alive?}
+      id="session-analyze-prompt"
+      data-session-id={@trace_session.id}
+      data-session-status={@trace_session.status}
+      class="hidden"
+    >{@prompt}</span>
     <.copy_button
       :if={@mcp_server.alive?}
       id="session-analyze-prompt-copy"
@@ -683,7 +695,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
     <.tooltip :if={!@mcp_server.alive?} id="session-analyze-mcp-off-tip" position="bottom">
       <.link
         id="session-analyze-mcp-off"
-        href={~p"/settings?focus=mcp_enabled#mcp-server"}
+        href={Helpers.mcp_settings_path()}
         class="btn btn-ghost btn-sm gap-2"
       >
         <.icon name="icon-brain" class="size-3.5" /> Analyze with AI

@@ -159,6 +159,11 @@ defmodule Voyager.MCP.Tools.TraceWatchTest do
              "Session #{id + 1} is not active; session #{id} is"
 
     assert %{id: ^id, status: :idle} = Tracer.active()
+
+    :ok = Tracer.close()
+
+    assert error!(TraceWatch.execute(%{session_id: id}, %Frame{})) ==
+             "Session #{id} is not active, and no other session is"
   end
 
   test "refuses without a session or a connection to start it on" do
