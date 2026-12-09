@@ -320,7 +320,7 @@ test.describe('TracingSessionLive', () => {
   });
 
   test(
-    'hides a row tooltip once the pointer leaves the opened event’s row',
+    'hides the tooltip of a row re-inserted under the pointer',
     { tag: '@webkit' },
     async ({ page }) => {
       const id = rpc('mock_app_ctl trace_session [false]');
@@ -340,8 +340,11 @@ test.describe('TracingSessionLive', () => {
       const tip = page.locator('#log-term-tip');
       await expect(tip).toHaveClass(/is-open/);
 
-      await term.click();
-      await page.locator(sel.eventPanelClose).hover();
+      await term.evaluate((el) => {
+        const row = el.closest('tr')!;
+        row.parentNode!.insertBefore(row, row.nextSibling);
+      });
+      await page.locator(sel.search).hover();
       await expect(tip).not.toHaveClass(/is-open/);
     }
   );
@@ -421,6 +424,33 @@ test.describe('TracingSessionLive', () => {
 
     await page.locator(sel.back).click();
     await expect(page).toHaveURL(processesUrl);
+  });
+
+  test('keeps the log scrolled where it was as an event opens and closes', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_session [false]');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+
+    await expect(async () => {
+      expect(await page.locator(sel.rows).count()).toBeGreaterThan(30);
+    }).toPass();
+    await page.locator(sel.stop).click();
+    await page.locator(sel.confirmStop).click();
+    await expect(page.locator(sel.resume)).toBeVisible();
+    await expect(page.locator(sel.rows, { hasText: 'Stopped' })).toBeVisible();
+
+    const oldest = page.locator(sel.traceTimes).last();
+    await oldest.scrollIntoViewIfNeeded();
+    await oldest.click();
+    await expect(page).toHaveURL(/seq=/);
+    await expect(page.locator(sel.eventPanelClose)).toBeVisible();
+    await expect(oldest).toBeInViewport();
+
+    await page.locator(sel.eventPanelClose).click();
+    await expect(page).not.toHaveURL(/seq=/);
+    await expect(oldest).toBeInViewport();
   });
 
   test('selects text in a row without opening its event', async ({ page }) => {

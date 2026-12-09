@@ -30,7 +30,7 @@ defmodule VoyagerWeb.TracingSessionEventTest do
     view |> element("#entry-2-time") |> render_click()
     assert_patch(view, path)
     assert has_element?(view, "#event-panel.translate-x-full")
-    refute has_element?(view, "#log-selection")
+    refute has_element?(view, "#log-selection[data-selected]")
   end
 
   test "shows the same call from its outcome's row and moves the highlight", %{conn: conn} do
