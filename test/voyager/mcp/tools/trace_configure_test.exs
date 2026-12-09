@@ -38,7 +38,8 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
 
     for {proposed, prefilled} <- [
           {%{}, "fn [d] -> d end"},
-          {%{"match_spec" => "fun([D]) -> message(D) end"}, "fun([D]) -> message(D) end"},
+          {%{"match_spec" => "fun([D]) -> message(D) end", "return_trace" => false},
+           "fun([D]) -> message(D) end"},
           {%{"match_spec" => ""}, ""}
         ] do
       assert {:reply, %InputRequired{} = input, _frame} =
@@ -50,6 +51,10 @@ defmodule Voyager.MCP.Tools.TraceConfigureTest do
 
     assert %{"session_id" => id, "match_spec" => "fn [d] ->"} |> execute() |> error!() =~
              "`match_spec` missing terminator"
+
+    assert %{"session_id" => id, "match_spec" => "fun([D]) -> message(D) end"}
+           |> execute()
+           |> error!() =~ "match_spec message is not allowed in a clause that traces returns"
 
     %{id: id} = configure(match_spec_attrs(";fn [d] -> d end"))
 

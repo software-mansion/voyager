@@ -97,7 +97,7 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
       assert %{"session" => %{"params" => %{"requestedSchema" => schema}}} = input.input_requests
       assert schema["properties"]["match_spec"]["default"] == match_spec
 
-      for match_spec <- ["[{'_', [], []}]", "fn [y] ->"] do
+      for match_spec <- ["[{'_', [], []}]", "fn [y] ->", "fn [a, b] -> true end"] do
         %{"function" => "Date.leap_year?/1", "match_spec" => match_spec}
         |> execute()
         |> assert_error()

@@ -157,6 +157,39 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
     end
   end
 
+  test "checks a prefilled match spec as the answer would be, leaving the other fields to the user" do
+    defaults = %{"function" => "Date.leap_year?/1", "match_spec" => "fn [y] -> y end"}
+
+    assert TraceForm.check_prefill(defaults) == :ok
+    assert TraceForm.check_prefill(%{defaults | "function" => nil}) == :ok
+    assert TraceForm.check_prefill(Map.put(defaults, "max_events", 0)) == :ok
+
+    for {prefill, error} <- [
+          {%{"match_spec" => "fn [a, b] -> true end"}, "match_spec no clause matches arity 1"},
+          {%{"match_spec" => "fn [y] -> message(y) end", "return_trace" => true},
+           "match_spec message is not allowed in a clause that traces returns"},
+          {%{"match_spec" => "fn [y] -> return_trace() end", "return_trace" => true},
+           "`return_trace` must be off"}
+        ] do
+      assert {:error, message} = TraceForm.check_prefill(Map.merge(defaults, prefill))
+      assert message =~ error
+    end
+  end
+
+  test "keeps a multi-line match spec whose line breaks a single-line input joined or dropped" do
+    for stored <- [
+          "# late years\nfn [y] when y > 2000 ->\n  true\nend",
+          "# c\r\nfn [y] -> true end"
+        ],
+        separator <- [" ", "", "\n", "\r\n"] do
+      current = config(match_spec_attrs(stored))
+      answered = String.replace(stored, ~r/\r?\n/, separator)
+      answer = %{TraceForm.defaults(current) | "match_spec" => answered}
+
+      assert {:ok, %{"match_spec_source" => ^stored}} = TraceForm.config_attrs(answer, current)
+    end
+  end
+
   test "applies a changed time limit and a cleared process list" do
     current = config(%{processes: :existing, max_time_ms: 2_500})
     changed = %{TraceForm.defaults(current) | "max_time_ms" => 5_000}

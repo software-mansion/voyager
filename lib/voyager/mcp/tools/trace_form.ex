@@ -63,6 +63,28 @@ defmodule Voyager.MCP.Tools.TraceForm do
   end
 
   @doc """
+  Checks the match spec of a form prefilled with `defaults` as `config_attrs/2` checks the
+  answer, so a proposal that cannot be accepted as shown is refused before the user sees it.
+  The other fields are left to the user.
+  """
+  @spec check_prefill(map(), Config.t()) :: :ok | {:error, String.t()}
+  def check_prefill(defaults, current \\ %Config{}) do
+    case config_attrs(defaults, current) do
+      {:error, %Ecto.Changeset{errors: errors} = changeset} ->
+        case Keyword.take(errors, [:match_spec_source]) do
+          [] -> :ok
+          errors -> {:error, format_errors(%{changeset | errors: errors})}
+        end
+
+      {:error, @return_trace_overridden} ->
+        {:error, @return_trace_overridden}
+
+      _fillable ->
+        :ok
+    end
+  end
+
+  @doc """
   The form's JSON schema, prefilled with `defaults` (string keys, as the form answers).
   `save?: false` leaves out the "Save to history" toggle.
   """
@@ -89,7 +111,7 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "title" => "Match spec",
           "maxLength" => MatchSpec.max_bytes(),
           "description" =>
-            "Optional: trace only the calls this function matches, e.g. fn [a, _] when a > 10 -> true end or fun([A, _]) when A > 10 -> true end; separate clauses with a semicolon. A message(...) value and the return values of a clause with return_trace() are sent to the AI"
+            "Optional: trace only the calls this function matches, e.g. fn [a, _] when a > 10 -> true end or fun([A, _]) when A > 10 -> true end; separate clauses with a semicolon, at most #{MatchSpec.max_bytes()} bytes. A message(...) value and the return values of a clause with return_trace() are sent to the AI"
         }),
       "max_events" =>
         limit(defaults["max_events"], "Stop after this many events (calls, returns, exceptions)"),
@@ -195,9 +217,11 @@ defmodule Voyager.MCP.Tools.TraceForm do
           "max_time_ms" => content["max_time_ms"]
         })
 
-      with {:ok, config} <-
-             attrs |> Config.changeset() |> Ecto.Changeset.apply_action(:validate),
-           :ok <- check_return_trace(attrs["return_trace"], config),
+      changeset = Config.changeset(attrs)
+
+      with :ok <-
+             check_return_trace(attrs["return_trace"], Ecto.Changeset.apply_changes(changeset)),
+           {:ok, _config} <- Ecto.Changeset.apply_action(changeset, :validate),
            do: {:ok, attrs}
     end
   end
@@ -228,6 +252,8 @@ defmodule Voyager.MCP.Tools.TraceForm do
   end
 
   defp match_spec_attrs(source, current) when is_binary(source) do
+    source = kept_source(source, current)
+
     cond do
       String.trim(source) == "" ->
         match_spec_attrs(nil, current)
@@ -256,7 +282,18 @@ defmodule Voyager.MCP.Tools.TraceForm do
 
   defp match_spec_attrs(_source, _current), do: {:error, @match_spec_format}
 
-  # The UI stores the syntax next to text that may open with no keyword, like `(fn [a] -> a end)`.
+  # A single-line form input joins or drops the line breaks of the text `defaults/1` prefilled.
+  defp kept_source(source, %Config{match_spec_enabled: true, match_spec_source: stored})
+       when is_binary(stored) do
+    answered = source |> String.replace("\r\n", "\n") |> String.trim()
+    joined = for separator <- ["\n", " ", ""], do: String.replace(stored, ~r/\r?\n/, separator)
+
+    if Enum.any?(joined, &(String.trim(&1) == answered)), do: stored, else: source
+  end
+
+  defp kept_source(source, _current), do: source
+
+  # The UI stores the syntax next to text that opens with no keyword, like `;fn [a] -> a end`.
   defp kept_syntax(source, %Config{match_spec_source: source, match_spec_syntax: syntax}),
     do: syntax
 

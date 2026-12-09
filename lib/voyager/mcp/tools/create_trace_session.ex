@@ -100,7 +100,8 @@ defmodule Voyager.MCP.Tools.CreateTraceSession do
     reply =
       with {:ok, %{node: node, connected_at: connected_at} = session} <- check_ready(frame),
            :ok <- TraceForm.check_function(params[:function]),
-           :ok <- TraceForm.check_match_spec(params[:match_spec]) do
+           :ok <- TraceForm.check_match_spec(params[:match_spec]),
+           :ok <- TraceForm.check_prefill(defaults(params)) do
         warning = TraceForm.discard_warning(Tracer.active())
 
         case {Frame.request_state(frame), Frame.input_response(frame, @form)} do
