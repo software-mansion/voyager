@@ -319,6 +319,33 @@ test.describe('TracingSessionLive', () => {
     expect(tipBox!.x).toBeCloseTo(column!.x, 0);
   });
 
+  test(
+    'hides a row tooltip once the pointer leaves the opened event’s row',
+    { tag: '@webkit' },
+    async ({ page }) => {
+      const id = rpc('mock_app_ctl trace_session [false]');
+      await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+      await waitForLiveView(page);
+
+      const term = page.locator(`${sel.rows} [id$="-term"]`).first();
+      await expect(term).toBeVisible();
+      await page.locator(sel.stop).click();
+      await page.locator(sel.confirmStop).click();
+      await expect(page.locator(sel.resume)).toBeVisible();
+      await expect(
+        page.locator(sel.rows, { hasText: 'Stopped' })
+      ).toBeVisible();
+
+      await term.hover();
+      const tip = page.locator('#log-term-tip');
+      await expect(tip).toHaveClass(/is-open/);
+
+      await term.click();
+      await page.locator(sel.eventPanelClose).hover();
+      await expect(tip).not.toHaveClass(/is-open/);
+    }
+  );
+
   test('marks a search match in a shown row’s tooltip', async ({ page }) => {
     const id = rpc('mock_app_ctl trace_session [false]');
     await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
