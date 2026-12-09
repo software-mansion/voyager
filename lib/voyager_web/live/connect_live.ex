@@ -49,17 +49,18 @@ defmodule VoyagerWeb.ConnectLive do
             disabled?={@connecting?}
           />
           <ConnectComponents.card_tab :if={@survey_nudge != :none} id="survey-tab" class="right-10">
-            <ConnectComponents.card_tab_button
+            <button
               id="take-survey-btn"
               phx-click={JS.push_focus() |> JS.push("open-survey")}
               aria-haspopup="dialog"
+              class="btn btn-link h-6 pr-2 pl-0 text-xs no-underline hover:underline focus:underline"
               disabled={@connecting?}
             >
               <.icon
                 name="icon-pencil"
                 class="text-warning size-3.5 shrink-0 group-disabled:text-base-content/40"
-              /> Take survey
-            </ConnectComponents.card_tab_button>
+              /> <span class="text-base-content">Take survey</span>
+            </button>
           </ConnectComponents.card_tab>
           <div class="card bg-base-100 relative z-10 w-full shadow-xl">
             <div class="card-body group gap-0 p-10">
