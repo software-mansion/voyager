@@ -233,6 +233,29 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     refute has_element?(view, "#session-analyze-prompt")
   end
 
+  test "a tick and a flush of a running session push the stats without the analyze prompt", %{
+    conn: conn
+  } do
+    %{id: id} = start!()
+    view = open(conn, id)
+    send(view.pid, {:mcp_agents, @mcp_on})
+    assert has_element?(view, "#session-analyze-prompt[data-session-status='running']")
+
+    ticked = pushed(view, fn -> send(view.pid, :tick) end)
+
+    assert ticked =~ "height: "
+    refute ticked =~ "Analyze tracing session"
+
+    flushed =
+      pushed(view, fn ->
+        call_traced!(1, 1)
+        put_queued(view)
+      end)
+
+    assert flushed =~ "leap_year?"
+    refute flushed =~ "Analyze tracing session"
+  end
+
   test "starts a configured session", %{conn: conn} do
     %{id: id} = create!()
     {:ok, _session} = configure()
@@ -1364,5 +1387,30 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     {:ok, _row} = Tracer.delete(id)
 
     assert %{"info" => _} = assert_redirect(view, ~p"/node/#{@node_name}/tracing", 2_000)
+  end
+
+  defp pushed(view, fun) do
+    trace = :trace.session_create(:pushed_diffs, self(), [])
+    1 = :trace.process(trace, view.pid, true, [:send])
+
+    fun.()
+    render(view)
+    # The view's reply follows the trace messages of everything it sent before.
+    _ = :sys.get_state(view.pid)
+    true = :trace.session_destroy(trace)
+
+    inspect(pushed_diffs(), limit: :infinity, printable_limit: :infinity)
+  end
+
+  defp pushed_diffs do
+    receive do
+      {:trace, _pid, :send, %Phoenix.Socket.Message{event: "diff", payload: diff}, _to} ->
+        [diff | pushed_diffs()]
+
+      {:trace, _pid, :send, _message, _to} ->
+        pushed_diffs()
+    after
+      0 -> []
+    end
   end
 end
