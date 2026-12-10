@@ -41,6 +41,10 @@ defmodule VoyagerWeb.Helpers do
     end
   end
 
+  @doc "Settings page path that focuses the MCP server switch."
+  @spec mcp_settings_path() :: String.t()
+  def mcp_settings_path, do: ~p"/settings?focus=mcp_enabled#mcp-server"
+
   @doc """
   Shows a flash message from a `Phoenix.LiveComponent`.
 

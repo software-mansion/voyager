@@ -773,7 +773,8 @@ defmodule Voyager.Services.Tracer do
     row.id
   end
 
-  defp new_session_id(_origin, false), do: -System.unique_integer([:positive])
+  # `System.unique_integer/1` repeats after a restart, and a copied AI prompt outlives one.
+  defp new_session_id(_origin, false), do: -System.os_time(:microsecond)
 
   # A stored config that no longer loads is also nil; `seq: 0` leaves that session and its traces alone.
   defp prune_unconfigured(%Session{id: id, save: true, config: nil, seq: 0}) do

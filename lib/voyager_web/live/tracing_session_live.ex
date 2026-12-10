@@ -93,13 +93,15 @@ defmodule VoyagerWeb.TracingSessionLive do
           <:failed>
             <.error_state id="session-error" message="Could not load the tracing session." />
           </:failed>
+          <%!-- Assigns, not the `:let` variable: a variable in any attr re-sends the whole bar on every tick and flush. --%>
           <TracingComponents.session_bar
-            trace_session={trace_session}
+            trace_session={@trace_session.result}
             mode={@mode}
             pending?={@pending != nil}
             show_back_arrow={@can_go_back?}
             connected_node={@session.node}
-            stats={stats(trace_session, @rates, @now, @storage_limit_mb)}
+            mcp_server={@mcp_agents.server}
+            stats={stats(@trace_session.result, @rates, @now, @storage_limit_mb)}
             on_stop="stop"
             on_start="start"
             on_load="load"
@@ -109,6 +111,9 @@ defmodule VoyagerWeb.TracingSessionLive do
           />
           <TracingComponents.empty_state
             :if={@mode == :active and is_nil(trace_session.config)}
+            session_id={trace_session.id}
+            node_name={@session.node_name}
+            mcp_server={@mcp_agents.server}
             on_edit="edit-config"
           />
           <TraceLogComponents.log

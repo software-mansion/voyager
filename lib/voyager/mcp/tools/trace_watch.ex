@@ -9,7 +9,8 @@ defmodule Voyager.MCP.Tools.TraceWatch do
   run it in a subagent to keep working; `trace_stop` from elsewhere ends it early.
   Clients older than MCP 2026-07-28 also queue their other Voyager calls behind it.
   Cancelling the call only stops watching: the session keeps running. After 10 minutes it stops waiting and returns the report with
-  `status` `running`; call it again or `trace_stop`.
+  `status` `running`; call it again or `trace_stop`. With `session_id`, refuses when
+  that session is no longer the active one, instead of watching or starting another.
   """
 
   use Anubis.Server.Component, type: :tool
@@ -25,22 +26,31 @@ defmodule Voyager.MCP.Tools.TraceWatch do
   @progress_interval 1_000
 
   schema do
+    field :session_id, :integer, description: "Watch only this session, e.g. the one you set up."
   end
 
   @spec max_wait() :: pos_integer()
   def max_wait, do: Application.get_env(:voyager, :trace_watch_max_wait_ms, @default_max_wait)
 
   @impl true
-  def execute(_params, frame) do
+  def execute(params, frame) do
     # Subscribed before reading the session, so an end in between is not missed.
     Phoenix.PubSub.subscribe(Voyager.PubSub, Tracer.session_topic())
-    reply = watch(Tracer.active(), frame)
+    reply = watch(Tracer.active(), params[:session_id], frame)
     Phoenix.PubSub.unsubscribe(Voyager.PubSub, Tracer.session_topic())
 
     {:reply, reply, frame}
   end
 
-  defp watch(nil, _frame), do: Response.error(Response.tool(), TraceReport.no_session())
+  defp watch(nil, id, _frame) when is_integer(id),
+    do: Response.error(Response.tool(), TraceReport.not_active(id))
+
+  defp watch(nil, _id, _frame), do: Response.error(Response.tool(), TraceReport.no_session())
+
+  defp watch(%{id: active}, id, _frame) when is_integer(id) and id != active,
+    do: Response.error(Response.tool(), TraceReport.not_active(id, active))
+
+  defp watch(session, _id, frame), do: watch(session, frame)
 
   defp watch(%{status: :idle, id: id}, frame) do
     case TraceStart.start(id) do

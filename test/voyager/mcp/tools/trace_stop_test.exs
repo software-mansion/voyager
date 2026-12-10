@@ -74,6 +74,11 @@ defmodule Voyager.MCP.Tools.TraceStopTest do
 
     assert error!(TraceStop.execute(%{session_id: id + 1}, %Frame{})) =~ "is not active"
     assert %{"status" => "stopped"} = json!(TraceStop.execute(%{session_id: id}, %Frame{}))
+
+    :ok = Tracer.close()
+
+    assert error!(TraceStop.execute(%{session_id: id}, %Frame{})) ==
+             "Session #{id} is not active, and no other session is"
   end
 
   test "returns a stopped session's report unchanged" do

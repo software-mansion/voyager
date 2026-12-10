@@ -10,10 +10,12 @@ defmodule VoyagerWeb.Components.TracingComponents do
   use VoyagerWeb, :component
 
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
+  alias Voyager.Services.CodingAgents
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Session
   alias Voyager.TermFormatter
   alias VoyagerWeb.Formatters
+  alias VoyagerWeb.Helpers
 
   @type tone :: :running | :warning | :error | :open
 
@@ -219,6 +221,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
   attr :pending?, :boolean, required: true
   attr :show_back_arrow, :boolean, required: true
   attr :connected_node, :atom, required: true
+  attr :mcp_server, :map, required: true, doc: "`server` of `Voyager.Services.McpAgents.t()`"
   attr :stats, :list, default: []
   attr :on_stop, :string, required: true
   attr :on_start, :string, required: true
@@ -244,6 +247,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
           mode={@mode}
           pending?={@pending?}
           other_node?={other_node?(@trace_session, @connected_node)}
+          mcp_server={@mcp_server}
           on_stop={@on_stop}
           on_start={@on_start}
           on_load={@on_load}
@@ -462,6 +466,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
   attr :mode, :atom, required: true
   attr :pending?, :boolean, required: true
   attr :other_node?, :boolean, required: true
+  attr :mcp_server, :map, required: true
   attr :on_stop, :string, required: true
   attr :on_start, :string, required: true
   attr :on_load, :string, required: true
@@ -472,6 +477,13 @@ defmodule VoyagerWeb.Components.TracingComponents do
   defp action_buttons(assigns) do
     ~H"""
     <div class="flex shrink-0 flex-col-reverse items-end gap-2 lg:flex-row lg:items-center">
+      <.analyze_with_ai
+        :if={@trace_session.runs > 0}
+        session_id={@trace_session.id}
+        node={@trace_session.node}
+        status={@trace_session.status}
+        mcp_server={@mcp_server}
+      />
       <.action_button
         :if={@mode == :active and @trace_session.status != :running}
         id="session-unload"
@@ -609,9 +621,19 @@ defmodule VoyagerWeb.Components.TracingComponents do
     """
   end
 
+  attr :session_id, :integer, required: true
+  attr :node_name, :string, required: true
+  attr :mcp_server, :map, required: true, doc: "`server` of `Voyager.Services.McpAgents.t()`"
   attr :on_edit, :string, required: true
 
   def empty_state(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :prompt,
+        start_prompt(assigns.session_id, assigns.node_name, assigns.mcp_server.url)
+      )
+
     ~H"""
     <div
       id="session-empty"
@@ -624,17 +646,136 @@ defmodule VoyagerWeb.Components.TracingComponents do
           Pick a function and at least one limit to start this session.
         </p>
       </div>
-      <button
-        type="button"
-        id="session-set-parameters"
-        phx-click={@on_edit}
-        class="btn btn-primary btn-sm"
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          id="session-set-parameters"
+          phx-click={@on_edit}
+          class="btn btn-primary btn-sm"
+        >
+          <.icon name="icon-pencil" class="size-3.5" /> Set parameters
+        </button>
+        <span
+          :if={@mcp_server.alive?}
+          id="session-start-prompt"
+          data-session-id={@session_id}
+          class="hidden"
+        >{@prompt}</span>
+        <.copy_button
+          :if={@mcp_server.alive?}
+          id="session-start-prompt-copy"
+          target="#session-start-prompt"
+          label="Set up with AI"
+          copied_label="Prompt copied"
+        />
+      </div>
+      <p
+        :if={!@mcp_server.alive?}
+        id="session-start-prompt-mcp-off"
+        role="note"
+        class="text-base-content/70 text-xs"
       >
-        <.icon name="icon-pencil" class="size-3.5" /> Set parameters
-      </button>
+        Voyager's MCP server is off. Turn it on in
+        <.link
+          id="session-start-prompt-settings"
+          href={Helpers.mcp_settings_path()}
+          class="text-primary font-medium underline-offset-2 hover:underline"
+        >Settings</.link>
+        to set this session up with an AI agent.
+      </p>
     </div>
     """
   end
+
+  attr :session_id, :integer, required: true
+  attr :node, :atom, required: true
+  attr :status, :atom, required: true
+  attr :mcp_server, :map, required: true
+
+  defp analyze_with_ai(assigns) do
+    %{session_id: id, node: node, status: status, mcp_server: %{url: url}} = assigns
+    assigns = assign(assigns, :prompt, analyze_prompt(id, node, status, url))
+
+    ~H"""
+    <span
+      :if={@mcp_server.alive?}
+      id="session-analyze-prompt"
+      data-session-id={@session_id}
+      data-session-status={@status}
+      class="hidden"
+    >{@prompt}</span>
+    <.copy_button
+      :if={@mcp_server.alive?}
+      id="session-analyze-prompt-copy"
+      target="#session-analyze-prompt"
+      label="Analyze with AI"
+      copied_label="Prompt copied"
+    />
+    <.tooltip :if={!@mcp_server.alive?} id="session-analyze-mcp-off-tip" position="bottom">
+      <.link
+        id="session-analyze-mcp-off"
+        href={Helpers.mcp_settings_path()}
+        class="btn btn-ghost btn-sm gap-2"
+      >
+        <.icon name="icon-brain" class="size-3.5" /> Analyze with AI
+      </.link>
+      <:content>
+        Voyager's MCP server is off. Turn it on in Settings to analyze this session with an AI agent.
+      </:content>
+    </.tooltip>
+    """
+  end
+
+  defp start_prompt(id, node_name, url) do
+    """
+    #{mcp_setup(url)}
+
+    Set up and run tracing session `#{id}` on node `#{node_name}` with the Voyager MCP tools. \
+    It is already open in Voyager without parameters, so configure that one instead of creating another.
+
+    1. Call `trace_configure` with `session_id: #{id}`, the function to trace and at least one limit \
+    (`max_events`, `max_time_ms` or `max_rate`). I review the parameters in a form before they apply.
+    2. Call `trace_watch` with `session_id: #{id}` to start the session and wait until it ends; \
+    `trace_stop` with `session_id: #{id}` ends it early.
+    3. Summarize its report. Read more of its events with `trace_history` and `session_id: #{id}`.
+
+    What to trace: \
+    """
+  end
+
+  defp analyze_prompt(id, node, :running, url) do
+    """
+    #{mcp_setup(url)}
+
+    Analyze tracing session `#{id}`, running on node `#{node}`, with the Voyager MCP tools.
+
+    1. Call `trace_history` with `session_id: #{id}` to read what it has captured so far: \
+    its summary and its events, page by page (`next_since`) or by `query`.
+    2. Call `trace_watch` with `session_id: #{id}` to keep observing it until it ends, then read \
+    its report; `trace_stop` with `session_id: #{id}` ends it early.
+    3. #{findings()}
+    """
+  end
+
+  defp analyze_prompt(id, node, _status, url) do
+    """
+    #{mcp_setup(url)}
+
+    Analyze tracing session `#{id}`, recorded on node `#{node}`, with the Voyager MCP tools.
+
+    1. Call `trace_history` with `session_id: #{id}` to read its runs, its summary and its events, \
+    page by page (`next_since`) or by `query`.
+    2. #{findings()}
+    """
+  end
+
+  defp mcp_setup(url),
+    do: "If the Voyager MCP tools are not available yet: " <> CodingAgents.setup_prompt(url)
+
+  defp findings,
+    do:
+      "Tell me what stands out: the busiest functions and processes, the slowest calls, " <>
+        "exceptions and anything unusual."
 
   attr :id, :string, required: true
   attr :title, :string, required: true
