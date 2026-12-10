@@ -46,6 +46,31 @@
   --color-brand-vscode: #007acc;
   --color-brand-antigravity: #4285f4;
   --color-brand-zed: #084ccf;
+
+  --animate-bump: bump 2s infinite;
+
+  @keyframes bump {
+    0%,
+    10%,
+    20%,
+    27%,
+    100% {
+      transform: translateY(0);
+      animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+    5% {
+      transform: translateY(-0.5rem);
+      animation-timing-function: cubic-bezier(0.7, 0, 0.8, 0.1);
+    }
+    15% {
+      transform: translateY(-0.1875rem);
+      animation-timing-function: cubic-bezier(0.7, 0, 0.8, 0.1);
+    }
+    23.5% {
+      transform: translateY(-0.0625rem);
+      animation-timing-function: cubic-bezier(0.7, 0, 0.8, 0.1);
+    }
+  }
 }
 
 @plugin 'daisyui/theme' {
