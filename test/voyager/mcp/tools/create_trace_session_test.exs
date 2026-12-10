@@ -88,6 +88,22 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
                execute(%{}, frame(%{"session" => accept(%{"function" => "Date"})}, nil))
     end
 
+    test "prefills a proposed match spec, and rejects one that does not translate" do
+      match_spec = "fn [y] when y > 2000 -> return_trace() end"
+
+      assert {:reply, %InputRequired{} = input, _frame} =
+               execute(%{"function" => "Date.leap_year?/1", "match_spec" => match_spec})
+
+      assert %{"session" => %{"params" => %{"requestedSchema" => schema}}} = input.input_requests
+      assert schema["properties"]["match_spec"]["default"] == match_spec
+
+      for match_spec <- ["[{'_', [], []}]", "fn [y] ->", "fn [a, b] -> true end"] do
+        %{"function" => "Date.leap_year?/1", "match_spec" => match_spec}
+        |> execute()
+        |> assert_error()
+      end
+    end
+
     test "rejects a malformed function before showing the form" do
       for function <- ["Date.", "date leap", "Date.leap_year?/x", "Date/1/2", "Date.x/1000"] do
         %{"function" => function} |> execute() |> assert_error()
@@ -112,6 +128,35 @@ defmodule Voyager.MCP.Tools.CreateTraceSessionTest do
 
       assert %{module: "Elixir.Date", function: "leap_year?", arity: 1, capture: :args} = config
       assert %{processes: :pids, pids: [^pid], max_events: 100, max_time_ms: 60_000} = config
+    end
+
+    test "starts the session with the accepted match spec and reports it", %{pid: pid} do
+      match_spec = "fn [y] when y > 2000 -> message(y); _ -> return_trace() end"
+      content = %{"function" => "Date.leap_year?/1", "pids" => pid, "match_spec" => match_spec}
+
+      assert %{"status" => "running", "match_spec" => ^match_spec} =
+               %{} |> execute(answered(accept(content))) |> run()
+
+      assert %{match_spec_enabled: true, match_spec: spec} = Tracer.active().config
+
+      assert spec == [
+               {[:"$1"], [{:>, :"$1", 2000}], [message: :"$1"]},
+               {:_, [], [{:return_trace}]}
+             ]
+    end
+
+    test "reports why an accepted match spec is refused", %{pid: pid} do
+      content = %{
+        "function" => "Date.leap_year?/1",
+        "pids" => pid,
+        "match_spec" => "fn [a, b] -> true end"
+      }
+
+      assert {:reply, %Response{isError: true, content: [%{"text" => text}]}, _frame} =
+               execute(%{}, answered(accept(content)))
+
+      assert text =~ "match_spec no clause matches arity 1"
+      refute match?(%{status: :running}, Tracer.active())
     end
 
     test "keeps the Elixir prefix of a fully qualified module", %{pid: pid} do
