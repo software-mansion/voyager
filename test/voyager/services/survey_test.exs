@@ -56,11 +56,13 @@ defmodule Voyager.Services.SurveyTest do
     SurveyFakes.stub_website()
     {:ok, survey} = Survey.fetch()
 
-    :persistent_term.put(
-      {Survey, :survey},
-      {survey, System.monotonic_time(:millisecond) - 60_000}
-    )
+    fetched_ago =
+      &:persistent_term.put({Survey, :survey}, {survey, System.monotonic_time(:millisecond) - &1})
 
+    fetched_ago.(59_000)
+    assert Survey.fresh?()
+
+    fetched_ago.(60_000)
     refute Survey.fresh?()
     assert Survey.cached() == survey
   end

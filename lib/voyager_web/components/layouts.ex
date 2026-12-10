@@ -98,7 +98,7 @@ defmodule VoyagerWeb.Layouts do
 
   defp survey_popup(assigns) do
     ~H"""
-    <SurveyComponents.survey_gate :if={@queued} on_open="open-survey" />
+    <SurveyComponents.survey_gate :if={@queued} on_open="open-queued-survey" />
     <SurveyComponents.survey_modal
       :if={@show}
       survey={@survey}

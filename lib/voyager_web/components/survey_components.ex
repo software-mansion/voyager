@@ -432,15 +432,17 @@ defmodule VoyagerWeb.Components.SurveyComponents do
     ~H"""
     <fieldset id={"survey-#{@question.id}"} tabindex="-1" class="focus:outline-none">
       <legend class="mb-3"><.question_title question={@question} /></legend>
-      <p
-        :if={@question.blocked?}
-        id={"survey-#{@question.id}-missing"}
-        class="text-base-content mb-3 hidden items-center gap-2 text-sm font-medium"
-      >
-        <.icon name="icon-circle-alert" class="text-error size-4 shrink-0" />
-        Choose an answer to continue
-      </p>
-      <%!-- Without an id, the paragraph above leaving makes LiveView rebuild this and blur the focused radio. --%>
+      <%!-- A note leaving from right before the radios makes LiveView move or rebuild them, blurring the focused one. --%>
+      <div>
+        <p
+          :if={@question.blocked?}
+          id={"survey-#{@question.id}-missing"}
+          class="text-base-content mb-3 hidden items-center gap-2 text-sm font-medium"
+        >
+          <.icon name="icon-circle-alert" class="text-error size-4 shrink-0" />
+          Choose an answer to continue
+        </p>
+      </div>
       <.segmented
         id={"survey-#{@question.id}-scale"}
         name={@question.name}

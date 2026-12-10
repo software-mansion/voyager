@@ -2,11 +2,11 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
   @moduledoc """
   `on_mount` hook behind the survey button, the Feedback modal and the survey popup. Assigns
   `@survey` (nil while unavailable), `@survey_popup` (`:closed`, `:queued` when opened
-  automatically and waiting for `"open-survey"`, `:open`, or `:shown` once on screen),
-  `@feedback_open?`, `@survey_form`, `@survey_status` and `@survey_nudge`, and handles
-  `"open-feedback"`, `"close-feedback"`, `"open-survey"` (refetches the survey first and opens it
-  only if the website answers), `"survey-shown"` (pushed once the popup is on screen),
-  `"validate-survey"`, `"submit-survey"` and `"close-survey"`.
+  automatically and waiting for the gate's `"open-queued-survey"`, `:open`, or `:shown` once on
+  screen), `@feedback_open?`, `@survey_form`, `@survey_status` and `@survey_nudge`, and handles
+  `"open-feedback"`, `"close-feedback"`, `"open-survey"` and `"open-queued-survey"` (both refetch
+  the survey first and open it only if the website answers), `"survey-shown"` (pushed once the
+  popup is on screen), `"validate-survey"`, `"submit-survey"` and `"close-survey"`.
   """
 
   import Phoenix.LiveView
@@ -54,6 +54,7 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
   defp handle_event(event, _params, %{assigns: %{survey: nil}} = socket)
        when event in [
               "open-survey",
+              "open-queued-survey",
               "survey-shown",
               "validate-survey",
               "submit-survey",
@@ -61,11 +62,16 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
             ],
        do: {:halt, socket}
 
-  # A connect starting in the render that closes a ConnectLive modal lets the gate push this mid-connect.
+  # A click landing before the re-render that disables the connect page's button would fetch mid-connect.
   defp handle_event("open-survey", _params, %{assigns: %{connecting?: true}} = socket),
     do: {:halt, socket}
 
-  defp handle_event("open-survey", _params, socket) do
+  # A connect start or a survey button click can dequeue the popup before the gate's push lands.
+  defp handle_event("open-queued-survey", _params, %{assigns: %{survey_popup: popup}} = socket)
+       when popup != :queued,
+       do: {:halt, socket}
+
+  defp handle_event(event, _params, socket) when event in ["open-survey", "open-queued-survey"] do
     socket
     |> assign(:survey_opening?, true)
     |> fetch_survey()
@@ -140,7 +146,6 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
 
   defp handle_async(:survey_fetch, _failure, socket) do
     socket
-    |> flash_unavailable()
     |> assign_survey(nil)
     |> assign(survey_popup: :closed, survey_opening?: false)
     |> halt()
@@ -171,7 +176,7 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
 
   defp handle_info(:survey_offer, socket), do: {:halt, offer_survey(socket)}
 
-  # A queued or connect page survey would open over the connect in progress; a disconnect offers it again.
+  # A queued or connect page survey would open over the connect; a disconnect or failed connect offers it again.
   defp handle_info(
          {:node_connecting, _node_name},
          %{assigns: %{survey_popup: popup} = assigns} = socket
@@ -180,7 +185,7 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
        do: {:cont, assign(socket, :survey_popup, :closed)}
 
   defp handle_info({event, _node, _reason}, socket)
-       when event in [:node_disconnected, :nodedown],
+       when event in [:node_disconnected, :nodedown, :node_connect_failed],
        do: {:cont, request_offer(socket)}
 
   defp handle_info(_message, socket), do: {:cont, socket}
@@ -203,11 +208,6 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
   defp open_checked_survey(socket),
     do: assign(socket, survey_popup: :open, feedback_open?: false, survey_opening?: false)
 
-  defp flash_unavailable(%{assigns: %{survey_opening?: true}} = socket),
-    do: put_flash(socket, :error, "The survey isn't available right now")
-
-  defp flash_unavailable(socket), do: socket
-
   defp schedule_timers(
          %{assigns: %{survey: %{}, session: %Session{connected_at: connected_at}}} = socket
        ) do
@@ -226,7 +226,7 @@ defmodule VoyagerWeb.Hooks.SurveyHook do
   defp schedule_timers(socket, nil = _previous), do: schedule_timers(socket)
   defp schedule_timers(socket, _previous), do: socket
 
-  # ConnectLive assigns its node session after on_mount, and after this hook sees a disconnect.
+  # ConnectLive assigns its node session after on_mount, and its connect state after this hook sees the event.
   defp request_offer(socket) do
     if offer_page?(socket) and connected?(socket), do: send(self(), :survey_offer)
     socket
