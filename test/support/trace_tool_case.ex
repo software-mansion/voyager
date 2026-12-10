@@ -102,6 +102,11 @@ defmodule Voyager.TraceToolCase do
     end
   end
 
+  @doc "The `Config` attrs of a turned-on match spec written in Elixir syntax."
+  @spec match_spec_attrs(String.t()) :: map()
+  def match_spec_attrs(source),
+    do: %{match_spec_enabled: true, match_spec_source: source, match_spec_syntax: :elixir}
+
   @spec json!({:reply, Response.t(), Frame.t()}) :: map()
   def json!({:reply, %Response{isError: false, content: [%{"text" => json}]}, %Frame{}}),
     do: JSON.decode!(json)

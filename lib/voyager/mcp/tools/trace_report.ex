@@ -73,6 +73,9 @@ defmodule Voyager.MCP.Tools.TraceReport do
 
   def start_error(:no_session), do: @no_session
 
+  def start_error({:unknown_atom, name} = reason) when is_binary(name),
+    do: "`match_spec` " <> Voyager.MatchSpec.format_error(reason)
+
   def start_error(reason), do: "Could not start tracing: #{inspect(reason)}"
 
   @spec other_node(node(), node()) :: String.t()
@@ -287,14 +290,13 @@ defmodule Voyager.MCP.Tools.TraceReport do
         ),
       processes: if(config.processes == :pids, do: config.pids, else: config.processes),
       capture: config.capture,
-      return_trace: config.return_trace,
+      return_trace: Config.chosen_return_trace?(config),
       limits:
         config
         |> Map.take([:max_events, :max_rate, :max_time_ms])
         |> Map.reject(fn {_limit, value} -> is_nil(value) end)
     }
-    |> put_present(:match_spec_source, Config.match_spec_source(config))
-    |> put_present(:match_spec_syntax, config.match_spec_enabled && config.match_spec_syntax)
+    |> put_present(:match_spec, Config.match_spec_source(config))
   end
 
   # Averaged since the first start, so pauses between runs lower it.

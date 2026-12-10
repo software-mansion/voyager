@@ -139,6 +139,16 @@ defmodule Voyager.Services.Tracer.Config do
 
   def match_spec_source(%__MODULE__{}), do: nil
 
+  @doc "The syntax a match spec's leading keyword names: `fn` is Elixir, `fun` is Erlang."
+  @spec infer_match_spec_syntax(String.t()) :: :elixir | :erlang | nil
+  def infer_match_spec_syntax(source) when is_binary(source) do
+    case Regex.run(~r/^(?:[\s(]|[#%][^\n]*)*+(fn|fun)\b/, source, capture: :all_but_first) do
+      ["fn"] -> :elixir
+      ["fun"] -> :erlang
+      nil -> nil
+    end
+  end
+
   @doc """
   Whether clauses of the match spec ask for returns themselves. Then only they trace returns,
   and the Return values input decides nothing.
@@ -328,10 +338,9 @@ defmodule Voyager.Services.Tracer.Config do
 
   # The other syntax's keyword would get a parse error about this syntax's grammar instead.
   defp check_syntax(source, syntax) do
-    case {syntax, Regex.run(~r/^(?:\s|[#%][^\n]*)*+(fn|fun)\b/, source, capture: :all_but_first)} do
-      {:elixir, ["fun"]} -> {:error, {:other_syntax, :erlang}}
-      {:erlang, ["fn"]} -> {:error, {:other_syntax, :elixir}}
-      _keyword -> :ok
+    case infer_match_spec_syntax(source) do
+      other when other in [nil, syntax] -> :ok
+      other -> {:error, {:other_syntax, other}}
     end
   end
 
