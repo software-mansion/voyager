@@ -13,7 +13,7 @@ export SECRET_KEY_BASE VOYAGER_VAULT_KEY
 
 "$release_root/bin/voyager" eval '
 {:ok, _apps} = Application.ensure_all_started(:voyager)
-{:ok, _params} = Voyager.Services.DemoNode.start(:ui)
+{:ok, _params} = Voyager.Services.DemoNode.start()
 peer = :sys.get_state(Voyager.Services.DemoNode).peer
 true = List.keymember?(:peer.call(peer, :application, :which_applications, []), :supervision_tree_demo, 0)
 true = is_reference(:peer.call(peer, :ets, :whereis, [:kv_set]))
