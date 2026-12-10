@@ -35,23 +35,25 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id={@id}>
-      <ConnectComponents.card_tab :if={@offer != :hidden} id="demo-tab" class="left-10">
+    <div id={@id} class="min-w-0">
+      <ConnectComponents.card_tab :if={@offer != :hidden} id="demo-tab">
         <.icon :if={not @starting?} name="icon-binoculars" class="text-primary size-4 shrink-0" />
-        <span :if={@starting?} class="loading loading-spinner loading-xs text-primary"></span>
-        <span class="text-base-content/70">No node at hand?</span>
-        <ConnectComponents.card_tab_button
+        <span :if={@starting?} class="loading loading-spinner loading-xs text-primary shrink-0"></span>
+        <span class="text-base-content/70 truncate">No node at hand?</span>
+        <button
+          type="button"
           id="start-demo-btn"
           phx-click="start_demo"
           phx-target={@myself}
           disabled={@disabled? or @starting?}
+          class="text-primary group inline-flex h-6 cursor-pointer items-center gap-1 rounded font-semibold hover:underline focus-visible:outline-primary focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:text-base-content/40 disabled:cursor-not-allowed disabled:no-underline"
         >
           Start demo
           <.icon
             name="icon-arrow-right"
             class="size-3.5 transition-transform group-hover:translate-x-0.5 group-disabled:translate-x-0"
           />
-        </ConnectComponents.card_tab_button>
+        </button>
         <button
           :if={@offer == :dismissible}
           type="button"

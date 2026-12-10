@@ -906,9 +906,9 @@ defmodule VoyagerWeb.ConnectComponents do
     """
   end
 
-  @doc "A tab peeking out above the connect card, which must sit over it."
+  @doc "A tab peeking out above the connect card, in a row the card must sit over."
   attr :id, :string, required: true
-  attr :class, :string, required: true, doc: "its horizontal position, e.g. `left-10`"
+  attr :class, :string, default: nil
   slot :inner_block, required: true
 
   def card_tab(assigns) do
@@ -917,30 +917,12 @@ defmodule VoyagerWeb.ConnectComponents do
       id={@id}
       role="note"
       class={[
-        "border-primary/30 bg-primary/5 rounded-t-box pb-4.5 absolute bottom-full -mb-3.5 flex items-center gap-2 whitespace-nowrap border-2 pt-1.5 pr-1.5 pl-3 text-xs",
+        "border-primary/30 bg-primary/5 rounded-t-box pb-4.5 flex items-center gap-2 whitespace-nowrap border-2 pt-1.5 pr-1.5 pl-3 text-xs",
         @class
       ]}
     >
       {render_slot(@inner_block)}
     </div>
-    """
-  end
-
-  @doc "The link-styled button of a `card_tab/1`."
-  attr :id, :string, required: true
-  attr :rest, :global, include: ~w(disabled)
-  slot :inner_block, required: true
-
-  def card_tab_button(assigns) do
-    ~H"""
-    <button
-      type="button"
-      id={@id}
-      class="text-primary group inline-flex h-6 cursor-pointer items-center gap-1 rounded font-semibold hover:underline focus-visible:outline-primary focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:text-base-content/40 disabled:cursor-not-allowed disabled:no-underline"
-      {@rest}
-    >
-      {render_slot(@inner_block)}
-    </button>
     """
   end
 
