@@ -25,7 +25,8 @@ defmodule VoyagerWeb.Router do
         {VoyagerWeb.Hooks.NodeSessionHook, :observe_node_session},
         {VoyagerWeb.Hooks.DemoNodeHook, :notify_stopped},
         VoyagerWeb.Hooks.OnboardingHook,
-        VoyagerWeb.Hooks.AppUpdateHook
+        VoyagerWeb.Hooks.AppUpdateHook,
+        VoyagerWeb.Hooks.SurveyHook
       ] do
       live "/", ConnectLive, :index
     end
@@ -51,7 +52,8 @@ defmodule VoyagerWeb.Router do
         VoyagerWeb.Hooks.OnboardingHook,
         VoyagerWeb.Hooks.McpAgentsHook,
         VoyagerWeb.Hooks.TracingStatusHook,
-        VoyagerWeb.Hooks.AppUpdateHook
+        VoyagerWeb.Hooks.AppUpdateHook,
+        VoyagerWeb.Hooks.SurveyHook
       ] do
       live "/node/:node", NodeInfoLive, :index
       live "/node/:node/supervision-tree", SupervisionTreeLive, :index

@@ -850,17 +850,24 @@ defmodule VoyagerWeb.CoreComponents do
   defp copy_icon_class(false, _size), do: "size-4"
 
   @doc "Segmented radio group for a set of mutually exclusive options."
+  attr :id, :string, default: nil
   attr :name, :string, required: true
   attr :value, :any, required: true, doc: "Currently selected value (compared as a string)"
-  attr :options, :list, required: true, doc: "List of `%{value:, label:, id: (optional)}` maps"
+
+  attr :options, :list,
+    required: true,
+    doc: "List of `%{value:, label:, id: (optional), describedby: (optional)}` maps"
+
   attr :disabled, :boolean, default: false
+  attr :required, :boolean, default: false
   attr :size, :string, default: "xs", doc: "DaisyUI button size class (xs, sm, md, lg)"
   attr :full_width, :boolean, default: false
+  attr :tiles, :boolean, default: false, doc: "separate bordered tiles instead of a joined bar"
   attr :class, :any, default: nil
 
   def segmented(assigns) do
     ~H"""
-    <div class={["join", @class]}>
+    <div id={@id} class={[if(@tiles, do: "flex gap-2", else: "join"), @class]}>
       <input
         :for={opt <- @options}
         type="radio"
@@ -868,26 +875,28 @@ defmodule VoyagerWeb.CoreComponents do
         value={opt.value}
         id={opt[:id]}
         aria-label={opt.label}
+        aria-describedby={opt[:describedby]}
         checked={to_string(@value) == to_string(opt.value)}
         disabled={@disabled}
-        class={
-          segmented_radio_class(
-            @disabled,
-            to_string(@value) == to_string(opt.value),
-            @size,
-            @full_width
-          )
-        }
+        required={@required}
+        class={[
+          "btn-#{@size} btn font-mono",
+          @full_width && "flex-1",
+          segmented_radio_class(@tiles, @disabled, to_string(@value) == to_string(opt.value))
+        ]}
       />
     </div>
     """
   end
 
-  defp segmented_radio_class(disabled?, active?, size, full_width?) do
+  # WebKit drops :focus-visible when arrow keys move between radios, so the outline is on :focus.
+  defp segmented_radio_class(true = _tiles?, _disabled?, _active?) do
+    "focus:outline-primary focus:outline-2 focus:outline-offset-2 rounded-field border-base-300 bg-base-100 text-base-content font-medium shadow-none checked:border-primary checked:bg-primary/10 checked:text-primary disabled:opacity-60 not-checked:hover:border-base-content/40"
+  end
+
+  defp segmented_radio_class(false = _tiles?, disabled?, active?) do
     [
-      "join-item btn btn-soft font-mono text-xs transition-opacity",
-      "btn-#{size}",
-      if(full_width?, do: "flex-1"),
+      "join-item btn-soft text-xs transition-opacity",
       "checked:text-primary-content",
       if(disabled? && active?,
         do: "!opacity-100 !bg-base-content/20 !text-primary-content",

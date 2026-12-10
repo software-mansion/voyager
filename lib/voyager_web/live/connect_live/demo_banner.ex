@@ -2,6 +2,7 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
   use VoyagerWeb, :live_component
 
   alias Voyager.Services.DemoNode
+  alias VoyagerWeb.ConnectComponents
   alias VoyagerWeb.ConnectLive.DirectConnect
 
   @impl true
@@ -34,16 +35,11 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id={@id}>
-      <div
-        :if={@offer != :hidden}
-        id="demo-tab"
-        role="note"
-        class="border-primary/30 bg-primary/5 rounded-t-box -top-9.5 pb-4.5 absolute left-10 flex items-center gap-2 whitespace-nowrap border-2 pt-1.5 pr-1.5 pl-3 text-xs"
-      >
+    <div id={@id} class="min-w-0">
+      <ConnectComponents.card_tab :if={@offer != :hidden} id="demo-tab">
         <.icon :if={not @starting?} name="icon-binoculars" class="text-primary size-4 shrink-0" />
-        <span :if={@starting?} class="loading loading-spinner loading-xs text-primary"></span>
-        <span class="text-base-content/70">No node at hand?</span>
+        <span :if={@starting?} class="loading loading-spinner loading-xs text-primary shrink-0"></span>
+        <span class="text-base-content/70 truncate">No node at hand?</span>
         <button
           type="button"
           id="start-demo-btn"
@@ -70,7 +66,7 @@ defmodule VoyagerWeb.ConnectLive.DemoBanner do
         >
           <.icon name="icon-x" class="size-3.5" />
         </button>
-      </div>
+      </ConnectComponents.card_tab>
     </div>
     """
   end

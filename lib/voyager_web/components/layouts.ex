@@ -8,6 +8,7 @@ defmodule VoyagerWeb.Layouts do
   embed_templates "layouts/*"
 
   alias Voyager.NodeSession.Session
+  alias VoyagerWeb.Components.SurveyComponents
 
   @doc """
   Renders the connect layout — bare full-screen wrapper with no application
@@ -16,11 +17,21 @@ defmodule VoyagerWeb.Layouts do
   attr :flash, :map, required: true, doc: "the map of flash messages"
 
   def connect(assigns) do
+    assigns = assign_popups(assigns)
+
     ~H"""
     {@inner_content}
     <.flash_group flash={@flash} />
     <.onboarding_modal show={assigns[:show_onboarding?]} />
-    <.app_update_modal :if={!assigns[:show_onboarding?]} update={assigns[:app_update]} />
+    <.app_update_modal :if={@show_update?} update={assigns[:app_update]} />
+    <.survey_popup
+      show={@show_survey?}
+      queued={@survey_popup == :queued}
+      survey={@survey}
+      form={@survey_form}
+      status={@survey_status}
+      return_focus="#connect-title"
+    />
     """
   end
 
@@ -46,6 +57,8 @@ defmodule VoyagerWeb.Layouts do
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
   def app(assigns) do
+    assigns = assign_popups(assigns)
+
     ~H"""
     <.flash_group flash={@flash} />
     <VoyagerWeb.Components.Shell.shell
@@ -53,12 +66,62 @@ defmodule VoyagerWeb.Layouts do
       session={@session}
       mcp_agents={assigns[:mcp_agents]}
       tracing_session={assigns[:tracing_session]}
+      survey_nudge={@survey_nudge}
     >
       {@inner_content}
     </VoyagerWeb.Components.Shell.shell>
+    <SurveyComponents.feedback_modal
+      :if={@feedback_open?}
+      survey?={@survey != nil}
+      on_survey="open-survey"
+      on_close="close-feedback"
+    />
+    <.survey_popup
+      show={@show_survey?}
+      queued={@survey_popup == :queued}
+      survey={@survey}
+      form={@survey_form}
+      status={@survey_status}
+      return_focus="#sidebar-feedback"
+    />
     <.onboarding_modal show={assigns[:show_onboarding?]} />
-    <.app_update_modal :if={!assigns[:show_onboarding?]} update={assigns[:app_update]} />
+    <.app_update_modal :if={@show_update?} update={assigns[:app_update]} />
     """
+  end
+
+  attr :show, :boolean, required: true
+  attr :queued, :boolean, required: true
+  attr :survey, :map, default: nil
+  attr :form, Phoenix.HTML.Form, required: true
+  attr :status, :atom, required: true
+  attr :return_focus, :string, required: true
+
+  defp survey_popup(assigns) do
+    ~H"""
+    <SurveyComponents.survey_gate :if={@queued} on_open="open-queued-survey" />
+    <SurveyComponents.survey_modal
+      :if={@show}
+      survey={@survey}
+      form={@form}
+      status={@status}
+      on_change="validate-survey"
+      on_submit="submit-survey"
+      on_close="close-survey"
+      on_shown="survey-shown"
+      return_focus={@return_focus}
+    />
+    """
+  end
+
+  # An update popup and the survey can open over each other; whichever reached the screen first stays.
+  defp assign_popups(assigns) do
+    popup = assigns[:survey_popup]
+
+    assign(assigns,
+      show_survey?:
+        popup == :shown or (popup == :open and not app_update_popup?(assigns[:app_update])),
+      show_update?: !assigns[:show_onboarding?] and popup != :shown and !assigns[:feedback_open?]
+    )
   end
 
   @doc """
@@ -86,6 +149,13 @@ defmodule VoyagerWeb.Layouts do
     """
   end
 
+  defp app_update_popup?(update),
+    do:
+      match?(
+        %{popup?: true, status: status} when status in [:available, :installing, :failed],
+        update
+      )
+
   @doc """
   Renders the popup offering the desktop app update announced by the Tauri shell.
   Its buttons send `"install-app-update"` and `"dismiss-app-update"`, handled by
@@ -96,7 +166,7 @@ defmodule VoyagerWeb.Layouts do
   def app_update_modal(assigns) do
     ~H"""
     <div
-      :if={@update && @update.popup? && @update.status in [:available, :installing, :failed]}
+      :if={app_update_popup?(@update)}
       id="app-update-modal"
       role="dialog"
       aria-modal="true"
