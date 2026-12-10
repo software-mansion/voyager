@@ -330,29 +330,6 @@ defmodule VoyagerWeb.TracingSessionLogTest do
     assert strings in 2..17
   end
 
-  test "shows a call's match spec message in its row and tooltip", %{conn: conn} do
-    %{id: id} = start!()
-    view = open(conn, id)
-
-    call = %{
-      seq: 2,
-      kind: :trace,
-      type: :call,
-      at: 0,
-      pid: self(),
-      process: :my_server,
-      mfa: {Date, :leap_year?, 1},
-      message: {:data, [1, 2]}
-    }
-
-    send(view.pid, {:session_entries, Tracer.active(), [call]})
-    flush_log(view)
-
-    assert has_element?(view, "#entry-2-term", "leap_year?/1")
-    assert has_element?(view, "#entry-2-term", "{:data, [1, 2]}")
-    assert has_element?(view, "#entry-2-term-content", "Message")
-  end
-
   test "does not link pids of another node's session", %{conn: conn} do
     %{id: id} = start!()
     call_traced!(1, 1)

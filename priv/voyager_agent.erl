@@ -656,6 +656,7 @@ bound_records([Record | Rest], Budget, Truncated, Acc) ->
 -define(TRACE_NAMES_CAP, 1_000).
 -define(TRACE_MAX_SESSIONS, 5).
 -define(TRACE_MAX_PIDS, 100).
+-define(TRACE_MAX_CLAUSES, 10).
 -define(TRACE_SPEC_FIELDS,
         [module, function, arity, processes, capture, scope, return_trace, match_spec]).
 -define(TRACE_LIMITS, [max_events, max_rate, max_time_ms]).
@@ -666,7 +667,6 @@ bound_records([Record | Rest], Budget, Truncated, Acc) ->
          collector :: pid(),
          limits :: trace_limits(),
          budget :: non_neg_integer(),
-         mark :: reference(),
          time_offset :: integer(),
          buffer = [] :: [map()],
          buffered = 0 :: non_neg_integer(),
@@ -738,10 +738,8 @@ trace_validate(Spec, Limits) ->
         #{processes := Processes, scope := Scope, return_trace := ReturnTrace} = Spec,
         {ok, {M, _, _} = MFA} ?= trace_mfa(Spec),
         ok ?= traceable(M, Processes),
-        %% A reference of this run, as a traced call can carry any fixed term in its own message.
-        Mark = make_ref(),
-        {ok, MatchSpec} ?= trace_match_spec(maps:get(match_spec, Spec), ReturnTrace, Mark),
-        {ok, {MFA, Scope, MatchSpec, Processes, trace_flags(Spec), Limits, Mark}}
+        {ok, MatchSpec} ?= trace_match_spec(maps:get(match_spec, Spec), ReturnTrace),
+        {ok, {MFA, Scope, MatchSpec, Processes, trace_flags(Spec), Limits}}
     end.
 
 first_invalid(Fields, Valid) ->
@@ -885,19 +883,18 @@ generated_function(Name) ->
             false
     end.
 
-trace_match_spec(undefined, ReturnTrace, Mark) ->
-    {ok, [{'_', [], return_body(ReturnTrace, Mark)}]};
-trace_match_spec(Encoded, ReturnTrace, Mark) ->
+trace_match_spec(undefined, ReturnTrace) ->
+    {ok, [{'_', [], return_body(ReturnTrace)}]};
+trace_match_spec(Encoded, ReturnTrace) ->
     maybe
         {ok, MatchSpec} ?= decode_atoms(Encoded),
-        Clauses = [return_clause(Clause, ReturnTrace) || Clause <- MatchSpec],
-        false ?= refused_action([{G, B} || {false, {_, G, B}} <- Clauses], ?TRACE_REFUSED_ACTIONS),
-        %% With `exception_trace', silenced calls grow a tail-recursive loop's stack and no limit fires.
-        false ?= refused_action([{G, B} || {true, {_, G, B}} <- Clauses], ?TRACE_RETURN_REFUSED_ACTIONS),
+        false ?= refused_action([{Guards, Body} || {_Head, Guards, Body} <- MatchSpec],
+                                refused_actions(ReturnTrace)),
         %% `match_spec_test' runs the body here (`enable_trace' segfaults); `false' keeps it compile-only.
         {ok, _, _, _} ?=
-            erlang:match_spec_test([], [{H, [false | G], B} || {_, {H, G, B}} <- Clauses], trace),
-        {ok, [{H, G, B ++ return_body(Returns, Mark)} || {Returns, {H, G, B}} <- Clauses]}
+            erlang:match_spec_test([], [{H, [false | G], B} || {H, G, B} <- MatchSpec], trace),
+        {ok,
+         [{Head, Guards, Body ++ return_body(ReturnTrace)} || {Head, Guards, Body} <- MatchSpec]}
     else
         {value, Action} ->
             {error, {refused_action, Action}};
@@ -932,27 +929,17 @@ decode_atom(Map) when is_map(Map) ->
 decode_atom(Term) ->
     Term.
 
-return_clause({Head, Guards, Body}, ReturnTrace) ->
-    {Asked, Kept} = take_return_actions(Body),
-    {ReturnTrace orelse Asked, {Head, Guards, Kept}}.
-
-%% Only a whole body term asks: nested in another term the action stays refused.
-take_return_actions([Action | Rest])
-    when Action =:= {return_trace}; Action =:= {exception_trace} ->
-    {_Asked, Kept} = take_return_actions(Rest),
-    {true, Kept};
-take_return_actions([Term | Rest]) ->
-    {Asked, Kept} = take_return_actions(Rest),
-    {Asked, [Term | Kept]};
-take_return_actions(Tail) ->
-    {false, Tail}.
-
 %% `exception_trace' also closes a frame on a raise, so a call never stays open in Voyager.
-%% The message marks the call as one whose return will come; no clause that gets it has its own.
-return_body(true, Mark) ->
-    [{message, Mark}, {exception_trace}];
-return_body(false, _Mark) ->
+return_body(true) ->
+    [{exception_trace}];
+return_body(false) ->
     [].
+
+%% With `exception_trace', silenced calls grow a tail-recursive loop's stack and no limit fires.
+refused_actions(true) ->
+    [message | ?TRACE_REFUSED_ACTIONS];
+refused_actions(false) ->
+    ?TRACE_REFUSED_ACTIONS.
 
 refused_action(Term, Refused) when is_tuple(Term), tuple_size(Term) > 0 ->
     case lists:member(element(1, Term), Refused) of
@@ -1005,7 +992,7 @@ spawn_tracer(Collector, Plan) ->
     end.
 
 %% A tracer that dies takes its session with it, so only clean failures need a destroy.
-tracer_init(Caller, Ref, Collector, {_, _, _, Processes, _, Limits, Mark} = Plan) ->
+tracer_init(Caller, Ref, Collector, {_, _, _, Processes, _, Limits} = Plan) ->
     put(?TRACER_TAG, true),
     Session = trace:session_create(session_name(Processes), self(), []),
     case tracer_install(Session, Plan) of
@@ -1023,7 +1010,6 @@ tracer_init(Caller, Ref, Collector, {_, _, _, Processes, _, Limits, Mark} = Plan
                                 collector = Collector,
                                 limits = Limits,
                                 budget = maps:get(budget, Limits),
-                                mark = Mark,
                                 time_offset = TimeOffset,
                                 window = {erlang:monotonic_time(millisecond), 0}});
         {error, _} = Error ->
@@ -1036,7 +1022,7 @@ session_name(Pids) when is_list(Pids) ->
 session_name(_ProcessSet) ->
     voyager_all.
 
-tracer_install(Session, {MFA, Scope, MatchSpec, Processes, Flags, _Limits, _Mark}) ->
+tracer_install(Session, {MFA, Scope, MatchSpec, Processes, Flags, _Limits}) ->
     maybe
         ok ?= session_cap(),
         ok ?= trace_function(Session, MFA, MatchSpec, Scope),
@@ -1091,13 +1077,10 @@ tracer_loop(T) ->
             tracer_receive(T)
     end.
 
-tracer_receive(#tracer{budget = Budget, mark = Mark} = T) ->
+tracer_receive(#tracer{budget = Budget} = T) ->
     receive
         {trace_ts, Pid, call, MFA, Ts} ->
             tracer_event(T, Pid, Ts, call_event(MFA, Budget));
-        {trace_ts, Pid, call, MFA, Mark, Ts} ->
-            {CallMFA, Event} = call_event(MFA, Budget),
-            tracer_event(T, Pid, Ts, {CallMFA, Event#{returns => true}});
         {trace_ts, Pid, call, MFA, Message, Ts} ->
             {CallMFA, Event} = call_event(MFA, Budget),
             tracer_event(T, Pid, Ts, {CallMFA, with_message(Event, Message, Budget)});

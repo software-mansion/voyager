@@ -7,7 +7,6 @@ defmodule Voyager.Services.Tracer.Search do
   Case folds ASCII only, so the in-memory filter and SQLite's `LIKE` agree.
   """
 
-  alias Voyager.Schemas.TraceEvent
   alias Voyager.Services.TermSyntax
   alias Voyager.Services.Tracer.Entry
   alias Voyager.TermFormatter.Erlang, as: ErlangFormatter
@@ -26,7 +25,7 @@ defmodule Voyager.Services.Tracer.Search do
 
   defp line(%{mfa: mfa} = entry, format_term, format_mfa) do
     terms =
-      for key <- TraceEvent.term_fields(),
+      for key <- [:args, :value],
           Map.has_key?(entry, key),
           do: term_text(key, entry[key], format_term)
 

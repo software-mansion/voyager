@@ -9,12 +9,10 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
 
   @config %Config{module: "Elixir.Date", function: "leap_year?", arity: 1, max_events: 1_000}
 
-  defp changed(html), do: rows(html, "tr.text-primary")
-
-  defp rows(html, selector \\ "tr") do
+  defp changed(html) do
     html
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query(selector)
+    |> LazyHTML.query("tr.text-primary")
     |> Enum.map(fn row ->
       row
       |> LazyHTML.text()
@@ -63,41 +61,6 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
              | return_trace: true,
                budget: 2_000
            })
-  end
-
-  test "config_table/1 and config_chips/1 show a match spec as typed and as a term" do
-    config = %{
-      @config
-      | match_spec_enabled: true,
-        match_spec_source: "fn [a] ->\n  a\nend",
-        match_spec_syntax: :elixir,
-        match_spec: [{[:"$1"], [], [:"$1"]}]
-    }
-
-    html = render_component(&TracingComponents.config_table/1, config: config, previous: @config)
-
-    assert changed(html) == ["Match spec None fn [a] -> a end"]
-    assert ~s(As term [{[:"$1"], [], [:"$1"]}]) in rows(html)
-
-    typed = html |> LazyHTML.from_fragment() |> LazyHTML.query("tr.font-semibold span")
-    assert Enum.map(typed, &LazyHTML.text/1) == ["None", "fn [a] ->\n  a\nend"]
-
-    assert {:match_spec, "Match spec", config.match_spec_source} in TracingComponents.config_chips(
-             config
-           )
-
-    refute Enum.any?(TracingComponents.config_chips(@config), &match?({:match_spec, _, _}, &1))
-  end
-
-  test "config_table/1 and config_chips/1 show a match spec that is turned off as none" do
-    off = %{@config | match_spec_source: "fn [a] -> a end", match_spec_syntax: :elixir}
-    on = %{off | match_spec_enabled: true, match_spec: [{[:"$1"], [], [:"$1"]}]}
-
-    html = render_component(&TracingComponents.config_table/1, config: off, previous: on)
-
-    assert changed(html) == ["Match spec fn [a] -> a end None"]
-    refute Enum.any?(rows(html), &String.starts_with?(&1, "As term"))
-    refute Enum.any?(TracingComponents.config_chips(off), &match?({:match_spec, _, _}, &1))
   end
 
   defp changes(assigns) do

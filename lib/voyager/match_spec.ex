@@ -4,8 +4,8 @@ defmodule Voyager.MatchSpec do
   else) and checks it in steps the caller composes:
 
       with {:ok, spec} <- MatchSpec.parse_fun(input, :elixir, :trace),
-           :ok <- MatchSpec.check_clauses(spec, Refusals.max_match_spec_clauses()),
-           :ok <- MatchSpec.check_actions(spec, Refusals.refused_actions(return_trace?)),
+           :ok <- MatchSpec.check_clauses(spec, 10),
+           :ok <- MatchSpec.check_actions(spec, Tracer.Refusals.refused_actions()),
            :ok <- MatchSpec.check_body(spec),
            :ok <- MatchSpec.check_compiles(spec, :trace),
            encoded = MatchSpec.encode(spec),
@@ -161,9 +161,6 @@ defmodule Voyager.MatchSpec do
   @spec agent_macros() :: keyword()
   def agent_macros, do: [MAX_MATCH_SPEC_BYTES: @max_match_spec_bytes]
 
-  @spec max_bytes() :: pos_integer()
-  def max_bytes, do: @max_bytes
-
   @doc "The largest encoded match spec the agent takes."
   @spec max_match_spec_bytes() :: pos_integer()
   def max_match_spec_bytes, do: @max_match_spec_bytes
@@ -223,9 +220,7 @@ defmodule Voyager.MatchSpec do
     do: "`#{op}` is only allowed in a guard, not in a match spec body"
 
   def format_error({:compile, errors}), do: Enum.join(errors, " ")
-
-  def format_error({:unknown_atom, name}),
-    do: "atom #{inspect(name, printable_limit: 255)} does not exist on the node"
+  def format_error({:unknown_atom, name}), do: "atom '#{name}' does not exist on the node"
 
   # ERTS also reads `$1001` and up as variables; tagged, they work only where the node has them.
   # A node has `$*` only once it has loaded `ms_transform`, so a tagged one would be refused.

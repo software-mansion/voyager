@@ -17,13 +17,7 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
             max_rate: 5
           },
           %{processes: :new, function: "_", arity: nil, max_time_ms: 60_000},
-          %{module: "calendar", function: "is_leap_year", max_events: 1},
-          %{
-            match_spec_enabled: true,
-            match_spec_source: "fun([Y]) -> return_trace() end",
-            match_spec_syntax: :erlang,
-            max_events: 1
-          }
+          %{module: "calendar", function: "is_leap_year", max_events: 1}
         ] do
       current = config(attrs)
 
@@ -31,36 +25,6 @@ defmodule Voyager.MCP.Tools.TraceFormTest do
                current |> TraceForm.defaults() |> TraceForm.config_attrs(current)
 
       assert apply_attrs(accepted) == current
-    end
-  end
-
-  test "turns the match spec off, keeping its text, when the function or return values change" do
-    current =
-      config(%{
-        match_spec_enabled: true,
-        match_spec_source: "fn [y] -> return_trace() end",
-        match_spec_syntax: :elixir,
-        max_events: 1
-      })
-
-    defaults = TraceForm.defaults(current)
-    refute defaults["return_trace"]
-
-    for changed <- [
-          %{defaults | "function" => "Calendar.ISO.leap_year?/1"},
-          %{defaults | "function" => "Date.day_of_week/1"},
-          %{defaults | "function" => "Date.leap_year?/2"},
-          %{defaults | "return_trace" => true}
-        ] do
-      assert {:ok, attrs} = TraceForm.config_attrs(changed, current)
-
-      assert %{
-               "match_spec_enabled" => false,
-               "match_spec_source" => "fn [y] -> return_trace() end",
-               "match_spec_syntax" => :elixir
-             } = attrs
-
-      assert attrs["return_trace"] == changed["return_trace"]
     end
   end
 

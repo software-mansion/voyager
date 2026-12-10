@@ -7,7 +7,6 @@ defmodule Voyager.Actions.TraceEntries do
   alias Voyager.Repo
   alias Voyager.Schemas.TraceEvent
   alias Voyager.Schemas.TraceSessionEvent
-  alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Search
   alias Voyager.StoredTerm
 
@@ -60,7 +59,7 @@ defmodule Voyager.Actions.TraceEntries do
     %{
       origin: entry.origin,
       node: Atom.to_string(entry.node),
-      config: Config.to_stored(entry.config)
+      config: Map.from_struct(entry.config)
     }
   end
 
@@ -87,10 +86,8 @@ defmodule Voyager.Actions.TraceEntries do
       arity: a,
       args: if(Map.has_key?(entry, :args), do: StoredTerm.encode(entry.args)),
       value: if(Map.has_key?(entry, :value), do: StoredTerm.encode(entry.value)),
-      message: if(Map.has_key?(entry, :message), do: StoredTerm.encode(entry.message)),
       truncated: entry[:truncated],
       duration_us: entry[:duration_us],
-      returns: entry[:returns],
       search_text: Search.text(entry)
     })
   end

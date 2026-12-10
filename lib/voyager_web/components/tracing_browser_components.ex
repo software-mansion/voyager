@@ -418,7 +418,6 @@ defmodule VoyagerWeb.Components.TracingBrowserComponents do
             id="overview-params"
             position="bottom"
             class="mt-2 flex w-fit min-w-0 max-w-full flex-col items-start gap-2.5"
-            tip_class="max-w-xl!"
           >
             <h2
               id="overview-mfa"

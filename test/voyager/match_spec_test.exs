@@ -983,8 +983,7 @@ defmodule Voyager.MatchSpecTest do
             {{:encoded_too_large, 65_536}, "the expanded, encoded spec is over 65536 bytes"},
             {{:refused_action, :return_trace}, "the return_trace action is not allowed"},
             {{:compile, ["Variable $7 is unbound.", "Bad."]}, "Variable $7 is unbound. Bad."},
-            {{:unknown_atom, "nope"}, ~s(atom "nope" does not exist on the node)},
-            {{:unknown_atom, <<255, 254>>}, "atom <<255, 254>> does not exist on the node"}
+            {{:unknown_atom, "nope"}, "atom 'nope' does not exist on the node"}
           ] do
         assert MatchSpec.format_error(reason) == message
       end

@@ -4,7 +4,6 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
   use VoyagerWeb, :html
 
   alias Phoenix.HTML.Form
-  alias Voyager.Services.Tracer.Config
   alias VoyagerWeb.FormSchemas.TraceConfigParams
 
   @processes [
@@ -30,34 +29,16 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
     # The browser marks inputs never typed in as `_unused_`; their errors wait for a submit.
     errors = Enum.filter(form.errors, fn {field, _} -> used_input?(form[field]) end)
 
-    match_spec_source? = String.trim(to_string(form[:match_spec_source].value)) != ""
-
-    # Pids kept for another process set, and a syntax with no match spec, stay out of the config.
-    unchanged = [selected != "pids" && :pids, not match_spec_source? && :match_spec_syntax]
-
-    match_spec_return_trace? =
-      form.source
-      |> Ecto.Changeset.apply_changes()
-      |> TraceConfigParams.to_config()
-      |> Config.match_spec_return_trace?()
-
     assigns =
       assign(assigns,
         form: %{form | errors: errors},
-        changed?: Enum.any?(Map.keys(form.source.changes), &(&1 not in unchanged)),
+        # Pids kept for another process set stay out of the config, so they change nothing.
+        changed?: Enum.any?(Map.keys(form.source.changes), &(&1 != :pids or selected == "pids")),
         processes: @processes,
         selected: selected,
         pids: form[:pids].value |> TraceConfigParams.split_pids() |> Enum.uniq(),
         module_examples: TraceConfigParams.module_examples(),
-        return_trace?: Form.normalize_value("checkbox", form[:return_trace].value),
-        match_spec_return_trace?: match_spec_return_trace?,
-        return_values_hint:
-          if(match_spec_return_trace?,
-            do: "Traced by the match spec clauses that ask for them.",
-            else: "Also traces returns and exceptions, which gives call durations."
-          ),
-        match_spec_enabled?: Form.normalize_value("checkbox", form[:match_spec_enabled].value),
-        match_spec_placeholder: match_spec_placeholder(form[:match_spec_syntax].value)
+        return_trace?: Form.normalize_value("checkbox", form[:return_trace].value)
       )
 
     ~H"""
@@ -265,22 +246,19 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                         ]}
                       />
                     </.capture_row>
-                    <.capture_row title="Return values" hint={@return_values_hint}>
-                      <%!-- A disabled checkbox sends nothing, so this carries the choice kept for when the match spec lets go. --%>
-                      <input
-                        type="hidden"
-                        name={@form[:return_trace].name}
-                        value={to_string(@match_spec_return_trace? and @return_trace?)}
-                      />
+                    <.capture_row
+                      title="Return values"
+                      hint="Also traces returns and exceptions, which gives call durations."
+                    >
+                      <input type="hidden" name={@form[:return_trace].name} value="false" />
                       <input
                         type="checkbox"
                         id={@form[:return_trace].id}
                         name={@form[:return_trace].name}
                         value="true"
-                        checked={@return_trace? or @match_spec_return_trace?}
-                        disabled={@match_spec_return_trace?}
+                        checked={@return_trace?}
                         aria-label="Return values"
-                        class="toggle toggle-primary disabled:opacity-60"
+                        class="toggle toggle-primary"
                       />
                     </.capture_row>
                   </div>
@@ -322,61 +300,19 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
                       </div>
                       <.input field={@form[:budget]} type="number" min="0" float_errors />
                     </div>
-                    <div class="col-span-2">
-                      <div class="mb-1 flex h-6 items-center gap-2">
-                        <label for={@form[:match_spec_enabled].id} class="text-sm font-medium">
-                          Match spec
-                        </label>
-                        <input type="hidden" name={@form[:match_spec_enabled].name} value="false" />
-                        <input
-                          type="checkbox"
-                          id={@form[:match_spec_enabled].id}
-                          name={@form[:match_spec_enabled].name}
-                          value="true"
-                          checked={@match_spec_enabled?}
-                          class="toggle toggle-primary toggle-sm"
-                        />
-                        <.segmented
-                          name={@form[:match_spec_syntax].name}
-                          value={@form[:match_spec_syntax].value}
-                          class={["ml-auto", not @match_spec_enabled? && "hidden"]}
-                          options={[
-                            %{
-                              value: "elixir",
-                              label: "Elixir",
-                              id: "config_match_spec_syntax_elixir"
-                            },
-                            %{value: "erlang", label: "Erlang", id: "config_match_spec_syntax_erlang"}
-                          ]}
-                        />
-                      </div>
-                      <div
-                        id="config-match-spec-editor"
-                        phx-hook="CodeEditor"
-                        data-syntax={@form[:match_spec_syntax].value}
-                        data-placeholder={@match_spec_placeholder}
-                        data-label="Match spec"
-                        data-disabled={not @match_spec_enabled?}
+                    <div>
+                      <label
+                        for="config-match-spec"
+                        class="mb-1 flex items-center gap-1.5 text-sm font-medium"
                       >
-                        <div
-                          id="config-match-spec-frame"
-                          class={[
-                            "textarea font-mono h-auto w-full p-0",
-                            not @match_spec_enabled? && "cursor-not-allowed opacity-60",
-                            @form[:match_spec_source].errors != [] && "textarea-error"
-                          ]}
-                        >
-                          <div id="config-match-spec-code" phx-update="ignore" data-editor></div>
-                        </div>
-                        <%!-- phx-update="ignore": the editor owns the text, a patch would put back an older one. --%>
-                        <.input
-                          field={@form[:match_spec_source]}
-                          type="textarea"
-                          class="hidden"
-                          phx-debounce="300"
-                          phx-update="ignore"
-                        />
-                      </div>
+                        Match spec <span class="badge badge-ghost badge-xs">Coming soon</span>
+                      </label>
+                      <input
+                        id="config-match-spec"
+                        disabled
+                        placeholder="fn [a, _] when a > 10 -> :return_trace end"
+                        class="input font-mono w-full"
+                      />
                     </div>
                   </div>
                 </section>
@@ -430,11 +366,6 @@ defmodule VoyagerWeb.TracingSessionLive.ConfigModal do
     </div>
     """
   end
-
-  defp match_spec_placeholder(syntax) when syntax in [:erlang, "erlang"],
-    do: "fun([A, _]) when A > 10 -> true end"
-
-  defp match_spec_placeholder(_elixir), do: "fn [a, _] when a > 10 -> true end"
 
   attr :hint, :string, default: nil
   slot :inner_block, required: true

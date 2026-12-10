@@ -22,8 +22,6 @@ defmodule Voyager.Services.Tracer.RunTest do
 
   defp event(type, at), do: %{type: type, at: at, pid: self(), mfa: @mfa}
 
-  defp returning(call), do: Map.put(call, :returns, true)
-
   defp events(count), do: for(at <- 1..count//1, do: event(:call, at))
 
   describe "absorb/5" do
@@ -89,7 +87,7 @@ defmodule Voyager.Services.Tracer.RunTest do
       session = session(return_trace: true)
       run = Run.new(session, :ui, 0)
 
-      {_entries, session, run} = Run.absorb(run, session, [returning(event(:call, 1))], 0, false)
+      {_entries, session, run} = Run.absorb(run, session, [event(:call, 1)], 0, false)
       assert run.pairing.count == 1
 
       assert {[%{kind: :dropped}, ret], _session, run} =
@@ -103,7 +101,7 @@ defmodule Voyager.Services.Tracer.RunTest do
       session = session(return_trace: true)
       run = Run.new(session, :ui, 0)
 
-      {_entries, session, run} = Run.absorb(run, session, [returning(event(:call, 1))], 0, false)
+      {_entries, session, run} = Run.absorb(run, session, [event(:call, 1)], 0, false)
       assert {[ret], _session, _run} = Run.absorb(run, session, [event(:return, 9)], 0, false)
       assert ret.duration_us == 8
     end
@@ -116,7 +114,7 @@ defmodule Voyager.Services.Tracer.RunTest do
         Run.absorb(
           ahead,
           session,
-          [returning(event(:call, 3_600_001_000)), event(:return, 3_600_001_250)],
+          [event(:call, 3_600_001_000), event(:return, 3_600_001_250)],
           0,
           false
         )

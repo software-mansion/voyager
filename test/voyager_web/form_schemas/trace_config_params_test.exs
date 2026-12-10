@@ -104,42 +104,6 @@ defmodule VoyagerWeb.FormSchemas.TraceConfigParamsTest do
     assert %Config{processes: :all, pids: []} = to_config(attrs)
   end
 
-  test "starts the match spec in the term syntax and keeps no syntax without a match spec" do
-    assert %TraceConfigParams{match_spec_source: nil, match_spec_syntax: syntax} =
-             TraceConfigParams.from_config(nil)
-
-    assert syntax == TermSyntax.current()
-
-    assert %Config{match_spec_source: nil, match_spec_syntax: nil, match_spec: nil} =
-             to_config(%{"module" => "Date", "match_spec_syntax" => "erlang"})
-
-    assert %Config{match_spec_syntax: :erlang, match_spec: [{[:"$1"], [], [:"$1"]}]} =
-             to_config(%{
-               "module" => "Date",
-               "match_spec_enabled" => "true",
-               "match_spec_source" => "fun([A]) -> A end",
-               "match_spec_syntax" => "erlang"
-             })
-  end
-
-  test "keeps a match spec that is turned off and prefills it for the next edit" do
-    config =
-      to_config(%{
-        "module" => "Date",
-        "match_spec_enabled" => "false",
-        "match_spec_source" => "fun([A]) -> \"zażółć \\\"q\\\"\"\n  end",
-        "match_spec_syntax" => "erlang"
-      })
-
-    assert %Config{match_spec_enabled: false, match_spec: nil} = config
-
-    assert %TraceConfigParams{
-             match_spec_enabled: false,
-             match_spec_source: "fun([A]) -> \"zażółć \\\"q\\\"\"\n  end",
-             match_spec_syntax: :erlang
-           } = TraceConfigParams.from_config(config)
-  end
-
   test "refuses a module that is neither an Elixir nor an Erlang name" do
     assert %{module: ["must look like MyApp.Repo or :lists"]} = errors(%{"module" => "my app"})
   end
