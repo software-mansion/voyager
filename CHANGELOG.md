@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.3.0 (2026-12-10)
+
+#### Features
+
+* Tracing page under Inspect, replacing its Coming Soon page: the active session pinned above saved history, a node filter, and Runs / Activity / Outcome / Top functions charts for the selected session in [#365](https://github.com/software-mansion/voyager/pull/365), [#367](https://github.com/software-mansion/voyager/pull/367), [#385](https://github.com/software-mansion/voyager/pull/385), [#300](https://github.com/software-mansion/voyager/pull/300), [#305](https://github.com/software-mansion/voyager/pull/305), [#366](https://github.com/software-mansion/voyager/pull/366)
+* Save tracing sessions to the local database, with a trace storage limit in Settings (default 100 MB) in [#318](https://github.com/software-mansion/voyager/pull/318), [#379](https://github.com/software-mansion/voyager/pull/379)
+* Tracing session page with Stop, Start / Resume, Load / Unload and Delete actions, and a stats bar showing events against the event limit, rate with a sparkline, dropped events, auto-stop countdown and storage in [#352](https://github.com/software-mansion/voyager/pull/352), [#353](https://github.com/software-mansion/voyager/pull/353), [#350](https://github.com/software-mansion/voyager/pull/350), [#351](https://github.com/software-mansion/voyager/pull/351)
+* Live event log on the tracing session page (calls, returns and exceptions with durations, pause / resume, older pages) with search over the session's traces, focused with `/` in [#354](https://github.com/software-mansion/voyager/pull/354), [#355](https://github.com/software-mansion/voyager/pull/355)
+* Click a trace event to see its call and outcome in a details panel in [#396](https://github.com/software-mansion/voyager/pull/396)
+* Set and edit a tracing session's parameters in a modal, with module, function and process suggestions in [#378](https://github.com/software-mansion/voyager/pull/378), [#407](https://github.com/software-mansion/voyager/pull/407)
+* Match spec input in the session parameters, in Elixir or Erlang syntax in [#410](https://github.com/software-mansion/voyager/pull/410), [#384](https://github.com/software-mansion/voyager/pull/384)
+* Top bar indicator for the active tracing session in [#338](https://github.com/software-mansion/voyager/pull/338)
+* "Set up with AI" and "Analyze with AI" buttons on the tracing session page copy a prompt that hands the session to an AI agent over Voyager's MCP server in [#411](https://github.com/software-mansion/voyager/pull/411)
+* MCP tools for tracing: `create_trace_session`, `trace_configure`, `trace_start`, `trace_stop`, `trace_watch` and `trace_history`; the agent can propose a match spec for the user to review in the session form in [#343](https://github.com/software-mansion/voyager/pull/343), [#361](https://github.com/software-mansion/voyager/pull/361), [#363](https://github.com/software-mansion/voyager/pull/363), [#417](https://github.com/software-mansion/voyager/pull/417), [#360](https://github.com/software-mansion/voyager/pull/360)
+* MCP tools to connect to a node: `list_connections`, `connect` and `disconnect`. Cookies and passwords are typed in the Voyager window, never passed through the agent in [#326](https://github.com/software-mansion/voyager/pull/326)
+* MCP tool listing hosts from `~/.ssh/config` in [#348](https://github.com/software-mansion/voyager/pull/348)
+* MCP tool to look up a node's modules and functions in [#323](https://github.com/software-mansion/voyager/pull/323), [#322](https://github.com/software-mansion/voyager/pull/322)
+* Add Voyager's MCP server to a coding agent's config (Cursor, Claude Code, VS Code / Copilot, Copilot CLI, Zed, Antigravity, Codex, opencode) from Settings in [#375](https://github.com/software-mansion/voyager/pull/375)
+* Demo node with sample ETS tables, supervision trees and a tracing workload, started from the connect page or the `start_demo` MCP tool in [#377](https://github.com/software-mansion/voyager/pull/377), [#381](https://github.com/software-mansion/voyager/pull/381), [#406](https://github.com/software-mansion/voyager/pull/406)
+* Display values in Erlang syntax, with a term syntax setting (Auto, Elixir, Erlang); Auto picks Erlang for nodes without Elixir in [#308](https://github.com/software-mansion/voyager/pull/308)
+* Run in the background: closing the window keeps Voyager running behind a tray / menu bar icon with the node, MCP status and actions, on macOS and Linux in [#288](https://github.com/software-mansion/voyager/pull/288), [#289](https://github.com/software-mansion/voyager/pull/289), [#364](https://github.com/software-mansion/voyager/pull/364)
+* SSH key-file authentication with a file picker and a passphrase prompt, including passphrase-protected OpenSSH keys in [#307](https://github.com/software-mansion/voyager/pull/307), [#304](https://github.com/software-mansion/voyager/pull/304), [#331](https://github.com/software-mansion/voyager/pull/331)
+* Import hosts from `~/.ssh/config` into the SSH connect form in [#344](https://github.com/software-mansion/voyager/pull/344), [#336](https://github.com/software-mansion/voyager/pull/336)
+* In-app survey, opened from the Feedback button in [#405](https://github.com/software-mansion/voyager/pull/405)
+
+#### Enhancements
+
+* A changed SSH host key opens a modal: **Remove old key** for keys in Voyager's own `known_hosts`, or a copyable `ssh-keygen -R` command for `~/.ssh/known_hosts` and `/etc/ssh/ssh_known_hosts` in [#346](https://github.com/software-mansion/voyager/pull/346)
+* Custom agent socket path for SSH agent authentication in [#330](https://github.com/software-mansion/voyager/pull/330)
+* SSH keepalive in [#312](https://github.com/software-mansion/voyager/pull/312)
+* Monitors and Monitored by sections in the supervision tree details panel in [#319](https://github.com/software-mansion/voyager/pull/319)
+* Back arrow on the process info, ETS table and supervision tree pages in [#333](https://github.com/software-mansion/voyager/pull/333)
+* Navbar label reads "Connected via SSH" or "Connected directly" in [#310](https://github.com/software-mansion/voyager/pull/310)
+* ETS contents page points to the MCP search tools, with a **Copy search prompt** button in [#395](https://github.com/software-mansion/voyager/pull/395)
+* The MCP `ets_search_table` tool refuses non-guard function calls and atoms the node does not have before the search runs in [#384](https://github.com/software-mansion/voyager/pull/384)
+* Higher-contrast light theme in [#397](https://github.com/software-mansion/voyager/pull/397)
+* Logs and Cluster View coming-soon pages in [#409](https://github.com/software-mansion/voyager/pull/409)
+
+#### Bug fixes
+
+* Verify SSH host keys against `/etc/ssh/ssh_known_hosts`, `~/.ssh/known_hosts` and Voyager's own `known_hosts`, and ask before trusting a new host's fingerprint; host keys were previously accepted without checking in [#332](https://github.com/software-mansion/voyager/pull/332)
+* Take a process's trace label from `'$initial_call'` only when it is a `{Module, Function, Arity}` tuple, so a process cannot attach arbitrary or oversized text to its trace events in [#398](https://github.com/software-mansion/voyager/pull/398)
+* Remove the Cloak dependency from saved-secret encryption, and warn on the connect page when saved secrets can't be decrypted (e.g. after the encryption key changed) in [#337](https://github.com/software-mansion/voyager/pull/337)
+
+#### Dependencies
+
+* Ecto 3.15.0, Ecto SQL 3.15.0, Ecto SQLite3 0.27.0, Tauri 2.13.0
+
 ## 0.2.2 (2026-11-30)
 
 #### Dependencies
