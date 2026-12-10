@@ -3,11 +3,17 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
 
   import Phoenix.LiveViewTest
 
+  alias Voyager.MCP.Server
+  alias Voyager.Services.CodingAgents
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Session
   alias VoyagerWeb.Components.TracingComponents
 
   @config %Config{module: "Elixir.Date", function: "leap_year?", arity: 1, max_events: 1_000}
+  @mcp_url "http://localhost:4040/mcp"
+  @mcp_on %{alive?: true, url: @mcp_url}
+  @mcp_off %{alive?: false, url: @mcp_url}
+  @running %{status: :running, runs: 1, run_started_at: ~U[2026-01-01 00:00:00Z]}
 
   defp changed(html), do: rows(html, "tr.text-primary")
 
@@ -193,5 +199,142 @@ defmodule VoyagerWeb.Components.TracingComponentsTest do
 
     assert TracingComponents.format_error({:remote_exit, :killed}) ==
              "Tracing failed: {:remote_exit, :killed}"
+  end
+
+  defp text(html, selector),
+    do: html |> LazyHTML.from_fragment() |> LazyHTML.query(selector) |> LazyHTML.text()
+
+  defp has?(html, selector),
+    do: html |> LazyHTML.from_fragment() |> LazyHTML.query(selector) |> Enum.any?()
+
+  defp empty_state(mcp_server) do
+    render_component(&TracingComponents.empty_state/1,
+      session_id: -3,
+      node_name: "demo@host",
+      mcp_server: mcp_server,
+      on_edit: "edit-config"
+    )
+  end
+
+  defp session_bar(session_attrs, mcp_server) do
+    session =
+      struct!(
+        %Session{
+          id: 7,
+          origin: :ui,
+          created_at: ~U[2026-01-01 00:00:00Z],
+          node: :demo@host,
+          config: @config
+        },
+        session_attrs
+      )
+
+    render_component(&TracingComponents.session_bar/1,
+      trace_session: session,
+      mode: :active,
+      pending?: false,
+      show_back_arrow: false,
+      connected_node: :demo@host,
+      mcp_server: mcp_server,
+      on_stop: "stop",
+      on_start: "start",
+      on_load: "load",
+      on_unload: "unload",
+      on_delete: "delete",
+      on_edit: "edit-config"
+    )
+  end
+
+  defp traced_tools(prompt) do
+    ~r/`(trace_\w+|create_trace_session)`/
+    |> Regex.scan(prompt, capture: :all_but_first)
+    |> List.flatten()
+    |> Enum.uniq()
+  end
+
+  test "empty_state/1 offers a prompt that sets up the open session over MCP" do
+    html = empty_state(@mcp_on)
+
+    assert has?(html, "#session-set-parameters")
+    assert has?(html, "#session-start-prompt-copy[data-copy-target='#session-start-prompt']")
+    refute has?(html, "#session-start-prompt-mcp-off")
+
+    prompt = text(html, "#session-start-prompt")
+
+    assert prompt =~ CodingAgents.setup_prompt(@mcp_url)
+    assert prompt =~ "tracing session `-3` on node `demo@host`"
+    assert prompt =~ "`trace_configure` with `session_id: -3`"
+    assert prompt =~ "`trace_watch` with `session_id: -3`"
+    assert prompt =~ "`trace_stop` with `session_id: -3`"
+    assert traced_tools(prompt) == ~w(trace_configure trace_watch trace_stop trace_history)
+    assert String.ends_with?(prompt, "What to trace: ")
+  end
+
+  test "empty_state/1 points to Settings instead of the prompt while the MCP server is off" do
+    html = empty_state(@mcp_off)
+
+    assert has?(html, "#session-set-parameters")
+
+    assert has?(
+             html,
+             "#session-start-prompt-settings[href='/settings?focus=mcp_enabled#mcp-server']"
+           )
+
+    refute has?(html, "#session-start-prompt")
+    refute has?(html, "#session-start-prompt-copy")
+  end
+
+  test "session_bar/1 offers a prompt that analyzes and keeps watching a running session" do
+    html = session_bar(@running, @mcp_on)
+
+    assert has?(html, "#session-analyze-prompt-copy[data-copy-target='#session-analyze-prompt']")
+
+    prompt = text(html, "#session-analyze-prompt")
+
+    assert prompt =~ CodingAgents.setup_prompt(@mcp_url)
+    assert prompt =~ "tracing session `7`, running on node `demo@host`"
+    assert prompt =~ "`trace_history` with `session_id: 7`"
+    assert prompt =~ "`trace_watch` with `session_id: 7`"
+    assert prompt =~ "`trace_stop` with `session_id: 7`"
+    assert traced_tools(prompt) == ~w(trace_history trace_watch trace_stop)
+  end
+
+  test "session_bar/1 offers a prompt that only reads a session that is not running" do
+    stopped = %{status: :stopped, stop_reason: :stopped, runs: 1}
+    prompt = stopped |> session_bar(@mcp_on) |> text("#session-analyze-prompt")
+
+    assert prompt =~ "tracing session `7`, recorded on node `demo@host`"
+    assert traced_tools(prompt) == ~w(trace_history)
+
+    assert %{status: :idle, runs: 2}
+           |> session_bar(@mcp_on)
+           |> text("#session-analyze-prompt") == prompt
+  end
+
+  test "session_bar/1 has nothing to analyze before the first run" do
+    html = session_bar(%{status: :idle, runs: 0}, @mcp_on)
+
+    refute has?(html, "#session-analyze-prompt")
+    refute has?(html, "#session-analyze-prompt-copy")
+    refute has?(html, "#session-analyze-mcp-off")
+  end
+
+  test "session_bar/1 links to Settings instead of the prompt while the MCP server is off" do
+    html = session_bar(%{status: :stopped, stop_reason: :stopped, runs: 1}, @mcp_off)
+
+    assert has?(html, "#session-analyze-mcp-off[href='/settings?focus=mcp_enabled#mcp-server']")
+    refute has?(html, "#session-analyze-prompt")
+    refute has?(html, "#session-analyze-prompt-copy")
+  end
+
+  test "the prompts name only tools the MCP server has" do
+    tools = Enum.map(Server.__components__(:tool), & &1.name)
+
+    prompts = [
+      empty_state(@mcp_on) |> text("#session-start-prompt"),
+      @running |> session_bar(@mcp_on) |> text("#session-analyze-prompt")
+    ]
+
+    assert prompts |> Enum.flat_map(&traced_tools/1) |> Enum.reject(&(&1 in tools)) == []
   end
 end

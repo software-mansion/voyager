@@ -10,9 +10,12 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceSession
+  alias Voyager.Services.McpAgents
   alias Voyager.Services.Tracer
 
   @node_name node_name()
+  @mcp_on %McpAgents{server: %{alive?: true, url: "http://localhost:4040/mcp"}}
+  @mcp_off %McpAgents{server: %{alive?: false, url: "http://localhost:4040/mcp"}}
 
   setup :setup_tracer
 
@@ -191,6 +194,67 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     assert has_element?(view, "#session-set-parameters:not([disabled])")
     assert has_element?(view, "#session-chip-storage", "Not saved")
     refute has_element?(view, "#session-edit")
+  end
+
+  test "the empty state offers the set-up prompt only while the MCP server runs", %{conn: conn} do
+    %{id: id} = create!()
+    view = open(conn, id)
+
+    send(view.pid, {:mcp_agents, @mcp_on})
+
+    assert has_element?(view, "#session-start-prompt[data-session-id='#{id}']")
+    assert has_element?(view, "#session-start-prompt-copy")
+    refute has_element?(view, "#session-analyze-prompt-copy")
+
+    send(view.pid, {:mcp_agents, @mcp_off})
+
+    assert has_element?(view, "#session-start-prompt-mcp-off")
+    refute has_element?(view, "#session-start-prompt")
+    refute has_element?(view, "#session-start-prompt-copy")
+  end
+
+  test "the analyze prompt stops asking to watch once the session stops", %{conn: conn} do
+    %{id: id} = start!()
+    view = open(conn, id)
+
+    send(view.pid, {:mcp_agents, @mcp_on})
+
+    prompt = "#session-analyze-prompt[data-session-id='#{id}']"
+
+    assert has_element?(view, "#{prompt}[data-session-status='running']")
+
+    :ok = Tracer.stop(:ui)
+    settle(view)
+
+    assert has_element?(view, "#{prompt}[data-session-status='stopped']")
+
+    send(view.pid, {:mcp_agents, @mcp_off})
+
+    assert has_element?(view, "#session-analyze-mcp-off")
+    refute has_element?(view, "#session-analyze-prompt")
+  end
+
+  test "a tick and a flush of a running session push the stats without the analyze prompt", %{
+    conn: conn
+  } do
+    %{id: id} = start!()
+    view = open(conn, id)
+    send(view.pid, {:mcp_agents, @mcp_on})
+    assert has_element?(view, "#session-analyze-prompt[data-session-status='running']")
+
+    ticked = pushed(view, fn -> send(view.pid, :tick) end)
+
+    assert ticked =~ "height: "
+    refute ticked =~ "Analyze tracing session"
+
+    flushed =
+      pushed(view, fn ->
+        call_traced!(1, 1)
+        put_queued(view)
+      end)
+
+    assert flushed =~ "leap_year?"
+    refute flushed =~ "Analyze tracing session"
   end
 
   test "starts a configured session", %{conn: conn} do
@@ -1556,5 +1620,30 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     {:ok, _row} = Tracer.delete(id)
 
     assert %{"info" => _} = assert_redirect(view, ~p"/node/#{@node_name}/tracing", 2_000)
+  end
+
+  defp pushed(view, fun) do
+    trace = :trace.session_create(:pushed_diffs, self(), [])
+    1 = :trace.process(trace, view.pid, true, [:send])
+
+    fun.()
+    render(view)
+    # The view's reply follows the trace messages of everything it sent before.
+    _ = :sys.get_state(view.pid)
+    true = :trace.session_destroy(trace)
+
+    inspect(pushed_diffs(), limit: :infinity, printable_limit: :infinity)
+  end
+
+  defp pushed_diffs do
+    receive do
+      {:trace, _pid, :send, %Phoenix.Socket.Message{event: "diff", payload: diff}, _to} ->
+        [diff | pushed_diffs()]
+
+      {:trace, _pid, :send, _message, _to} ->
+        pushed_diffs()
+    after
+      0 -> []
+    end
   end
 end
