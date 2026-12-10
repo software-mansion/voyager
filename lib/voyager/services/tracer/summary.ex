@@ -11,7 +11,6 @@ defmodule Voyager.Services.Tracer.Summary do
   alias Voyager.Services.Tracer.Entry
 
   @max_keys 10_000
-  @kept_keys div(@max_keys, 2)
   @slowest 5
 
   defstruct calls: 0, returns: 0, exceptions: 0, functions: %{}, processes: %{}, slowest: []
@@ -27,13 +26,6 @@ defmodule Voyager.Services.Tracer.Summary do
 
   @spec max_keys() :: pos_integer()
   def max_keys, do: @max_keys
-
-  @doc """
-  True when `counts` (`functions` or `processes`) is large enough that it may have dropped
-  keys, so its size is only a lower bound.
-  """
-  @spec capped?(map()) :: boolean()
-  def capped?(counts), do: map_size(counts) > @kept_keys
 
   @spec slowest_count() :: pos_integer()
   def slowest_count, do: @slowest
@@ -80,7 +72,7 @@ defmodule Voyager.Services.Tracer.Summary do
   defp keep_busiest(counts) do
     counts
     |> Enum.sort_by(fn {_key, value} -> calls(value) end, :desc)
-    |> Enum.take(@kept_keys)
+    |> Enum.take(div(@max_keys, 2))
     |> Map.new()
   end
 

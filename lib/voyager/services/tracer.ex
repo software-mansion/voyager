@@ -374,15 +374,8 @@ defmodule Voyager.Services.Tracer do
           | {:error, :not_found}
   def overview(id) when is_integer(id) do
     case GenServer.call(__MODULE__, {:overview, id}, @call_timeout) do
-      {:saved, nil} ->
-        with_saved(id, fn row -> {:ok, saved_overview(row)} end)
-
-      # A running session is polled, and Writer.flush/0 behind a backlog outlasts its call timeout.
-      {:saved, %{live: %{}} = active} ->
-        {:ok, active_overview(id, active)}
-
       {:saved, active} ->
-        with_saved(id, fn _row -> {:ok, active_overview(id, active)} end)
+        with_saved(id, fn row -> {:ok, saved_overview(row, active)} end)
 
       reply ->
         reply
@@ -621,7 +614,6 @@ defmodule Voyager.Services.Tracer do
   def handle_call({:overview, id}, _from, %{session: %{id: id} = session} = state) do
     active = %{
       session: session,
-      controls: state.log.controls,
       summary: state.log.summary,
       last_run_summary: state.log.last_run_summary,
       live: live_activity(state)
@@ -825,7 +817,7 @@ defmodule Voyager.Services.Tracer do
 
   defp fill_interrupted_run(_session_id, run, max_ats), do: {run, max_ats}
 
-  defp saved_overview(row) do
+  defp saved_overview(row, nil) do
     controls = TraceEntryQueries.controls(row.id)
     traces_before = TraceEntryQueries.traces_before_last_run(row.id)
 
@@ -842,20 +834,17 @@ defmodule Voyager.Services.Tracer do
     }
   end
 
-  defp active_overview(id, %{
+  defp saved_overview(row, %{
          session: session,
-         controls: kept_controls,
          summary: summary,
          last_run_summary: last_run_summary,
          live: live
        }) do
-    # The Writer may still hold this activation's newest controls; the log keeps them all.
-    controls = Enum.uniq_by(kept_controls ++ TraceEntryQueries.controls(id), & &1.seq)
-    {runs, max_ats} = saved_runs(id, controls, session)
+    {runs, max_ats} = saved_runs(row.id, TraceEntryQueries.controls(row.id), session)
 
     %{
       runs: runs,
-      activity: live || TraceEntryQueries.activity(id, runs, max_ats),
+      activity: live || TraceEntryQueries.activity(row.id, runs, max_ats),
       summary: summary,
       last_run_summary: last_run_summary
     }

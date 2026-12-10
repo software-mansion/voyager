@@ -933,17 +933,6 @@ defmodule Voyager.Services.TracerTest do
     end
   end
 
-  test "overview/1 of a running saved session does not wait for the Writer" do
-    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
-    assert {:ok, _session} = configure()
-    :ok = :sys.suspend(Writer)
-    on_exit(fn -> :sys.resume(Writer) end)
-    assert {:ok, _session} = Tracer.start(:ui)
-
-    assert {:ok, %{runs: [%{index: 1, reason: :running}], activity: %{live?: true}}} =
-             Tracer.overview(id)
-  end
-
   test "summary/1 reads the active saved session from memory" do
     assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
