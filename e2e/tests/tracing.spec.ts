@@ -319,6 +319,42 @@ test.describe('TracingSessionLive', () => {
     expect(tipBox!.x).toBeCloseTo(column!.x, 0);
   });
 
+  test(
+    'keeps a row tooltip open over its children and hides it once a re-inserted row is left',
+    { tag: '@webkit' },
+    async ({ page }) => {
+      await page.clock.install();
+      const id = rpc('mock_app_ctl trace_session [false]');
+      await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+      await waitForLiveView(page);
+
+      const term = page.locator(`${sel.rows} [id$="-term"]`).first();
+      await expect(term).toBeVisible();
+      await page.locator(sel.stop).click();
+      await page.locator(sel.confirmStop).click();
+      await expect(page.locator(sel.resume)).toBeVisible();
+      await expect(
+        page.locator(sel.rows, { hasText: 'Stopped' })
+      ).toBeVisible();
+
+      await term.hover();
+      const tip = page.locator('#log-term-tip');
+      await expect(tip).toHaveClass(/is-open/);
+      const box = (await term.boundingBox())!;
+      await page.mouse.move(box.x + 2, box.y + box.height / 2, { steps: 10 });
+      // Runs out the close grace period, which a mouseover on a child must not start.
+      await page.clock.runFor(500);
+      await expect(tip).toHaveClass(/is-open/);
+
+      await term.evaluate((el) => {
+        const row = el.closest('tr')!;
+        row.parentNode!.insertBefore(row, row.nextSibling);
+      });
+      await page.locator(sel.search).hover();
+      await expect(tip).not.toHaveClass(/is-open/);
+    }
+  );
+
   test('marks a search match in a shown row’s tooltip', async ({ page }) => {
     const id = rpc('mock_app_ctl trace_session [false]');
     await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
@@ -394,6 +430,33 @@ test.describe('TracingSessionLive', () => {
 
     await page.locator(sel.back).click();
     await expect(page).toHaveURL(processesUrl);
+  });
+
+  test('keeps the log scrolled where it was as an event opens and closes', async ({
+    page,
+  }) => {
+    const id = rpc('mock_app_ctl trace_session [false]');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+
+    await expect(async () => {
+      expect(await page.locator(sel.rows).count()).toBeGreaterThan(30);
+    }).toPass();
+    await page.locator(sel.stop).click();
+    await page.locator(sel.confirmStop).click();
+    await expect(page.locator(sel.resume)).toBeVisible();
+    await expect(page.locator(sel.rows, { hasText: 'Stopped' })).toBeVisible();
+
+    const oldest = page.locator(sel.traceTimes).last();
+    await oldest.scrollIntoViewIfNeeded();
+    await oldest.click();
+    await expect(page).toHaveURL(/seq=/);
+    await expect(page.locator(sel.eventPanelClose)).toBeVisible();
+    await expect(oldest).toBeInViewport();
+
+    await page.locator(sel.eventPanelClose).click();
+    await expect(page).not.toHaveURL(/seq=/);
+    await expect(oldest).toBeInViewport();
   });
 
   test('selects text in a row without opening its event', async ({ page }) => {

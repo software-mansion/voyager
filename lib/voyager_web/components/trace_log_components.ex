@@ -87,11 +87,11 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
         }
       </script>
       <%!-- Streamed rows keep their markup when the selection moves, so it is styled from outside them. --%>
+      <%!-- Always rendered: a node added here makes the patch rebuild the table and reset its scroll. --%>
       <style
-        :if={@selection}
         id="log-selection"
-        data-selected={@selection.selected}
-        data-partner={@selection.partner}
+        data-selected={@selection[:selected]}
+        data-partner={@selection[:partner]}
       >
         <%= selection_css(@selection) %>
       </style>
@@ -915,7 +915,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   defp search_placeholder(_session), do: "Search newest #{@kept_traces} events"
 
   defp selection_css(selection) do
-    [{selection.selected, 12}, {selection.partner, 5}]
+    [{selection[:selected], 12}, {selection[:partner], 5}]
     |> Enum.reject(fn {id, _percent} -> is_nil(id) end)
     |> Enum.map_join("\n", fn {id, percent} ->
       "##{id} { background-color: color-mix(in oklab, var(--color-primary) #{percent}%, transparent); }"

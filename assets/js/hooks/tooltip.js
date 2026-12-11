@@ -216,11 +216,13 @@ const Tooltip = {
 
     this.onTriggerEnter = () => {
       this._hoverTrigger = true;
+      document.addEventListener('mouseover', this.onDocMouseOver);
       this.delayedShow();
     };
 
     this.onTriggerLeave = () => {
       this._hoverTrigger = false;
+      document.removeEventListener('mouseover', this.onDocMouseOver);
       // Plain tooltips have no hover bridge — hide as soon as the trigger is
       // left. Interactive ones wait out the grace period.
       if (this._interactive) {
@@ -228,6 +230,11 @@ const Tooltip = {
       } else {
         this.hide();
       }
+    };
+
+    // WebKit sends no mouseleave to a trigger that a patch re-inserted under the pointer.
+    this.onDocMouseOver = (e) => {
+      if (!this.el.contains(e.target)) this.onTriggerLeave();
     };
 
     this.onTipEnter = () => {
@@ -306,6 +313,7 @@ const Tooltip = {
   destroyed() {
     this.hide();
     document.removeEventListener('tooltip:pinned', this._onOtherPin);
+    document.removeEventListener('mouseover', this.onDocMouseOver);
     this.el.removeEventListener('mouseenter', this.onTriggerEnter);
     this.el.removeEventListener('mouseleave', this.onTriggerLeave);
     this.el.removeEventListener('focusin', this.show);

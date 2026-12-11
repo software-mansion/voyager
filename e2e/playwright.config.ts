@@ -117,6 +117,15 @@ export default defineConfig({
       testMatch: '**/tracing.spec.ts',
       dependencies: ['recent-connections firefox'],
     },
+    // The desktop app's webview on macOS is WebKit, which reports hover differently.
+    {
+      name: 'tracing webkit',
+      use: { ...devices['Desktop Safari'] },
+      fullyParallel: false,
+      testMatch: '**/tracing.spec.ts',
+      grep: /@webkit/,
+      dependencies: ['tracing chromium'],
+    },
 
     {
       name: 'sidebar chromium',
@@ -175,7 +184,7 @@ export default defineConfig({
         'supervision-tree firefox',
         'theme chromium',
         'theme firefox',
-        'tracing chromium',
+        'tracing webkit',
       ],
     },
     {
