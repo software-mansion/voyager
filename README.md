@@ -35,7 +35,7 @@ Voyager is a desktop app that inspects running BEAM systems through one interfac
 - **Supervision trees** — a graphical, navigable view of each application's process hierarchy, with each process's links, monitors and monitored-by in its details panel
 - **Processes** — rank processes by memory, reductions, or message queue length, and drill into any one of them
 - **ETS tables** — list tables, browse their contents, look up keys, and search with match specs
-- **Tracing** — trace function calls with a match spec, follow them in a live log you can search, open any event to see its call and outcome, and read the session overview charts. Sessions are saved locally, up to a storage limit set under **Settings → Tracing**
+- **Tracing** — trace function calls with a match spec, follow them in a searchable live log with per-event details and overview charts, and save sessions locally up to a limit set under **Settings → Tracing**
 - **MCP server** — the same data for coding agents such as Claude Code or Cursor, plus tools to connect to a node and run tracing sessions, so they can inspect a live system instead of guessing from source code
 
 No setup is required on the target node. On connect, Voyager compiles and loads a small helper module (`voyager_agent`) into the node's memory and gathers everything else over RPC; nothing is written to the node's disk, and all rendering and storage happens on your machine.
