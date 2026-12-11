@@ -11,7 +11,7 @@ If any of this is missing the connection fails. This guide covers both connectio
 
 ## Demo node
 
-To try Voyager without a node of your own, click **Start demo** on the connect page, or **Start demo node** under **Settings → Demo node**. Voyager starts a local node, `voyager_demo@127.0.0.1`, and fills in the connect form for it; press **Connect**. The demo has sample supervision trees and ETS tables, and a tracing session starts on it when you connect, unless another session is already running. It stops when you disconnect, connect to another node, or do not connect to it within 5 minutes.
+To try Voyager without a node of your own, click **Start demo** on the connect page, or **Start demo node** under **Settings → Demo node**. Voyager starts a local node, `voyager_demo@127.0.0.1`, and fills in the connect form for it; press **Connect**. The demo has sample supervision trees and ETS tables, and a tracing session starts on it when you connect, unless another tracing session is already active, even a stopped one. It stops when you disconnect, connect to another node, or do not connect to it within 5 minutes.
 
 ## Direct connection
 
