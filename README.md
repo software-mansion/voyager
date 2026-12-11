@@ -32,10 +32,11 @@ https://github.com/user-attachments/assets/8aa3f69e-a692-4b9d-9bf5-75d972f6370f
 Voyager is a desktop app that inspects running BEAM systems through one interface instead of a patchwork of shell commands copy-pasted into `iex`. It connects to any OTP 27+ node, local or remote, over plain Erlang distribution and surfaces the information the BEAM already exposes, in a form that is actually pleasant to read:
 
 - **Node info** — memory and IO usage, schedulers, system limits, and running applications
-- **Supervision trees** — a graphical, navigable view of each application's process hierarchy
+- **Supervision trees** — a graphical, navigable view of each application's process hierarchy, with each process's links, monitors and monitored-by in its details panel
 - **Processes** — rank processes by memory, reductions, or message queue length, and drill into any one of them
 - **ETS tables** — list tables, browse their contents, look up keys, and search with match specs
-- **MCP server** — the same data for coding agents such as Claude Code or Cursor, so they can inspect a live system instead of guessing from source code
+- **Tracing** — trace function calls with a match spec, follow them in a live log you can search, open any event to see its call and outcome, and read the session overview charts. Sessions are saved locally, up to a storage limit set under **Settings → Tracing**
+- **MCP server** — the same data for coding agents such as Claude Code or Cursor, plus tools to connect to a node and run tracing sessions, so they can inspect a live system instead of guessing from source code
 
 No setup is required on the target node. On connect, Voyager compiles and loads a small helper module (`voyager_agent`) into the node's memory and gathers everything else over RPC; nothing is written to the node's disk, and all rendering and storage happens on your machine.
 
@@ -44,7 +45,7 @@ No setup is required on the target node. On connect, Voyager compiles and loads 
 - **No setup on the target** — no dependency in your app, no hook in your release. If the node is distributed and runs OTP 27+, Voyager can attach to it.
 - **The whole BEAM, not one framework** — Erlang, Elixir, Gleam. Voyager speaks the distribution protocol, not framework internals.
 - **Production without a remote shell** — connect over SSH and inspect a deployed node directly, instead of opening a shell and piecing the picture together by hand.
-- **First-class AI support** — the same data is exposed over MCP, so a coding agent can read a live system instead of guessing from source code.
+- **First-class AI support** — the same data is exposed over MCP, and an agent can connect to a node and trace it too, so it reads a live system instead of guessing from source code.
 - **Built to be read** — a graphical, navigable view of process hierarchies and runtime numbers, which also makes it a good way to learn how OTP actually behaves.
 
 ## Installation
@@ -57,6 +58,8 @@ Download the latest build for your platform from the [website](https://voyager.s
 
 The app checks for a new release on startup and can install it in place; the current version and update status are under **Settings → Updates**.
 
+Closing the window on macOS keeps Voyager running in the menu bar, with the MCP server still up. On Linux, choose **Hide to Tray** from the tray icon instead; closing the window quits. The menu bar or tray icon shows the connected node and whether the MCP server is running, and can reconnect to the last node or open the window again.
+
 ## Connecting to a node
 
 Voyager connects to any distributed node running **OTP 27 or later**, either directly or through an SSH tunnel to a host that can reach it, which is the usual path to a production node behind a bastion. Start the node with a name and a cookie, then enter both in the connect form:
@@ -68,6 +71,10 @@ iex --name my_app@127.0.0.1 --cookie my-secret-cookie
 erl -name my_app@127.0.0.1 -setcookie my-secret-cookie
 ```
 
+Over SSH, Voyager can import hosts from your SSH config and log in with an SSH agent, a password or a key file, including passphrase-protected keys. It checks the host key against your `known_hosts` files and asks before trusting a new host, and it warns if a known host's key has changed.
+
+No node at hand? Click **Start demo** on the connect page, or **Start demo node** under **Settings → Demo node**, to try Voyager on a bundled local node with sample supervision trees, ETS tables and a running tracing session.
+
 Check out the [connection guide](docs/connecting_to_a_node.md) for other setups or if the connection fails.
 
 ## MCP server
@@ -78,8 +85,11 @@ The MCP server is on by default. Point your MCP client at:
 http://127.0.0.1:4040/mcp
 ```
 
-(You can change the port or turn the server off under **Settings → MCP Server**.) The endpoint only listens on loopback and rejects requests from non-local origins. The tools operate on whichever node Voyager is currently connected to:
+(You can change the port, turn the server off, or add it to your coding agent's config under **Settings → MCP Server**.) The endpoint only listens on loopback and rejects requests from non-local origins. The agent picks the node with the connection tools; the other tools work on the node Voyager is connected to, whether the agent or you connected it. Cookies and passwords are never passed through the agent: when one is needed, Voyager opens its connect form for you to finish.
 
+- `list_connections` / `list_ssh_config_hosts` — list saved connections, or the hosts in your SSH config
+- `connect` / `disconnect` — connect to a node, or disconnect to switch to another one
+- `start_demo` — start the bundled demo node to connect to
 - `node_info` — system, memory, runtime, limits and scheduler snapshot
 - `process_list` / `process_info` — rank processes by an attribute, then read one process's details
 - `ets_list` / `ets_read_table_chunk` / `ets_search_table` — list ETS tables, page through one, or query it with a match spec

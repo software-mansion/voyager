@@ -9,6 +9,10 @@ On connect Voyager also compiles and loads a small helper module (`voyager_agent
 
 If any of this is missing the connection fails. This guide covers both connection types, what each field means and what to check when it does not work.
 
+## Demo node
+
+To try Voyager without a node of your own, click **Start demo** on the connect page, or **Start demo node** under **Settings → Demo node**. Voyager starts a local node, `voyager_demo@127.0.0.1`, and fills in the connect form for it; press **Connect**. The demo has sample supervision trees and ETS tables, and a tracing session starts on it as soon as you connect. It stops when you disconnect, connect to another node, or do not connect to it within 5 minutes.
+
 ## Direct connection
 
 Use this when the node runs on your machine, or on a host you can reach directly on the network (same LAN, VPN).
@@ -87,7 +91,7 @@ Use this for a node behind a firewall or bastion, which is the usual production 
 
 ### What the remote side needs
 
-- An SSH login to the host: either a key loaded in your local SSH agent, or a password.
+- An SSH login to the host: a key loaded in your local SSH agent, a private key file, or a password.
 - The node must be reachable from that host: same machine, or a host that routes to it.
 - [`epmd`](https://www.erlang.org/doc/apps/erts/epmd_cmd.html) running on the node's host (default port 4369). Voyager asks `epmd` which port the node listens on before opening the tunnel.
 
@@ -96,8 +100,15 @@ Use this for a node behind a firewall or bastion, which is the usual production 
 - **SSH User / SSH Host**: the login you would use with `ssh user@host`.
 - **Node Name**: the node's name as seen *from the SSH host*. For a node on the same machine as the SSH server `my_app@127.0.0.1` is typical. The `--sname` / `--name` toggle next to it works as for direct connections.
 - **Cookie**: same as for direct connections.
-- **Authentication**: **SSH Agent** (default) uses the keys your local `ssh-agent` already holds. One catch: Erlang's [SSH agent client](https://www.erlang.org/doc/apps/ssh/ssh_agent.html) asks the agent for a single key per key type and tries only the first one it gets, so with two ed25519 keys loaded only the one added first is ever offered. If the host wants the other one, load it alone (`ssh-add -D`, then `ssh-add ~/.ssh/that_key`) or use a different key type for it. **Password** asks for the account password instead and can remember it encrypted.
-- **Advanced**: **SSH Port** (default 22) and **EPMD Port** (default 4369). Change them only when the host runs SSH or `epmd` on a non-standard port.
+- **Authentication**: **SSH Agent** (default) uses the keys your local `ssh-agent` already holds. One catch: Erlang's [SSH agent client](https://www.erlang.org/doc/apps/ssh/ssh_agent.html) asks the agent for a single key per key type and tries only the first one it gets, so with two ed25519 keys loaded only the one added first is ever offered. If the host wants the other one, load it alone (`ssh-add -D`, then `ssh-add ~/.ssh/that_key`) or use a different key type for it. **Password** asks for the account password instead and can remember it encrypted. **Key file** reads a private key from **Identity file** (**Browse** works in the desktop app). If the key is protected by a passphrase, Voyager asks for it on connect and does not store it. Keys with unsupported ciphers, or keys that take too long to unlock, fail with a message under the field; load them into your SSH agent instead.
+- **Advanced**: **SSH Port** (default 22) and **EPMD Port** (default 4369). Change them only when the host runs SSH or `epmd` on a non-standard port. With **SSH Agent**, **Agent socket** points Voyager at an agent other than the one in `SSH_AUTH_SOCK`, such as 1Password's.
+
+### Host key verification
+
+Voyager checks the SSH host's key against `/etc/ssh/ssh_known_hosts`, `~/.ssh/known_hosts` and its own `known_hosts`, kept next to its database in the app's data directory.
+
+- **A new host** opens **Unknown host key** with the host's fingerprint. Compare it with the server's before you click **Trust and connect**; Voyager then saves the key in its own `known_hosts` only. With **Password** authentication the dialog warns that the password is sent to the host once you trust it.
+- **A changed key** opens **Remote host identification has changed**, with the new fingerprint and the file and line of the old key. If you expected the change, confirm the new fingerprint with the server's administrator, then remove the old key: Voyager removes keys from its own `known_hosts` for you and asks you to trust the new one. For a key in `~/.ssh/known_hosts` or `/etc/ssh/ssh_known_hosts` it shows the `ssh-keygen -R` command to run instead.
 
 The SSH Tunnel option is disabled when Voyager was not started with its `proxy_epmd` module. That is how the local BEAM learns to route distribution traffic through the tunnel; the packaged desktop app always enables it, and in development `dev/server.sh` or `mix tauri.dev` does.
 
@@ -126,7 +137,8 @@ The form shows the reason under the field it relates to.
 - **"Name type mismatch"**: flip the `--sname` / `--name` toggle to match how the node was started.
 - **"Connection refused"**, **"Connection timed out"**, **"Host not found"** or **"Host unreachable"**: the host or a port is not reachable. For a direct connection check that `epmd` (4369) and the distribution port (random by default, you can pin it with [`inet_dist_listen_min` / `inet_dist_listen_max`](https://www.erlang.org/doc/apps/kernel/kernel_app.html#inet_dist_listen)) are open in the firewall. Over SSH these refer to the SSH host and port; also check that the SSH host itself can reach the node.
 - **"Could not reach epmd on the host"**: `epmd` is not running on the node's host, or port 4369 is blocked.
-- **"SSH authentication failed"**: with SSH Agent, check that `ssh-add -l` lists a key the host accepts and that the agent is running. If it lists several keys of the same type, only the first is tried; see the Authentication note above. With Password, check the password. Try `ssh user@host` from a terminal first.
+- **"SSH authentication failed"**: with SSH Agent, check that `ssh-add -l` lists a key the host accepts and that the agent is running. If it lists several keys of the same type, only the first is tried; see the Authentication note above. With Password, check the password. With Key file, check that the host accepts that key. Try `ssh user@host` from a terminal first.
+- **"SSH host key changed"**: see [Host key verification](#host-key-verification). Do not connect until you know why the key changed.
 - **"Authentication failed - the Erlang cookie does not match"** (direct) or **"Handshake failed"** (SSH): the node logs `** Connection attempt from disallowed node ... **`. Compare the cookie with [`:erlang.get_cookie()`](https://www.erlang.org/doc/apps/erts/erlang.html#get_cookie/0) (`erlang:get_cookie().` in Erlang) on the node.
 - **"Node runs OTP … - Voyager requires OTP 27 or newer"**: upgrade the node's Erlang/OTP.
 - **"Could not load the Voyager agent on the node"**: usually the node's release does not include the `compiler` application. Add it to the release.
