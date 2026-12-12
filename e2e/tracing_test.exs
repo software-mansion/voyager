@@ -257,6 +257,8 @@ defmodule Voyager.E2E.TracingTest do
       query = Page.locator(page, @process_query)
       options = Page.locator(page, @process_options)
       chips = Page.locator(page, @process_chips)
+      # The field shows once the radio's change is patched in; keys typed before that are lost.
+      Expect.to_be_visible!(query)
       Locator.press_sequentially!(query, "mock_")
       options |> Locator.nth(1) |> Expect.to_be_visible!()
       Expect.to_be_in_viewport!(Page.locator(page, @process_list), ratio: 1)
