@@ -1428,7 +1428,7 @@ defmodule Voyager.Services.TracerTest do
     _ = :sys.get_state(Tracer)
     assert %{bytes: bytes} = TraceSessionQueries.get(id)
     assert bytes > 0
-    assert %{bytes: ^bytes} = Tracer.active()
+    assert %{bytes: ^bytes, queued: 0} = Tracer.active()
     assert_receive {:session_entries, %{id: ^id, bytes: ^bytes}, []}
     assert_receive {:session_updated, %{id: ^id, bytes: ^bytes}}
   end
@@ -1492,9 +1492,11 @@ defmodule Voyager.Services.TracerTest do
     list = Enum.to_list(1..2_000)
     for _ <- 1..600, do: Enum.max(list)
     assert_receive {:session_entries, _session, [%{kind: :stopped, reason: :event_limit}]}, 5_000
-    Writer.flush()
+    # Writer.flush/0 would hibernate the Writer itself, so this waits for its timer's flush.
+    Stream.repeatedly(fn -> Repo.aggregate(TraceEvent, :count) end) |> Enum.find(&(&1 == 600))
 
     pid = Process.whereis(Writer)
+    _ = :sys.get_state(pid)
     {:memory, held} = Process.info(pid, :memory)
     :erlang.garbage_collect(pid)
     {:memory, live} = Process.info(pid, :memory)
@@ -1521,12 +1523,14 @@ defmodule Voyager.Services.TracerTest do
       args: [:binary.copy("x", 1_000_000)]
     }
 
-    Writer.append(session, [entry])
+    Writer.append(session, [%{entry | args: [List.duplicate(?x, 3_000_000)]}])
     refute Writer.overloaded?()
 
-    Writer.append(session, for(seq <- 1..70, do: %{entry | seq: seq}))
+    Writer.append(session, for(seq <- 1..20, do: %{entry | seq: seq}))
     assert Writer.overloaded?()
     :sys.resume(Writer)
+    Writer.flush(:infinity)
+    assert :counters.get(:persistent_term.get({Writer, :pending}), 2) == 0
   end
 
   test "sheds batches while the writer lags" do
@@ -1540,8 +1544,16 @@ defmodule Voyager.Services.TracerTest do
     batch = List.duplicate(event, 200)
     for _ <- 1..60, do: send(Tracer, {:voyager_trace_events, tracer, batch, 0})
     _ = :sys.get_state(Tracer)
-    assert %{dropped: dropped} = Tracer.active()
+    assert %{dropped: dropped, traces: traces} = lagging = Tracer.active()
     assert dropped > 0
+    %{bytes: used, queued: queued, ratio: {stored, seen}, storage_limit: limit} = lagging
+    others = limit - used - div(queued * stored, seen) - div(stored * 3, 2)
+    Repo.insert!(%TraceSession{origin: :ui, status: :stopped, bytes: others})
+    :ok = Tracer.put_storage_limit_mb(Tracer.storage_limit_mb())
+    send(Tracer, {:voyager_trace_events, tracer, [event, event, event], 0})
+    _ = :sys.get_state(Tracer)
+    assert %{traces: ^traces, dropped: shed} = Tracer.active()
+    assert shed == dropped + 3
     :sys.resume(Writer)
   end
 
@@ -1561,6 +1573,7 @@ defmodule Voyager.Services.TracerTest do
     end)
 
     assert Process.whereis(Tracer) == tracer_pid
+    assert %{queued: 0} = Tracer.active()
   end
 
   test "returns the agent's refusal on start" do

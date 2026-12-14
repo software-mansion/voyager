@@ -69,6 +69,13 @@ defmodule Voyager.Services.Tracer.SessionTest do
     test "a save before any event was sampled leaves the ratio unset" do
       assert %Session{bytes: 200, ratio: nil} = Session.saved(session(bytes: 100), 200, 40)
     end
+
+    test "a sample raises the ratio until a save refines it" do
+      sampled = Session.sampled(session(ratio: {2, 1}), 9, 1)
+      assert %Session{ratio: {9, 1}, refined: false} = sampled
+      assert Session.sampled(sampled, 3, 1) == sampled
+      assert %Session{refined: true} = Session.saved(sampled, 100, 10)
+    end
   end
 
   describe "from_row/5" do

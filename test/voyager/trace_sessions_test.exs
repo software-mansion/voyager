@@ -163,7 +163,7 @@ defmodule Voyager.TraceSessionsTest do
     map = Map.new(1..100, &{"key_#{&1}", {&1, :ok, "value #{&1}", [&1, &1 * 2]}})
 
     entries =
-      [42, map, Enum.to_list(1..2_000)]
+      [42, map, Enum.to_list(1..2_000), String.duplicate("x", 2_000)]
       |> Enum.flat_map(&List.duplicate(&1, 40))
       |> Enum.with_index(&trace(&2, %{args: [&1], truncated: false}))
 

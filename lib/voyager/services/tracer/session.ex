@@ -38,6 +38,7 @@ defmodule Voyager.Services.Tracer.Session do
     bytes: 0,
     queued: 0,
     ratio: nil,
+    refined: false,
     storage_limit: 0,
     seq: 0
   ]
@@ -59,6 +60,7 @@ defmodule Voyager.Services.Tracer.Session do
           bytes: non_neg_integer(),
           queued: non_neg_integer(),
           ratio: {non_neg_integer(), pos_integer()} | nil,
+          refined: boolean(),
           storage_limit: non_neg_integer(),
           seq: non_neg_integer(),
           started_at: DateTime.t() | nil,
@@ -107,8 +109,17 @@ defmodule Voyager.Services.Tracer.Session do
     ratio =
       with {stored, seen} <- session.ratio, do: {stored + bytes - session.bytes, seen + external}
 
-    %{session | bytes: bytes, queued: max(session.queued - external, 0), ratio: ratio}
+    queued = max(session.queued - external, 0)
+    %{session | bytes: bytes, queued: queued, ratio: ratio, refined: ratio != nil}
   end
+
+  @doc "The session with the higher of `ratio` and one event's stored bytes per term byte."
+  @spec sampled(t(), non_neg_integer(), pos_integer()) :: t()
+  def sampled(%__MODULE__{ratio: {stored, seen}} = session, sample, size)
+      when stored * size >= sample * seen,
+      do: session
+
+  def sampled(%__MODULE__{} = session, sample, size), do: %{session | ratio: {sample, size}}
 
   @doc """
   How many of a batch's events, given their `:erlang.external_size/1` in order, fit in what

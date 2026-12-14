@@ -713,8 +713,10 @@ defmodule Voyager.Services.Tracer do
     {:noreply, refresh_storage_limit(state)}
   end
 
-  def handle_info({:trace_write_failed, id, _reason}, %{session: %{id: id}} = state),
-    do: {:noreply, request_stop(state, :write_failed)}
+  def handle_info({:trace_write_failed, id, external}, %{session: %{id: id} = session} = state) do
+    session = %{session | queued: max(session.queued - external, 0)}
+    {:noreply, request_stop(%{state | session: session}, :write_failed)}
+  end
 
   def handle_info({:voyager_trace_started, tracer}, %{session: %{tracer: tracer}} = state),
     do: {:noreply, state}
@@ -991,15 +993,15 @@ defmodule Voyager.Services.Tracer do
   defp down_reason(:noconnection), do: :node_down
   defp down_reason(reason), do: {:tracer_down, reason}
 
-  # The Writer saves a batch only after it is queued, so the limit counts the queue too or a fast
-  # run saves its whole backlog past it. One event's row size sets the ratio until saves refine it.
+  # The limit counts the Writer's queue, or a fast run saves its whole backlog past it. Until a
+  # save refines the ratio, each batch's first event can raise it, as shapes vary within a run.
   defp fit_storage(%Session{save: true} = session, [event | _] = events) do
     sizes = Enum.map(events, &:erlang.external_size/1)
 
     session =
-      if session.ratio,
+      if session.refined,
         do: session,
-        else: %{session | ratio: {TraceEntryActions.trace_bytes(event), hd(sizes)}}
+        else: Session.sampled(session, TraceEntryActions.trace_bytes(event), hd(sizes))
 
     {session, Session.fitting(session, sizes)}
   end

@@ -4,8 +4,8 @@ defmodule Voyager.Services.Tracer.Writer do
   database writes never run in the Tracer's mailbox. Appends are coalesced into one
   transaction per flush interval. After each flush the Tracer gets
   `{:trace_written, session_id, bytes, external}`, with the session's new total and the
-  `append/2` bytes of the entries saved, or `{:trace_write_failed, session_id, reason}` when
-  the entries were dropped.
+  `append/2` bytes of the entries saved, or `{:trace_write_failed, session_id, external}` with
+  the `append/2` bytes of the entries it dropped.
   """
 
   use GenServer
@@ -28,7 +28,7 @@ defmodule Voyager.Services.Tracer.Writer do
   @max_pending_bytes 64_000_000
   @pending_key {__MODULE__, :pending}
 
-  defstruct [:counter, pending: [], count: 0, bytes: 0, session: nil, timer: nil]
+  defstruct [:counter, pending: [], count: 0, bytes: 0, held: 0, session: nil, timer: nil]
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -41,9 +41,11 @@ defmodule Voyager.Services.Tracer.Writer do
   def append(session, entries) do
     counter = :persistent_term.get(@pending_key)
     bytes = :erlang.external_size(entries)
+    # A byte list is 1 byte per element external but 16 on the heap; the bound counts the larger.
+    held = max(bytes, :erts_debug.flat_size(entries) * :erlang.system_info(:wordsize))
     :counters.add(counter, 1, length(entries))
-    :counters.add(counter, 2, bytes)
-    GenServer.cast(__MODULE__, {:append, session, entries, bytes})
+    :counters.add(counter, 2, held)
+    GenServer.cast(__MODULE__, {:append, session, entries, bytes, held})
     bytes
   end
 
@@ -78,12 +80,13 @@ defmodule Voyager.Services.Tracer.Writer do
   end
 
   @impl true
-  def handle_cast({:append, session, entries, bytes}, state) do
+  def handle_cast({:append, session, entries, bytes, held}, state) do
     state =
       if state.session && state.session.id != session.id, do: flush_pending(state), else: state
 
     state = %{state | session: session, pending: [entries | state.pending]}
     state = %{state | count: state.count + length(entries), bytes: state.bytes + bytes}
+    state = %{state | held: state.held + held}
 
     if state.count >= @flush_rows,
       do: {:noreply, flush_pending(state), :hibernate},
@@ -114,12 +117,12 @@ defmodule Voyager.Services.Tracer.Writer do
 
       {:error, reason} ->
         Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
-        notify({:trace_write_failed, session.id, reason})
+        notify({:trace_write_failed, session.id, state.bytes})
     end
 
     :counters.sub(state.counter, 1, length(entries))
-    :counters.sub(state.counter, 2, state.bytes)
-    %{state | pending: [], count: 0, bytes: 0}
+    :counters.sub(state.counter, 2, state.held)
+    %{state | pending: [], count: 0, bytes: 0, held: 0}
   end
 
   # The Tracer is already stopped when the Writer drains on shutdown.
