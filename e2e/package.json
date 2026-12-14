@@ -17,7 +17,7 @@
   "devDependencies": {
     "@playwright/test": "^1.60.0",
     "@types/node": "^25.9.1",
-    "cytoscape": "3.35.0",
+    "cytoscape": "3.35.1",
     "prettier": "^3.8.3"
   }
 }
