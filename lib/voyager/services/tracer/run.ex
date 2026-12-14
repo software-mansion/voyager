@@ -51,10 +51,11 @@ defmodule Voyager.Services.Tracer.Run do
           {[Entry.unnumbered()], Session.t(), t()}
   def absorb(%__MODULE__{} = run, %Session{} = session, events, agent_dropped, keep) do
     shedding? = keep != :all
-    {events, run} = shed(run, events, keep)
-    dropped = total_dropped(run, agent_dropped)
+    {events, rest} = if shedding?, do: Enum.split(events, keep), else: {events, []}
     events = shift_clock(events, run.clock_offset_us)
-    {events, run} = pair_returns(run, session, events, dropped)
+    {events, run} = pair_returns(run, session, events, total_dropped(run, agent_dropped))
+    run = shed(run, length(rest))
+    dropped = total_dropped(run, agent_dropped)
     session = %{session | traces: session.traces + length(events), dropped: dropped}
     {dropped_entries, run} = log_drops(run, dropped, shedding?)
 
@@ -66,10 +67,8 @@ defmodule Voyager.Services.Tracer.Run do
   def total_dropped(%__MODULE__{} = run, agent_dropped),
     do: run.dropped_before + agent_dropped + run.shed
 
-  defp shed(run, events, :all), do: {events, run}
-
-  defp shed(run, events, keep),
-    do: {Enum.take(events, keep), %{run | shed: run.shed + length(events) - keep}}
+  defp shed(run, 0), do: run
+  defp shed(run, count), do: %{run | shed: run.shed + count, pairing: %CallPairing{}}
 
   defp shift_clock(events, 0), do: events
 

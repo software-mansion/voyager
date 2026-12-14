@@ -121,6 +121,19 @@ defmodule Voyager.Services.Tracer.RunTest do
       assert ret.duration_us == 8
     end
 
+    test "pairs the kept events, then resets the pairing for the shed rest" do
+      session = session(return_trace: true)
+      run = Run.new(session, :ui, 0)
+
+      {_entries, session, run} = Run.absorb(run, session, [returning(event(:call, 1))], 0, :all)
+
+      batch = [event(:return, 9), returning(event(:call, 10)), event(:return, 11)]
+      assert {[ret, _call], _session, run} = Run.absorb(run, session, batch, 0, 2)
+
+      assert ret.duration_us == 8
+      assert run.pairing == %CallPairing{}
+    end
+
     test "shifts event timestamps by clock_offset_us while preserving return durations" do
       session = session(return_trace: true)
       ahead = Run.new(session, :ui, -3_600_000_000)
