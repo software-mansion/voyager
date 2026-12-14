@@ -69,7 +69,7 @@ defmodule Voyager.Services.Tracer.Run do
   defp shed(run, events, :all), do: {events, run}
 
   defp shed(run, events, keep),
-    do: {Enum.take(events, keep), %{run | shed: run.shed + max(length(events) - keep, 0)}}
+    do: {Enum.take(events, keep), %{run | shed: run.shed + length(events) - keep}}
 
   defp shift_clock(events, 0), do: events
 
