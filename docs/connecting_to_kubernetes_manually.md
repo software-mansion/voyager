@@ -31,8 +31,9 @@ Namespace: <namespace>. Pod: <pod>.
    Do not change anything in the cluster.
 3. Give me every `sudo` command to run myself, with the command that undoes it.
 4. Run `kubectl port-forward` in the background and keep it running.
-5. Call Voyager's `connect` tool with the node name and name type. When it returns
-   `awaiting_user`, ask me to enter the cookie in Voyager, then call it again.
+5. Call Voyager's `connect` tool with the node name and name type, and for an SSH approach also
+   `ssh_host`, `ssh_user` and `ssh_port`. When it returns `awaiting_user`, ask me to enter the
+   cookie in Voyager, then call it again.
 6. If it fails, use "When it does not connect". When I am done, stop the forward and list what is
    left to clean up.
 ```
