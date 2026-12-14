@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 (2026-12-14)
+
+#### Bug fixes
+
+* Opening or closing an event in the tracing session log no longer scrolls the log back to the top or leaves a row tooltip stuck open in [#423](https://github.com/software-mansion/voyager/pull/423)
+* Backspace outside a text field no longer navigates back (and Shift+Backspace forward) in the desktop app in [#424](https://github.com/software-mansion/voyager/pull/424)
+
+#### Dependencies
+
+* Phoenix 1.8.18 (fixes GHSA-mp48-9ff3-7rrv), Phoenix LiveView 1.2.16 (fixes GHSA-j3px-pm98-mpw3), Bandit 1.16.0, Plug 1.20.6, Cytoscape.js 3.35.1
+
 ## 0.3.0 (2026-12-10)
 
 #### Features
