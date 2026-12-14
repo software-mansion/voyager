@@ -14,6 +14,29 @@ can still reach a node in a pod through a tunnel you open yourself:
 The requirements from [Connecting to a node](connecting_to_a_node.md) still apply: the node is
 distributed, you know its cookie, and it runs OTP 27 or later with the `compiler` application.
 
+## Let your agent do it
+
+If your coding agent can run `kubectl` and is connected to Voyager's
+[MCP server](../README.md#mcp-server), give it this prompt:
+
+```text
+Connect Voyager to my Elixir or Erlang node in a Kubernetes pod. Follow this guide:
+https://github.com/software-mansion/voyager/blob/main/docs/connecting_to_kubernetes_manually.md
+
+Namespace: <namespace>. Pod: <pod>.
+
+1. Find the node name and the distribution port with the command from section 1, but leave the
+   cookie out of it. Never print or read the cookie: I will type it into Voyager myself.
+2. Choose the approach from section 2 that fits the node name. Ask me before you use an SSH host.
+   Do not change anything in the cluster.
+3. Give me every `sudo` command to run myself, with the command that undoes it.
+4. Run `kubectl port-forward` in the background and keep it running.
+5. Call Voyager's `connect` tool with the node name and name type. When it returns
+   `awaiting_user`, ask me to enter the cookie in Voyager, then call it again.
+6. If it fails, use "When it does not connect". When I am done, stop the forward and list what is
+   left to clean up.
+```
+
 ## 1. Find the node name, cookie and distribution port
 
 Set the namespace, the pod and the release name. Replace each `<…>`, including the angle brackets:
