@@ -68,7 +68,7 @@ iex --name my_app@127.0.0.1 --cookie my-secret-cookie
 erl -name my_app@127.0.0.1 -setcookie my-secret-cookie
 ```
 
-Check out the [connection guide](docs/connecting_to_a_node.md) for other setups or if the connection fails.
+Check out the [connection guide](docs/connecting_to_a_node.md) for other setups or if the connection fails, and [Connecting to Kubernetes manually](docs/connecting_to_kubernetes_manually.md) for a node in a pod.
 
 ## MCP server
 
