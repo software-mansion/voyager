@@ -124,7 +124,7 @@ machine; the port-forward itself does not. The approach reaches one pod at a tim
 [SSH Tunnel through an SSH host](#ssh-tunnel-through-an-ssh-host) if you connect often.
 
 1. Add the pod IP to your loopback interface. While the alias exists, any real host with that IP
-   is unreachable from your machine. These commands are for an IPv4 address.
+   is unreachable from your machine. For an IPv6 pod IP, use the variants at the end of this step.
 
    On macOS:
 
@@ -141,6 +141,10 @@ machine; the port-forward itself does not. The approach reaches one pod at a tim
    ```
 
    Remove it when you are done: `sudo ip addr del "$NODE_HOST/32" dev lo`.
+
+   For an IPv6 pod IP, use `/128` instead of `/32` on Linux. On macOS, add the alias with
+   `sudo ifconfig lo0 inet6 "$NODE_HOST" prefixlen 128 alias` and remove it with
+   `sudo ifconfig lo0 inet6 "$NODE_HOST" -alias`.
 
 2. Forward `epmd` (port 4369) and the distribution port on that address:
 
@@ -199,25 +203,6 @@ kubectl port-forward -n "$NAMESPACE" "pod/$POD" 4369:4369 "$DIST_PORT:$DIST_PORT
 ```
 
 Continue with step 3, and choose `--sname` for a short name.
-
-**IPv6 pod address** (`<my_app>@fd00:10:244::5`): the commands in step 1 are for IPv4. Use these
-instead, then continue with step 2.
-
-On macOS:
-
-```sh
-sudo ifconfig lo0 inet6 "$NODE_HOST" prefixlen 128 alias
-```
-
-Remove it when you are done: `sudo ifconfig lo0 inet6 "$NODE_HOST" -alias`.
-
-On Linux:
-
-```sh
-sudo ip addr add "$NODE_HOST/128" dev lo
-```
-
-Remove it when you are done: `sudo ip addr del "$NODE_HOST/128" dev lo`.
 
 ## SSH Tunnel through an SSH host
 
