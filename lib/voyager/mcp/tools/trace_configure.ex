@@ -9,6 +9,11 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
   session that is not active is loaded, which replaces an unsaved active one (the form
   says when that discards events). Refused while a session runs, and for a session
   of another node than the connected one. The client must support forms (MCP elicitation).
+
+  `match_spec` replaces the session's match spec: an Elixir `fn` or Erlang `fun` over the
+  argument list, with the syntax, limits and refused actions of `create_trace_session`. Its
+  `message(term)` values, and the returns of a clause with `return_trace()`, are sent to the
+  AI. An empty one turns the match spec off; without the argument the form keeps the current one.
   """
 
   use Anubis.Server.Component, type: :tool
@@ -27,7 +32,8 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
 
   @form "session"
   @form_state :trace_configure
-  @prefilled ~w(function return_trace max_events max_time_ms max_rate pids new_processes_only scope)a
+  @prefilled ~w(function return_trace match_spec max_events max_time_ms max_rate pids
+                new_processes_only scope)a
 
   schema do
     field :session_id, :integer,
@@ -38,6 +44,11 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
 
     field :function, :string, description: ~s(Function to trace, e.g. "MyApp.Repo.insert/2".)
     field :return_trace, :boolean, description: "Also trace return values."
+
+    field :match_spec, :string,
+      description:
+        "Function narrowing the traced calls, as in `create_trace_session`; empty turns the session's off."
+
     field :max_events, :integer, min: 1
     field :max_time_ms, :integer, min: 1, max: Config.max_time_ms()
     field :max_rate, :integer, min: 1, description: "Events per second."
@@ -55,7 +66,9 @@ defmodule Voyager.MCP.Tools.TraceConfigure do
     reply =
       with {:ok, %{node: node, connected_at: connected_at}} <- check_ready(frame),
            {:ok, session} <- find(id, node),
-           :ok <- TraceForm.check_function(params[:function]) do
+           :ok <- TraceForm.check_function(params[:function]),
+           :ok <- TraceForm.check_match_spec(params[:match_spec], session.config || %Config{}),
+           :ok <- TraceForm.check_prefill(defaults(params, session), session.config || %Config{}) do
         warning = TraceForm.discard_warning(Tracer.active(), id)
 
         case {Frame.request_state(frame), Frame.input_response(frame, @form)} do

@@ -6,12 +6,16 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
   import Voyager.Test.TracerFixture
 
   alias Voyager.Actions.TraceEntries, as: TraceEntryActions
+  alias Voyager.Erpc.Impl, as: ErpcImpl
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceSession
+  alias Voyager.Services.McpAgents
   alias Voyager.Services.Tracer
 
   @node_name node_name()
+  @mcp_on %McpAgents{server: %{alive?: true, url: "http://localhost:4040/mcp"}}
+  @mcp_off %McpAgents{server: %{alive?: false, url: "http://localhost:4040/mcp"}}
 
   setup :setup_tracer
 
@@ -192,6 +196,67 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     refute has_element?(view, "#session-edit")
   end
 
+  test "the empty state offers the set-up prompt only while the MCP server runs", %{conn: conn} do
+    %{id: id} = create!()
+    view = open(conn, id)
+
+    send(view.pid, {:mcp_agents, @mcp_on})
+
+    assert has_element?(view, "#session-start-prompt[data-session-id='#{id}']")
+    assert has_element?(view, "#session-start-prompt-copy")
+    refute has_element?(view, "#session-analyze-prompt-copy")
+
+    send(view.pid, {:mcp_agents, @mcp_off})
+
+    assert has_element?(view, "#session-start-prompt-mcp-off")
+    refute has_element?(view, "#session-start-prompt")
+    refute has_element?(view, "#session-start-prompt-copy")
+  end
+
+  test "the analyze prompt stops asking to watch once the session stops", %{conn: conn} do
+    %{id: id} = start!()
+    view = open(conn, id)
+
+    send(view.pid, {:mcp_agents, @mcp_on})
+
+    prompt = "#session-analyze-prompt[data-session-id='#{id}']"
+
+    assert has_element?(view, "#{prompt}[data-session-status='running']")
+
+    :ok = Tracer.stop(:ui)
+    settle(view)
+
+    assert has_element?(view, "#{prompt}[data-session-status='stopped']")
+
+    send(view.pid, {:mcp_agents, @mcp_off})
+
+    assert has_element?(view, "#session-analyze-mcp-off")
+    refute has_element?(view, "#session-analyze-prompt")
+  end
+
+  test "a tick and a flush of a running session push the stats without the analyze prompt", %{
+    conn: conn
+  } do
+    %{id: id} = start!()
+    view = open(conn, id)
+    send(view.pid, {:mcp_agents, @mcp_on})
+    assert has_element?(view, "#session-analyze-prompt[data-session-status='running']")
+
+    ticked = pushed(view, fn -> send(view.pid, :tick) end)
+
+    assert ticked =~ "height: "
+    refute ticked =~ "Analyze tracing session"
+
+    flushed =
+      pushed(view, fn ->
+        call_traced!(1, 1)
+        put_queued(view)
+      end)
+
+    assert flushed =~ "leap_year?"
+    refute flushed =~ "Analyze tracing session"
+  end
+
   test "starts a configured session", %{conn: conn} do
     %{id: id} = create!()
     {:ok, _session} = configure()
@@ -353,6 +418,46 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
 
     assert has_element?(view, "#config_max_time[value='1500']")
     assert has_element?(view, "#config_max_time_unit-ms-option input[checked]")
+  end
+
+  test "saves a match spec, shows it in the summary and flags a syntax mismatch", %{conn: conn} do
+    %{id: id} = create!()
+    view = open(conn, id)
+
+    view
+    |> element("#session-set-parameters")
+    |> render_click()
+
+    view
+    |> form("#config-form",
+      config: %{
+        module: "Date",
+        match_spec_enabled: "true",
+        match_spec_syntax: "elixir",
+        match_spec_source: "fun([Y]) -> ok end"
+      }
+    )
+    |> render_change()
+
+    assert has_element?(view, "#config-match-spec-frame.textarea-error")
+    assert has_element?(view, "#config-match-spec-editor-errors[aria-live=polite] p")
+
+    view
+    |> form("#config-form",
+      config: %{match_spec_syntax: "erlang", match_spec_source: "fun([Y]) -> ok end"}
+    )
+    |> put_submitter("#config-save")
+    |> render_submit()
+
+    settle(view)
+
+    assert %{
+             match_spec_source: "fun([Y]) -> ok end",
+             match_spec_syntax: :erlang,
+             match_spec: [{[:"$1"], [], [:ok]}]
+           } = Tracer.active().config
+
+    assert has_element?(view, "#session-chip-match_spec")
   end
 
   test "saves the parameters from the form and closes it", %{conn: conn} do
@@ -524,6 +629,198 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     |> render_change()
 
     refute has_element?(view, "#config-save.btn-success")
+  end
+
+  test "turns a saved match spec off and on again without losing its text", %{conn: conn} do
+    %{id: id} = create!()
+    {:ok, _session} = configure(%{processes: :all, pids: []})
+    view = open(conn, id)
+
+    save = fn enabled ->
+      view
+      |> element("#session-edit")
+      |> render_click()
+
+      view
+      |> form("#config-form", config: %{match_spec_enabled: enabled})
+      |> put_submitter("#config-save")
+      |> render_submit()
+
+      settle(view)
+    end
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, "#config-match-spec-editor[data-disabled]:not(.hidden)")
+    refute has_element?(view, "#config_match_spec_enabled[checked]")
+
+    view
+    |> form("#config-form",
+      config: %{
+        match_spec_enabled: "true",
+        match_spec_syntax: "elixir",
+        match_spec_source: "fn [d] -> d end"
+      }
+    )
+    |> put_submitter("#config-save")
+    |> render_submit()
+
+    settle(view)
+    assert has_element?(view, "#session-chip-match_spec")
+
+    save.("false")
+
+    refute has_element?(view, "#session-chip-match_spec")
+    assert %{match_spec_source: "fn [d] -> d end", match_spec: nil} = Tracer.active().config
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, "#config-match-spec-editor[data-disabled]:not(.hidden)")
+    assert has_element?(view, "#config_match_spec_source", "fn [d] -> d end")
+
+    view
+    |> element("#config-cancel")
+    |> render_click()
+
+    save.("true")
+
+    assert has_element?(view, "#session-chip-match_spec")
+    assert %{match_spec: [{[:"$1"], [], [:"$1"]}]} = Tracer.active().config
+  end
+
+  test "locks Return values on while a match spec clause asks for returns", %{conn: conn} do
+    %{id: id} = create!()
+    {:ok, _session} = configure(%{processes: :all, pids: []})
+    view = open(conn, id)
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    refute has_element?(view, "#config_return_trace[disabled]")
+
+    spec = %{match_spec_syntax: "elixir", match_spec_source: "fn _ -> return_trace() end"}
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "true"))
+    |> render_change()
+
+    assert has_element?(view, "#config_return_trace[checked][disabled]")
+    refute has_element?(view, "#config-match-spec-editor[data-disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "false"))
+    |> render_change()
+
+    refute has_element?(view, "#config_return_trace[checked]")
+    refute has_element?(view, "#config_return_trace[disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :return_trace, "true"))
+    |> render_change()
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "true"))
+    |> render_change()
+
+    assert has_element?(view, "#config_return_trace[checked][disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "false"))
+    |> render_change()
+
+    assert has_element?(view, "#config_return_trace[checked]:not([disabled])")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :return_trace, "false"))
+    |> render_change()
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "true"))
+    |> put_submitter("#config-save")
+    |> render_submit()
+
+    settle(view)
+
+    assert %{return_trace: true, match_spec: [{:_, [], [{:return_trace}]}]} =
+             Tracer.active().config
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    assert has_element?(view, "#config_return_trace[checked][disabled]")
+
+    view
+    |> form("#config-form", config: Map.put(spec, :match_spec_enabled, "false"))
+    |> render_change()
+
+    refute has_element?(view, "#config_return_trace[checked]")
+  end
+
+  test "does not count a match spec syntax picked without a match spec as a change", %{
+    conn: conn
+  } do
+    %{id: id} = create!()
+    {:ok, _session} = configure(%{processes: :all, pids: []})
+    view = open(conn, id)
+
+    view
+    |> element("#session-edit")
+    |> render_click()
+
+    view
+    |> form("#config-form", config: %{match_spec_syntax: "erlang"})
+    |> render_change()
+
+    assert has_element?(
+             view,
+             "#config-match-spec-editor[data-syntax=erlang][data-placeholder^='fun(']"
+           )
+
+    refute has_element?(view, "#config-save.btn-success")
+  end
+
+  test "puts a match spec atom the node lacks on the match spec field", %{conn: conn} do
+    Application.put_env(:voyager, :erpc, Voyager.ErpcMock)
+    Mox.set_mox_global()
+
+    Mox.stub(Voyager.ErpcMock, :call, fn
+      _node, _agent, :trace_start, _args, _timeout -> {:error, {:unknown_atom, "absent"}}
+      node, mod, fun, args, timeout -> ErpcImpl.call(node, mod, fun, args, timeout)
+    end)
+
+    Mox.stub(Voyager.ErpcMock, :call, &ErpcImpl.call/4)
+
+    %{id: id} = create!()
+    view = open(conn, id)
+
+    view
+    |> element("#session-set-parameters")
+    |> render_click()
+
+    view
+    |> form("#config-form",
+      config: %{
+        module: "Date",
+        function: "leap_year?",
+        arity: "1",
+        match_spec_enabled: "true",
+        match_spec_syntax: "elixir",
+        match_spec_source: "fn [d] -> d end"
+      }
+    )
+    |> put_submitter("#config-start")
+    |> render_submit()
+
+    settle(view)
+
+    assert has_element?(view, "#config-match-spec-frame.textarea-error")
+    refute has_element?(view, "#config_module.input-error")
   end
 
   test "keeps the typed pids while another process set is picked", %{conn: conn} do
@@ -1323,5 +1620,30 @@ defmodule VoyagerWeb.TracingSessionLiveTest do
     {:ok, _row} = Tracer.delete(id)
 
     assert %{"info" => _} = assert_redirect(view, ~p"/node/#{@node_name}/tracing", 2_000)
+  end
+
+  defp pushed(view, fun) do
+    trace = :trace.session_create(:pushed_diffs, self(), [])
+    1 = :trace.process(trace, view.pid, true, [:send])
+
+    fun.()
+    render(view)
+    # The view's reply follows the trace messages of everything it sent before.
+    _ = :sys.get_state(view.pid)
+    true = :trace.session_destroy(trace)
+
+    inspect(pushed_diffs(), limit: :infinity, printable_limit: :infinity)
+  end
+
+  defp pushed_diffs do
+    receive do
+      {:trace, _pid, :send, %Phoenix.Socket.Message{event: "diff", payload: diff}, _to} ->
+        [diff | pushed_diffs()]
+
+      {:trace, _pid, :send, _message, _to} ->
+        pushed_diffs()
+    after
+      0 -> []
+    end
   end
 end

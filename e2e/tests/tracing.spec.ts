@@ -31,6 +31,15 @@ const sel = {
   processList: '#suggest-process-list',
   processOptions: '#suggest-process-list [role=option]',
   processChips: '#config-pids-chips li',
+  configTitle: '#config-modal-title',
+  configSave: '#config-save',
+  returnTrace: '#config_return_trace',
+  matchSpecEnabled: '#config_match_spec_enabled',
+  matchSpecElixir: '#config_match_spec_syntax_elixir',
+  matchSpecText: '#config-match-spec-editor-content',
+  matchSpecSource: '#config_match_spec_source',
+  matchSpecChip: '#session-chip-match_spec',
+  sessionEdit: '#session-edit',
 };
 
 test.describe('TracingSessionLive', () => {
@@ -107,6 +116,70 @@ test.describe('TracingSessionLive', () => {
 
     await expect(page.locator(sel.configModal)).toBeHidden();
     await expect(page.locator(sel.stop)).toBeVisible();
+  });
+
+  test('highlights a typed match spec, locks Return values and saves it', async ({
+    page,
+  }) => {
+    const spec = 'fn [key] when key > 10 -> return_trace() end';
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+
+    await page.locator(sel.setParameters).click();
+    await page.locator(sel.configModule).fill('mock_tracee');
+    await page.locator(sel.configTitle).click();
+    const text = page.locator(sel.matchSpecText);
+    await expect(text).toHaveAttribute('contenteditable', 'false');
+    await expect(text).toHaveAttribute(
+      'aria-describedby',
+      'config-match-spec-editor-errors'
+    );
+
+    await page.locator(sel.matchSpecEnabled).check();
+    await expect(text).toHaveAttribute('contenteditable', 'true');
+    await page.locator(sel.matchSpecElixir).check();
+    await text.click();
+    await page.keyboard.insertText(spec);
+
+    await expect(page.locator(sel.matchSpecSource)).toHaveValue(spec);
+    await expect(
+      page.locator(`${sel.matchSpecText} span`, { hasText: /^fn$/ })
+    ).toBeVisible();
+    await expect(
+      page.locator(`${sel.matchSpecText} span`, { hasText: /^key$/ })
+    ).toHaveCount(0);
+    await expect(page.locator(sel.returnTrace)).toBeDisabled();
+    await expect(page.locator(sel.returnTrace)).toBeChecked();
+
+    await page.locator(sel.configSave).click();
+    await expect(page.locator(sel.configModal)).toBeHidden();
+    await expect(page.locator(sel.matchSpecChip)).toContainText(spec);
+
+    await page.locator(sel.sessionEdit).click();
+    await expect(text).toHaveText(spec);
+
+    await page.locator(sel.matchSpecEnabled).uncheck();
+    await expect(text).toHaveAttribute('contenteditable', 'false');
+    await expect(text).toHaveText(spec);
+  });
+
+  test('keeps a match spec within its length limit', async ({ page }) => {
+    const id = rpc('mock_app_ctl trace_create []');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing/${id}`);
+    await waitForLiveView(page);
+
+    await page.locator(sel.setParameters).click();
+    await page.locator(sel.matchSpecEnabled).check();
+    const text = page.locator(sel.matchSpecText);
+    await expect(text).toHaveAttribute('contenteditable', 'true');
+    await text.click();
+    const full = 'x'.repeat(4096);
+    await page.keyboard.insertText(full);
+    await page.keyboard.insertText('y'.repeat(10_000_000));
+
+    await expect(page.locator(sel.matchSpecSource)).toHaveValue(full);
+    await expect(page.locator(sel.configModal)).toBeVisible();
   });
 
   test('picks the top module and function suggestion with Enter', async ({
@@ -353,5 +426,23 @@ test.describe('TracingSessionLive', () => {
 
     await term.click();
     await expect(page).toHaveURL(/seq=/);
+  });
+
+  test('shows an Activity bar’s value on hover and keeps it current', async ({
+    page,
+  }) => {
+    rpc('mock_app_ctl trace_session [false]');
+    await page.goto(`/node/${encodeURIComponent(NODE_NAME)}/tracing`);
+    await waitForLiveView(page);
+
+    await page.locator('#activity-bars [data-tip]').last().hover();
+    const tip = page.locator('#activity-bars-tip');
+    await expect(tip).toHaveClass(/is-open/);
+    await expect(tip).toContainText('trace');
+
+    // The live chart slides every second, so the bar under the pointer gets a new time.
+    const shown = (await tip.textContent())!;
+    await expect(tip).not.toHaveText(shown);
+    await expect(tip).toHaveClass(/is-open/);
   });
 });

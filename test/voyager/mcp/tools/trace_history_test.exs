@@ -111,6 +111,35 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     refute Map.has_key?(call, "args")
   end
 
+  test "reports the match spec as typed, under the name the tools take it" do
+    %{id: id} =
+      configure(%{
+        match_spec_enabled: true,
+        match_spec_source: "fn [d] -> d end",
+        match_spec_syntax: :elixir
+      })
+
+    report = history(%{"session_id" => id})
+
+    assert %{"match_spec" => "fn [d] -> d end"} = report
+    refute Map.has_key?(report, "match_spec_source")
+    refute Map.has_key?(report, "match_spec_syntax")
+  end
+
+  test "reports the Return values choice, not the returns a match spec clause asks for" do
+    %{id: id} = configure(match_spec_attrs("fn [d] -> return_trace() end"))
+
+    assert %{"return_trace" => false} = history(%{"session_id" => id})
+  end
+
+  test "leaves out a match spec that is turned off" do
+    %{id: id} = configure(%{match_spec_source: "fn [d] -> d end", match_spec_syntax: :elixir})
+
+    report = history(%{"session_id" => id})
+
+    refute Map.has_key?(report, "match_spec")
+  end
+
   test "reports each run, with its config changes, and the last run's summary" do
     %{id: id} = configure(%{max_events: 2})
     {:ok, _session} = Tracer.start(:ui)
@@ -135,6 +164,28 @@ defmodule Voyager.MCP.Tools.TraceHistoryTest do
     refute Map.has_key?(second, "config")
     assert %{"last_run_summary" => %{"calls" => 1}} = report
     assert %{"sessions" => [%{"session_id" => ^id, "runs" => 2}]} = history(%{})
+  end
+
+  test "reports a run's match spec, or its lack, against the session's current one" do
+    %{id: id} = configure(%{max_events: 2})
+    {:ok, _session} = Tracer.start(:ui)
+    trace_calls(1)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}
+
+    spec = %{match_spec_enabled: true, match_spec_source: "fn [d] -> d end", max_events: 2}
+    attrs = config_attrs(Map.put(spec, :match_spec_syntax, :elixir))
+    {:ok, _session} = Tracer.configure(node(), attrs, :ui)
+
+    assert %{"runs" => [%{"config" => config}]} = history(%{"session_id" => id})
+    assert config == %{"match_spec" => nil}
+
+    {:ok, _session} = Tracer.start(:ui)
+    trace_calls(1)
+    assert_receive {:session_entries, %{status: :stopped, traces: 4}, _entries}
+    {:ok, _session} = Tracer.configure(node(), config_attrs(%{max_events: 2}), :ui)
+
+    assert %{"runs" => [_first, %{"config" => config}]} = history(%{"session_id" => id})
+    assert config == %{"match_spec" => "fn [d] -> d end"}
   end
 
   test "searches a session's events, newest first, past the cursor" do

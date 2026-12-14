@@ -44,12 +44,15 @@ defmodule Voyager.Test.TracerFixture do
     :ok
   end
 
-  @doc "Kills the app's `Tracer` and returns once its supervisor has restarted it."
-  def restart_tracer! do
+  @doc """
+  Kills the app's `Tracer`, or the `Writer` its supervisor restarts it with, and returns once
+  the Tracer is back.
+  """
+  def restart_tracer!(victim \\ Tracer) do
     old = Process.whereis(Tracer)
     # A Tracer killed mid-query takes the shared sandbox connection down with it.
     _ = :sys.get_state(old)
-    Process.exit(old, :kill)
+    Process.exit(Process.whereis(victim), :kill)
 
     _ =
       Stream.repeatedly(fn -> Process.whereis(Tracer) end)

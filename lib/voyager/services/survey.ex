@@ -1,0 +1,277 @@
+defmodule Voyager.Services.Survey do
+  @moduledoc """
+  The in-app user survey. The Voyager website owns its questions and answer
+  labels: `fetch/0` reads them from its `GET /api/survey`, and `submit/2`
+  posts the answers to `POST /api/survey`, the endpoint its own survey form uses.
+
+  The `:survey` setting holds the survey's `version` and its `state/1`, which
+  only moves forward through `advance/2`: `"connected"` once a node page opens,
+  `"dismissed"` once the popup is on screen, `"completed"` once the answers are
+  recorded. The website bumps the version to ask everyone again.
+  """
+
+  alias Voyager.Settings
+  alias Voyager.Telemetry
+  alias Voyager.Telemetry.InstallId
+
+  require Logger
+
+  @state_key :survey
+  @states ~w(new connected dismissed completed)
+  @cache_key {__MODULE__, :survey}
+  @refresh_ms 60_000
+  @survey_url Application.compile_env!(:voyager, :survey_url)
+  @connect_timeout_ms 5_000
+  @types %{"scale" => :scale, "multiple" => :multiple, "text" => :text}
+
+  @typedoc "A question. A `:multiple` question's `max` caps its picks."
+  @type question :: %{
+          required(:type) => :scale | :multiple | :text,
+          required(:id) => String.t(),
+          required(:number) => pos_integer(),
+          required(:label) => String.t(),
+          optional(:options) => [String.t()],
+          optional(:low_label) => String.t(),
+          optional(:high_label) => String.t(),
+          optional(:required?) => boolean(),
+          optional(:max) => pos_integer(),
+          optional(:max_length) => pos_integer()
+        }
+
+  @type survey :: %{version: pos_integer(), questions: [question()]}
+
+  @typedoc """
+  Form params: `"choices"` maps a question id to a label or a list of labels,
+  and a `:text` question's id maps to text.
+  """
+  @type answers :: %{optional(String.t()) => term()}
+
+  @typedoc "One of, in order: new, connected, dismissed, completed."
+  @type state :: String.t()
+
+  @doc "The survey from the last `fetch/0`, nil when that one failed."
+  @spec cached() :: survey() | nil
+  def cached do
+    case :persistent_term.get(@cache_key, nil) do
+      {%{} = survey, _fetched_at} -> survey
+      _other -> nil
+    end
+  end
+
+  @doc "Whether `fetch/0` returned in the last minute, successfully or not."
+  @spec fresh?() :: boolean()
+  def fresh? do
+    case :persistent_term.get(@cache_key, nil) do
+      {_survey, fetched_at} -> now_ms() - fetched_at < @refresh_ms
+      _other -> false
+    end
+  end
+
+  @doc "Fetches the survey from the website and caches it for `cached/0`, which returns nil after a failure."
+  @spec fetch() ::
+          {:ok, survey()}
+          | {:error, {:http_status, pos_integer()} | :invalid_survey | Exception.t()}
+  def fetch do
+    with {:ok, %Req.Response{status: 200, body: body}} <- Req.get(@survey_url, req_options()),
+         {:ok, survey} <- parse(body) do
+      cache(survey)
+      {:ok, survey}
+    else
+      {:ok, %Req.Response{status: status}} -> forget({:http_status, status})
+      {:error, reason} -> forget(reason)
+    end
+  end
+
+  @doc "The stored state of this survey version; nothing stored, or another version's, is `\"new\"`."
+  @spec state(pos_integer()) :: state()
+  def state(version) do
+    case Settings.get(@state_key) do
+      %{version: ^version, state: state} when state in @states -> state
+      _other -> "new"
+    end
+  end
+
+  @doc """
+  Moves the state of `version` forward to `state`, keeping a later stored one,
+  and returns the state in effect. A failed save is logged and keeps the stored one.
+  """
+  @spec advance(pos_integer(), state()) :: state()
+  def advance(version, state) when state in @states do
+    current = state(version)
+
+    with true <- rank(state) > rank(current),
+         {:ok, _setting} <- Settings.put(@state_key, %{version: version, state: state}) do
+      state
+    else
+      false ->
+        current
+
+      {:error, reason} ->
+        Logger.warning("[survey] failed to save #{@state_key}: #{inspect(reason)}")
+        current
+    end
+  end
+
+  @doc "What the survey button shows in `state`: it bumps once `bump?` until the popup is first shown."
+  @spec nudge(state(), boolean()) :: :none | :still | :bump
+  def nudge("completed", _bump?), do: :none
+  def nudge("connected", true), do: :bump
+  def nudge(_state, _bump?), do: :still
+
+  @doc "Whether the popup opens by itself for `version`: a node was connected and it hasn't been shown yet."
+  @spec prompt?(pos_integer()) :: boolean()
+  def prompt?(version), do: state(version) == "connected"
+
+  @doc """
+  `answers` with each `:multiple` question's picks cut to its `max`, keeping
+  those already in `previous` first, so the extra picks are the ones dropped.
+  """
+  @spec cap_picks(survey(), answers(), answers()) :: answers()
+  def cap_picks(survey, answers, previous) do
+    for %{type: :multiple, max: max} = question <- survey.questions,
+        picks <- [answer(answers, question)],
+        length(picks) > max,
+        reduce: answers do
+      capped ->
+        {kept, added} = Enum.split_with(picks, &(&1 in answer(previous, question)))
+        put_in(capped, ["choices", question.id], Enum.take(kept ++ added, max))
+    end
+  end
+
+  @doc "The labels picked for a choice question, or the text of a `:text` one."
+  @spec answer(answers(), question()) :: [String.t()] | String.t()
+  def answer(answers, %{type: type, id: id}) when type in [:scale, :multiple],
+    do: answers |> dig(["choices", id]) |> List.wrap() |> Enum.filter(&is_binary/1)
+
+  def answer(answers, %{type: :text, id: id}), do: text(dig(answers, [id]))
+
+  @doc """
+  Posts the answers to `survey`'s questions to the website as JSON, with the
+  app's `version` and `os`, and its `install_id` only while telemetry is enabled
+  (blank otherwise). The website replies 200 with `{"ok": true}` only once the
+  response is recorded.
+
+  On success, advances `survey`'s version to `"completed"`, which still returns
+  `:ok` when that save fails, since the answers were recorded.
+  """
+  @spec submit(survey(), answers()) ::
+          :ok | {:error, {:http_status, pos_integer()} | Exception.t()}
+  def submit(survey, answers) do
+    opts = [json: payload(survey.questions, answers)] ++ req_options()
+
+    case Req.post(@survey_url, opts) do
+      {:ok, %Req.Response{status: 200, body: %{"ok" => true}}} ->
+        advance(survey.version, "completed")
+        :ok
+
+      {:ok, %Req.Response{status: status}} ->
+        failed("send", {:http_status, status})
+
+      {:error, exception} ->
+        failed("send", exception)
+    end
+  end
+
+  defp failed(action, reason) do
+    Logger.warning("[survey] #{action} failed: #{inspect(reason)}")
+    {:error, reason}
+  end
+
+  defp forget(reason) do
+    cache(:failed)
+    failed("fetch", reason)
+  end
+
+  defp cache(survey), do: :persistent_term.put(@cache_key, {survey, now_ms()})
+
+  defp now_ms, do: System.monotonic_time(:millisecond)
+
+  defp rank(state), do: Enum.find_index(@states, &(&1 == state))
+
+  defp parse(%{"version" => version, "questions" => [_ | _] = items})
+       when is_integer(version) and version > 0 do
+    questions = Enum.with_index(items, &question(&1, &2 + 1))
+
+    if Enum.all?(questions),
+      do: {:ok, %{version: version, questions: questions}},
+      else: {:error, :invalid_survey}
+  end
+
+  defp parse(_body), do: {:error, :invalid_survey}
+
+  defp question(%{"type" => type, "id" => id, "label" => label} = item, number)
+       when is_map_key(@types, type) and is_binary(id) and is_binary(label) do
+    type = @types[type]
+
+    if id =~ ~r/\A[a-z_]+\z/,
+      do: fields(type, item, %{type: type, id: id, number: number, label: label})
+  end
+
+  defp question(_item, _number), do: nil
+
+  defp fields(
+         :scale,
+         %{"options" => options, "lowLabel" => low, "highLabel" => high} = item,
+         question
+       )
+       when is_binary(low) and is_binary(high) do
+    if strings?(options) do
+      Map.merge(question, %{
+        options: options,
+        low_label: low,
+        high_label: high,
+        required?: item["required"] == true
+      })
+    end
+  end
+
+  defp fields(:multiple, %{"options" => options, "max" => max}, question) do
+    if strings?(options) and pos_integer?(max),
+      do: Map.merge(question, %{options: options, max: max})
+  end
+
+  defp fields(:text, %{"maxLength" => max_length}, question) do
+    if pos_integer?(max_length), do: Map.put(question, :max_length, max_length)
+  end
+
+  defp fields(_type, _item, _question), do: nil
+
+  defp strings?(list), do: is_list(list) and list != [] and Enum.all?(list, &is_binary/1)
+  defp pos_integer?(value), do: is_integer(value) and value > 0
+
+  defp payload(questions, answers) do
+    {texts, choices} = Enum.split_with(questions, &(&1.type == :text))
+
+    texts
+    |> answers_by_id(answers)
+    |> Map.merge(%{"choices" => answers_by_id(choices, answers), "app" => app_info()})
+  end
+
+  defp answers_by_id(questions, answers), do: Map.new(questions, &{&1.id, answer(answers, &1)})
+
+  # Raw params reach here unchanged, so a tampered value may not be a map or a string.
+  defp dig(%{} = map, [key | path]), do: dig(Map.get(map, key), path)
+  defp dig(value, []), do: value
+  defp dig(_value, _path), do: nil
+
+  defp text(value) when is_binary(value), do: value
+  defp text(_value), do: ""
+
+  defp app_info do
+    install_id = if Telemetry.enabled?(), do: InstallId.get(), else: ""
+    %{version: Voyager.version(), os: os(), install_id: install_id}
+  end
+
+  defp os do
+    case :os.type() do
+      {:unix, :darwin} -> "macos"
+      {_family, name} -> Atom.to_string(name)
+    end
+  end
+
+  defp req_options,
+    # Callers refetch on their own; Req's retries would hold an opening survey for seconds.
+    do:
+      [connect_options: [timeout: @connect_timeout_ms], retry: false] ++
+        Application.get_env(:voyager, :survey_req_options, [])
+end

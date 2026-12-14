@@ -38,8 +38,8 @@ defmodule Voyager.Services.Tracer.Writer do
   end
 
   @doc "Blocks until everything appended so far is in the database."
-  @spec flush() :: :ok
-  def flush, do: GenServer.call(__MODULE__, :flush)
+  @spec flush(timeout()) :: :ok
+  def flush(timeout \\ 5_000), do: GenServer.call(__MODULE__, :flush, timeout)
 
   @doc "True while too many entries wait to be saved, so the caller sheds instead of queueing more."
   @spec overloaded?() :: boolean()
@@ -60,35 +60,37 @@ defmodule Voyager.Services.Tracer.Writer do
 
   @impl true
   def terminate(_reason, state) do
-    flush(state)
+    flush_pending(state)
     :ok
   end
 
   @impl true
   def handle_cast({:append, session, entries}, state) do
-    state = if state.session && state.session.id != session.id, do: flush(state), else: state
+    state =
+      if state.session && state.session.id != session.id, do: flush_pending(state), else: state
+
     state = %{state | session: session, pending: [entries | state.pending]}
     state = %{state | count: state.count + length(entries)}
 
     if state.count >= @flush_rows,
-      do: {:noreply, flush(state)},
+      do: {:noreply, flush_pending(state)},
       else: {:noreply, schedule_flush(state)}
   end
 
   @impl true
-  def handle_call(:flush, _from, state), do: {:reply, :ok, flush(state)}
+  def handle_call(:flush, _from, state), do: {:reply, :ok, flush_pending(state)}
 
   @impl true
-  def handle_info(:flush, state), do: {:noreply, flush(%{state | timer: nil})}
+  def handle_info(:flush, state), do: {:noreply, flush_pending(%{state | timer: nil})}
 
   defp schedule_flush(%{timer: nil} = state),
     do: %{state | timer: Process.send_after(self(), :flush, @flush_ms)}
 
   defp schedule_flush(state), do: state
 
-  defp flush(%{pending: []} = state), do: state
+  defp flush_pending(%{pending: []} = state), do: state
 
-  defp flush(%{session: session, pending: pending} = state) do
+  defp flush_pending(%{session: session, pending: pending} = state) do
     entries = pending |> Enum.reverse() |> Enum.concat()
 
     case guarded(fn -> write(session, entries) end) do

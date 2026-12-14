@@ -28,10 +28,13 @@ defmodule Voyager.MCP.Tools.TraceStop do
     {:reply, reply, frame}
   end
 
+  defp stop(nil, id) when is_integer(id),
+    do: Response.error(Response.tool(), TraceReport.not_active(id))
+
   defp stop(nil, _id), do: Response.error(Response.tool(), TraceReport.no_session())
 
   defp stop(%{id: active}, id) when is_integer(id) and id != active,
-    do: Response.error(Response.tool(), "Session #{id} is not active; session #{active} is")
+    do: Response.error(Response.tool(), TraceReport.not_active(id, active))
 
   defp stop(%{status: :idle}, _id),
     do: Response.error(Response.tool(), "The tracing session has not started, call `trace_start`")

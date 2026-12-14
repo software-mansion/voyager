@@ -39,15 +39,32 @@ defmodule VoyagerWeb.ConnectLive do
 
     ~H"""
     <div class="bg-base-200 scrollbar-gutter-both h-full overflow-y-auto">
-      <div class="min-w-96 pt-13 flex min-h-full items-center justify-center px-4 pb-4">
-        <div class="relative w-full max-w-lg">
-          <.live_component
-            :if={is_nil(@connected_session)}
-            module={DemoBanner}
-            id="demo-banner"
-            connect_id="direct-connect"
-            disabled?={@connecting?}
-          />
+      <div class="min-w-132 pt-13 flex min-h-full items-center justify-center px-4 pb-4">
+        <div class="min-w-124 relative w-full max-w-lg">
+          <div class="absolute inset-x-10 bottom-full -mb-3.5 flex items-end gap-2">
+            <.live_component
+              :if={is_nil(@connected_session)}
+              module={DemoBanner}
+              id="demo-banner"
+              connect_id="direct-connect"
+              disabled?={@connecting?}
+            />
+            <ConnectComponents.card_tab :if={@survey_nudge != :none} id="survey-tab" class="ml-auto">
+              <button
+                id="take-survey-btn"
+                phx-click={JS.push_focus() |> JS.push("open-survey")}
+                aria-haspopup="dialog"
+                class="btn btn-link group h-6 pr-2 pl-0 text-xs no-underline hover:underline focus:underline"
+                disabled={@connecting?}
+              >
+                <.icon
+                  name="icon-pencil"
+                  class="text-warning size-3.5 shrink-0 group-disabled:text-base-content/40"
+                />
+                <span class="text-base-content group-disabled:text-base-content/40">Take survey</span>
+              </button>
+            </ConnectComponents.card_tab>
+          </div>
           <div class="card bg-base-100 relative z-10 w-full shadow-xl">
             <div class="card-body group gap-0 p-10">
               <div class="mb-7 flex items-center gap-3">
@@ -65,7 +82,11 @@ defmodule VoyagerWeb.ConnectLive do
               <ConnectComponents.connected_indicator session={@connected_session} />
 
               <div class="mb-6">
-                <h1 class="text-base-content mb-1 text-2xl font-semibold tracking-tight">
+                <h1
+                  id="connect-title"
+                  tabindex="-1"
+                  class="text-base-content mb-1 text-2xl font-semibold tracking-tight focus:outline-none"
+                >
                   Connect to a node
                 </h1>
                 <.link

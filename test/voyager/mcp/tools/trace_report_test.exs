@@ -19,5 +19,8 @@ defmodule Voyager.MCP.Tools.TraceReportTest do
     assert TraceReport.start_error({:noproc, self()}) =~ "#{Voyager.Pid.format(self())} is not"
     assert TraceReport.start_error({:not_loaded, Voyager.Missing}) =~ "Voyager.Missing is not"
     assert TraceReport.start_error(:no_function_matched) =~ "`scope` `local`"
+
+    assert TraceReport.start_error({:unknown_atom, "absent"}) ==
+             ~s(`match_spec` atom "absent" does not exist on the node)
   end
 end

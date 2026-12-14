@@ -26,10 +26,12 @@ import { hooks as colocatedHooks } from 'phoenix-colocated/voyager';
 import topbar from '../vendor/topbar';
 import SupervisionTree from './hooks/supervision_tree';
 import Tooltip, { syncTooltipContent } from './hooks/tooltip';
+import ChartTip from './hooks/chart_tip';
 import { toggleSidebar } from './sidebar';
 import NumberStepper from './hooks/number_stepper';
 import DetailsPanelResize from './hooks/details_panel_resize';
 import TableSettings from './hooks/table_settings';
+import CodeEditor from './hooks/code_editor';
 
 const csrfToken = document
   .querySelector("meta[name='csrf-token']")
@@ -40,9 +42,11 @@ const liveSocket = new LiveSocket('/live', Socket, {
   hooks: {
     SupervisionTree,
     Tooltip,
+    ChartTip,
     NumberStepper,
     DetailsPanelResize,
     TableSettings,
+    CodeEditor,
     ...colocatedHooks,
   },
 });
@@ -91,6 +95,13 @@ if (window.__TAURI_INTERNALS__) {
 
   document.addEventListener('wheel', (e) => {
     if (e.ctrlKey) e.stopPropagation();
+  });
+
+  // WKWebView goes back on Backspace outside an editable field; Tauri leaves BackspaceKeyNavigationEnabled on.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Backspace' && !e.target.matches(':read-write')) {
+      e.preventDefault();
+    }
   });
 }
 

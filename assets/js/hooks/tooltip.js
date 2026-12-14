@@ -21,7 +21,7 @@ const CLOSE_DELAY_MS = 120;
 const GAP = 8;
 const VIEWPORT_MARGIN = 8;
 
-function positionTooltip(tipEl, trigger) {
+export function positionTooltip(tipEl, trigger) {
   const position = trigger.dataset.tooltipPosition || 'top';
 
   // Reset before measuring. A stale `left` near the right edge shrinks the

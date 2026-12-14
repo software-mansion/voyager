@@ -902,6 +902,26 @@ defmodule VoyagerWeb.ConnectComponents do
     """
   end
 
+  @doc "A tab peeking out above the connect card, in a row the card must sit over."
+  attr :id, :string, required: true
+  attr :class, :string, default: nil
+  slot :inner_block, required: true
+
+  def card_tab(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      role="note"
+      class={[
+        "border-primary/30 bg-primary/5 rounded-t-box pb-4.5 flex items-center gap-2 whitespace-nowrap border-2 pt-1.5 pr-1.5 pl-3 text-xs",
+        @class
+      ]}
+    >
+      {render_slot(@inner_block)}
+    </div>
+    """
+  end
+
   attr :id, :string, required: true
   attr :icon, :string, required: true
   attr :label, :string, required: true

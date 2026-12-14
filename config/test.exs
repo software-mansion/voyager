@@ -46,3 +46,5 @@ config :voyager, :rate_limiter_config, %{
 }
 
 config :voyager, :min_fetch_ms, 0
+
+config :voyager, :survey_req_options, plug: {Req.Test, Voyager.Services.Survey}

@@ -6,6 +6,7 @@ defmodule Voyager.Actions.TraceSessions do
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceSession
+  alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Session
 
   @spec create(map()) :: {:ok, TraceSession.t()} | {:error, Ecto.Changeset.t()}
@@ -22,7 +23,7 @@ defmodule Voyager.Actions.TraceSessions do
         set: [
           status: session.status,
           node: session.node && Atom.to_string(session.node),
-          config: session.config && Map.from_struct(session.config),
+          config: session.config && Config.to_stored(session.config),
           stop_reason: session.stop_reason,
           traces: session.traces,
           dropped: session.dropped,

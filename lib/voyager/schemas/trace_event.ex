@@ -1,12 +1,16 @@
 defmodule Voyager.Schemas.TraceEvent do
   @moduledoc """
   Ecto schema for a traced call, return or exception of a `Voyager.Schemas.TraceSession`.
-  `pid`, `process`, `args` and `value` are `Voyager.StoredTerm.encode/1` binaries, so
-  they load back as the traced terms; `search_text` holds them and the MFA inspected, for search.
+  `pid`, `process`, `args`, `value` and a call's match spec `message` are
+  `Voyager.StoredTerm.encode/1` binaries, so they load back as the traced terms; `search_text`
+  holds them and the MFA inspected, for search.
+  `returns` is `false` on a call that traces no return in a session that traces them.
   Shares `seq` with `Voyager.Schemas.TraceSessionEvent`.
   """
 
   use Ecto.Schema
+
+  @term_fields [:args, :value, :message]
 
   @type t :: %__MODULE__{
           __meta__: Ecto.Schema.Metadata.t(),
@@ -22,8 +26,10 @@ defmodule Voyager.Schemas.TraceEvent do
           arity: non_neg_integer() | nil,
           args: binary() | nil,
           value: binary() | nil,
+          message: binary() | nil,
           truncated: boolean() | nil,
           duration_us: non_neg_integer() | nil,
+          returns: boolean() | nil,
           search_text: String.t() | nil
         }
 
@@ -39,8 +45,13 @@ defmodule Voyager.Schemas.TraceEvent do
     field :arity, :integer
     field :args, :binary
     field :value, :binary
+    field :message, :binary
     field :truncated, :boolean
     field :duration_us, :integer
+    field :returns, :boolean
     field :search_text, :string
   end
+
+  @spec term_fields() :: [:args | :value | :message]
+  def term_fields, do: @term_fields
 end

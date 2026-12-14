@@ -46,7 +46,17 @@ defmodule Voyager.TraceSessionsTest do
 
   test "round-trips session entries" do
     %{id: id} = session!(:stopped)
-    config = %Config{module: "Elixir.Date", pids: ["<0.1.0>"], capture: :args, max_events: 5}
+
+    config = %Config{
+      module: "Elixir.Date",
+      pids: ["<0.1.0>"],
+      capture: :args,
+      max_events: 5,
+      match_spec_enabled: true,
+      match_spec_source: "fn [a] -> a end",
+      match_spec_syntax: :elixir,
+      match_spec: [{[:"$1"], [], [:"$1"]}]
+    }
 
     entries = [
       %{
@@ -118,7 +128,8 @@ defmodule Voyager.TraceSessionsTest do
       trace(0, %{args: [self(), "bin", make_ref()], truncated: true}),
       trace(1, %{type: :return, value: nil, truncated: false, duration_us: 12}),
       trace(2, %{type: :exception, value: {:error, :badarg}, truncated: false}),
-      trace(3, %{process: {:proc_lib, :init_p, 5}})
+      trace(3, %{process: {:proc_lib, :init_p, 5}}),
+      trace(4, %{message: [data: 1], truncated: false})
     ]
 
     TraceEntryActions.insert_all(id, entries)

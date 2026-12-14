@@ -394,6 +394,43 @@ defmodule Voyager.Services.TracerTest do
     assert %{config: %{}} = TraceSessionQueries.get(id)
   end
 
+  for {target, create_opts} <- [{"an inactive", []}, {"the active", [save: true]}] do
+    test "deletes #{target} saved session behind a Writer backlog without blocking the Tracer" do
+      tracer = Process.whereis(Tracer)
+      %{id: other} = Repo.insert!(%TraceSession{origin: :ui, status: :stopped})
+      assert {:ok, active} = Tracer.create(:ui, unquote(create_opts))
+      id = if active.save, do: active.id, else: other
+
+      on_exit(fn -> :sys.resume(Writer) end)
+      :sys.suspend(Writer)
+      :erlang.trace(Process.whereis(Writer), true, [:receive])
+      delete = Task.async(fn -> Tracer.delete(id) end)
+
+      assert_receive {:trace, _writer, :receive, {:"$gen_call", {caller, _tag}, :flush}}, 2_000
+      assert caller == delete.pid
+      assert %{id: _active} = Tracer.active()
+
+      :sys.resume(Writer)
+      assert {:ok, %{id: ^id}} = Task.await(delete)
+      assert tracer == Process.whereis(Tracer)
+    end
+  end
+
+  test "a restarted Tracer waits for a Writer that is behind instead of exiting" do
+    on_exit(fn -> :sys.resume(Writer) end)
+    :sys.suspend(Writer)
+    old = Process.whereis(Tracer)
+    Process.exit(old, :kill)
+
+    tracer = Enum.find(Stream.repeatedly(fn -> Process.whereis(Tracer) end), &(&1 && &1 != old))
+    ref = Process.monitor(tracer)
+    refute_receive {:DOWN, ^ref, :process, ^tracer, _reason}, 5_500
+
+    :sys.resume(Writer)
+    _ = :sys.get_state(tracer)
+    assert tracer == Process.whereis(Tracer)
+  end
+
   test "broadcasts a deleted saved session that was not active" do
     %{id: other} = Repo.insert!(%TraceSession{origin: :ui, status: :stopped})
 
@@ -661,8 +698,14 @@ defmodule Voyager.Services.TracerTest do
           traced(
             save,
             [
-              Map.merge(event, %{type: :call, at: 10, args: [~D[2024-01-01]]}),
-              Map.merge(event, %{type: :call, at: 12, args: [1], mfa: {Date, :new, 3}}),
+              Map.merge(event, %{type: :call, returns: true, at: 10, args: [~D[2024-01-01]]}),
+              Map.merge(event, %{
+                type: :call,
+                returns: true,
+                at: 12,
+                args: [1],
+                mfa: {Date, :new, 3}
+              }),
               Map.merge(event, %{type: :return, at: 25, value: true})
             ],
             %{return_trace: true}
@@ -673,6 +716,27 @@ defmodule Voyager.Services.TracerTest do
         assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, ret.seq)
         assert Tracer.find_call(id, 0) == {:error, :not_found}
         assert Tracer.find_call(id, ret.seq + 100) == {:error, :not_found}
+      end
+
+      test "finds a call past a nested one that traces no return", %{save: save} do
+        event = %{pid: self(), process: nil, mfa: {Date, :leap_year?, 1}}
+
+        {id, [call, nested, ret]} =
+          traced(
+            save,
+            [
+              Map.merge(event, %{type: :call, returns: true, at: 10}),
+              Map.merge(event, %{type: :call, at: 12}),
+              Map.merge(event, %{type: :return, at: 25, value: true})
+            ],
+            %{return_trace: true}
+          )
+
+        assert nested.returns == false
+        refute Map.has_key?(call, :returns)
+        assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, call.seq)
+        assert {:ok, %{call_event: ^call, outcome: ^ret}} = Tracer.find_call(id, ret.seq)
+        assert {:ok, %{call_event: ^nested, outcome: nil}} = Tracer.find_call(id, nested.seq)
       end
 
       test "finds a call with the config that traced it", %{save: save} do
@@ -715,7 +779,7 @@ defmodule Voyager.Services.TracerTest do
   test "finds a saved call across a recursion deeper than memory keeps" do
     event = %{pid: self(), process: nil, mfa: {Date, :leap_year?, 1}}
     depth = Tracer.kept_traces() + 1
-    calls = for at <- 1..depth, do: Map.merge(event, %{type: :call, at: at})
+    calls = for at <- 1..depth, do: Map.merge(event, %{type: :call, returns: true, at: at})
 
     returns =
       for at <- 1..depth, do: Map.merge(event, %{type: :return, at: depth + at, value: at})
@@ -931,6 +995,17 @@ defmodule Voyager.Services.TracerTest do
 
       assert Enum.sum(segment.counts) == 3
     end
+  end
+
+  test "overview/1 of a running saved session does not wait for the Writer" do
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    :ok = :sys.suspend(Writer)
+    on_exit(fn -> :sys.resume(Writer) end)
+    assert {:ok, _session} = Tracer.start(:ui)
+
+    assert {:ok, %{runs: [%{index: 1, reason: :running}], activity: %{live?: true}}} =
+             Tracer.overview(id)
   end
 
   test "summary/1 reads the active saved session from memory" do

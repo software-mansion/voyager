@@ -5,8 +5,10 @@ defmodule Voyager.Services.Tracer.CallPairingTest do
 
   @mfa {Enum, :map, 2}
 
-  defp event(type, at, opts \\ []),
-    do: %{type: type, at: at, pid: opts[:pid] || self(), mfa: opts[:mfa] || @mfa}
+  defp event(type, at, opts \\ []) do
+    event = %{type: type, at: at, pid: opts[:pid] || self(), mfa: opts[:mfa] || @mfa}
+    if type == :call and opts[:returns] != false, do: Map.put(event, :returns, true), else: event
+  end
 
   test "gives a return the duration of its call" do
     {[call, ret], pairing} =
@@ -14,6 +16,20 @@ defmodule Voyager.Services.Tracer.CallPairingTest do
 
     refute Map.has_key?(call, :duration_us)
     assert ret.duration_us == 15
+    assert pairing == %CallPairing{}
+  end
+
+  test "opens only a call the agent marked as returning, and marks the others" do
+    {[outer, inner, ret], pairing} =
+      CallPairing.pair(%CallPairing{}, [
+        event(:call, 1),
+        event(:call, 5, returns: false),
+        event(:return, 20)
+      ])
+
+    assert ret.duration_us == 19
+    refute Map.has_key?(outer, :returns)
+    assert inner.returns == false
     assert pairing == %CallPairing{}
   end
 
@@ -92,6 +108,20 @@ defmodule Voyager.Services.Tracer.CallPairingTest do
 
       assert CallPairing.find_call(outer_ret, [inner_ret, event(:call, 5), outer]) ==
                %{call_event: outer, outcome: outer_ret}
+    end
+
+    test "skips a call that traces no return, and finds it no outcome" do
+      outer = event(:call, 1)
+      skipped = %{event(:call, 5) | returns: false}
+      outer_ret = :return |> event(20) |> Map.put(:duration_us, 19)
+
+      assert CallPairing.find_call(outer, [skipped, outer_ret]) ==
+               %{call_event: outer, outcome: outer_ret}
+
+      assert CallPairing.find_call(outer_ret, [skipped, outer]) ==
+               %{call_event: outer, outcome: outer_ret}
+
+      assert CallPairing.find_call(skipped, [outer_ret]) == %{call_event: skipped, outcome: nil}
     end
 
     test "finds no partner whose duration does not match, as after a drop" do

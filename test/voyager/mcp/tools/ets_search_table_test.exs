@@ -147,7 +147,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
       end)
 
       assert error(%{"table" => "code", "match_spec" => "[{{'$1', ghost}, [], ['$1']}]"}) ==
-               "Invalid match spec: atom 'ghost' does not exist on the node"
+               ~s(Invalid match spec: atom "ghost" does not exist on the node)
     end
 
     test "rejects an invalid cursor" do

@@ -8,6 +8,7 @@ defmodule VoyagerWeb.TracingSessionLive do
   use VoyagerWeb, :live_view
 
   alias Phoenix.LiveView.AsyncResult
+  alias Voyager.MatchSpec
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.CallPairing
   alias Voyager.Services.Tracer.Session
@@ -92,13 +93,15 @@ defmodule VoyagerWeb.TracingSessionLive do
           <:failed>
             <.error_state id="session-error" message="Could not load the tracing session." />
           </:failed>
+          <%!-- Assigns, not the `:let` variable: a variable in any attr re-sends the whole bar on every tick and flush. --%>
           <TracingComponents.session_bar
-            trace_session={trace_session}
+            trace_session={@trace_session.result}
             mode={@mode}
             pending?={@pending != nil}
             show_back_arrow={@can_go_back?}
             connected_node={@session.node}
-            stats={stats(trace_session, @rates, @now, @storage_limit_mb)}
+            mcp_server={@mcp_agents.server}
+            stats={stats(@trace_session.result, @rates, @now, @storage_limit_mb)}
             on_stop="stop"
             on_start="start"
             on_load="load"
@@ -108,6 +111,9 @@ defmodule VoyagerWeb.TracingSessionLive do
           />
           <TracingComponents.empty_state
             :if={@mode == :active and is_nil(trace_session.config)}
+            session_id={trace_session.id}
+            node_name={@session.node_name}
+            mcp_server={@mcp_agents.server}
             on_edit="edit-config"
           />
           <TraceLogComponents.log
@@ -906,6 +912,7 @@ defmodule VoyagerWeb.TracingSessionLive do
   # The agent's `:unknown_function` also covers a module atom the node has never seen.
   defp config_error_field(:no_function_matched), do: :function
 
+  defp config_error_field({:unknown_atom, name}) when is_binary(name), do: :match_spec_source
   defp config_error_field(:invalid_pid), do: :pids
   defp config_error_field({:noproc, _pid}), do: :pids
   defp config_error_field(_reason), do: nil
@@ -945,6 +952,9 @@ defmodule VoyagerWeb.TracingSessionLive do
 
   defp format_error(reason) when reason in [:unknown_function, :no_function_matched],
     do: "No loaded function matches the traced pattern."
+
+  defp format_error({:unknown_atom, name} = reason) when is_binary(name),
+    do: "Match spec: #{MatchSpec.format_error(reason)}."
 
   defp format_error({:noproc, _pid}), do: "A traced process is no longer alive."
   defp format_error({:tracer_down, _reason}), do: "The remote tracer crashed."

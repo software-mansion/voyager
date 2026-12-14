@@ -29,6 +29,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   @tip_lines 16
   @tip_width 90
   @kept_traces Tracer.kept_traces()
+  @message_id "event-panel-message-term"
 
   @doc "The session's Events card: a streamed table of its log entries, newest first."
   attr :rows, :any, required: true, doc: "the `@streams` entry of the log entries"
@@ -68,7 +69,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
 
     assigns =
       assigns
-      |> assign(:durations?, config.return_trace)
       |> assign(:wildcard?, config.function == "_")
       |> assign(:syntax, TermSyntax.current())
 
@@ -219,7 +219,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
               <th class="bg-base-100 py-3">
                 {if @wildcard?, do: "Call / result", else: "Arguments / result"}
               </th>
-              <th :if={@durations?} id="log-duration" class="bg-base-100 w-28 py-3 text-right">
+              <th id="log-duration" class="bg-base-100 w-28 py-3 text-right">
                 Duration
               </th>
             </tr>
@@ -229,7 +229,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
               :for={{dom_id, entry} <- @rows}
               id={dom_id}
               entry={entry}
-              durations?={@durations?}
               wildcard?={@wildcard?}
               syntax={@syntax}
               node={@node}
@@ -321,12 +320,17 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     assigns =
       assigns
       |> assign(:open?, assigns.seq != nil)
-      |> assign(:return_trace?, match?(%{config: %{return_trace: true}}, assigns.call.result))
+      |> assign(
+        :return_trace?,
+        match?(%{config: %{return_trace: true}}, assigns.call.result) and
+          call_event[:returns] != false
+      )
       |> assign(:call_event, call_event)
       |> assign(:outcome, outcome)
       |> assign(:event, event)
       |> assign(:types, if(event, do: types, else: [:call]))
       |> assign(:args?, is_list(call_event[:args]))
+      |> assign(:message?, match?(%{message: _message}, call_event))
       |> assign(:outcome_title, outcome_title)
       |> assign(:outcome_at_label, outcome_at_label)
       |> assign(:process, event && process_label(event[:process]))
@@ -420,6 +424,17 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
               />
             </DetailsPanelComponents.section>
 
+            <DetailsPanelComponents.section :if={@message?} title="Message">
+              <.event_terms
+                id="event-panel-message"
+                event={@call_event}
+                message?
+                term_states={@term_states}
+                copy_texts={@copy_texts}
+                copy_label="Copy message"
+              />
+            </DetailsPanelComponents.section>
+
             <DetailsPanelComponents.section :if={@outcome} title={@outcome_title}>
               <.event_terms
                 id="event-panel-outcome"
@@ -438,8 +453,10 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
 
   @doc "The `{inspector_id, label, term}` of each term `event_panel/1` shows of `event`."
   @spec panel_terms(map()) :: [{String.t(), String.t() | nil, term()}]
-  def panel_terms(%{type: :call} = call),
-    do: for({label, arg} <- labelled_terms(call), do: {"event-panel-arg-#{label}", label, arg})
+  def panel_terms(%{type: :call} = call) do
+    args = for {label, arg} <- labelled_args(call), do: {"event-panel-arg-#{label}", label, arg}
+    args ++ for(%{message: message} <- [call], do: {@message_id, nil, message})
+  end
 
   def panel_terms(outcome),
     do: for({label, term} <- labelled_terms(outcome), do: {"event-panel-value", label, term})
@@ -449,9 +466,16 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   attr :term_states, :map, required: true
   attr :copy_texts, :map, required: true
   attr :copy_label, :string, required: true
+  attr :message?, :boolean, default: false, doc: "show the call's message, not its arguments"
 
   defp event_terms(assigns) do
-    assigns = assign(assigns, :terms, panel_terms(assigns.event))
+    terms =
+      Enum.filter(
+        panel_terms(assigns.event),
+        &(match?({@message_id, _, _}, &1) == assigns.message?)
+      )
+
+    assigns = assign(assigns, :terms, terms)
 
     ~H"""
     <div id={@id} class="flex flex-col gap-2">
@@ -478,7 +502,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
 
   attr :id, :string, required: true
   attr :entry, :map, required: true
-  attr :durations?, :boolean, required: true
   attr :wildcard?, :boolean, required: true
   attr :syntax, :atom, required: true
   attr :node, :atom, default: nil
@@ -547,7 +570,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
             tip="#log-term-tip"
           >
             <span tabindex="0" class="font-mono block min-w-0 truncate text-sm">
-              <span :if={@wildcard? and @entry.type != :call} class="text-base-content/50 mr-1">
+              <span :if={mfa_prefix?(@entry, @wildcard?)} class="text-base-content/50 mr-1">
                 {fun_arity(@entry.mfa)}
               </span>
               <span class={term_class(@entry.type)}>
@@ -620,7 +643,6 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
         </div>
       </td>
       <td
-        :if={@durations?}
         class="font-mono cursor-pointer truncate py-2 text-right text-sm tabular-nums"
         phx-click={@on_select}
         phx-value-seq={@entry.seq}
@@ -641,9 +663,16 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
           <span class="text-sm font-medium">Configured</span>
         </div>
       </td>
-      <td colspan={if @durations?, do: 2, else: 1} class="py-2">
+      <td colspan="2" class="py-2">
         <div class="flex items-center gap-2">
-          <.tooltip :if={@entry.config} id={"#{@id}-config"} position="bottom" class="min-w-0">
+          <.tooltip
+            :if={@entry.config}
+            id={"#{@id}-config"}
+            position="bottom"
+            align_to="td"
+            class="min-w-0"
+            tip_class="max-w-3xl!"
+          >
             <span
               id={"#{@id}-changes"}
               tabindex="0"
@@ -677,7 +706,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     ~H"""
     <tr id={@id} class={["h-9", @row_class]}>
       <.time_cell at={@entry[:at]} />
-      <td colspan={if @durations?, do: 3, else: 2} class="py-2">
+      <td colspan="3" class="py-2">
         <div class="flex items-center">
           <div class="min-w-38 flex shrink-0 items-center gap-2 pr-4">
             <.control_glyph icon={@icon} class={@glyph_class} />
@@ -806,6 +835,9 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   defp term_class(:exception), do: "text-error"
   defp term_class(_type), do: "text-base-content"
 
+  defp term_text(%{type: :call, message: message}, _wildcard?, query),
+    do: format_term(message, query)
+
   defp term_text(%{type: :call, args: args, mfa: {_module, function, _arity}}, wildcard?, query)
        when is_list(args) do
     name = if wildcard?, do: Atom.to_string(function), else: ""
@@ -821,6 +853,9 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
 
   defp fun_arity({_module, function, arity}), do: "#{function}/#{arity}"
 
+  defp mfa_prefix?(%{message: _message}, _wildcard?), do: true
+  defp mfa_prefix?(entry, wildcard?), do: wildcard? and entry.type != :call
+
   defp format_term(term, nil),
     do: Formatters.format_term(term, limit: 20, printable_limit: @row_cap)
 
@@ -834,15 +869,20 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
     Enum.map(terms, fn {label, term} -> tip_term(label, term, max_lines) end)
   end
 
-  defp labelled_terms(%{type: :call, args: args}) when is_list(args),
-    do: Enum.with_index(args, fn arg, index -> {Integer.to_string(index + 1), arg} end)
-
-  defp labelled_terms(%{type: :call}), do: []
+  defp labelled_terms(%{type: :call} = entry) do
+    message = if Map.has_key?(entry, :message), do: [{"Message", entry.message}], else: []
+    labelled_args(entry) ++ message
+  end
 
   defp labelled_terms(%{type: :exception, value: {class, reason}}),
     do: [{Formatters.format_term(class), reason}]
 
   defp labelled_terms(%{value: value}), do: [{nil, value}]
+
+  defp labelled_args(entry) do
+    args = if is_list(entry[:args]), do: entry.args, else: []
+    Enum.with_index(args, fn arg, index -> {Integer.to_string(index + 1), arg} end)
+  end
 
   defp tip_term(label, term, max_lines) do
     lines =
@@ -863,6 +903,7 @@ defmodule VoyagerWeb.Components.TraceLogComponents do
   defp type_label(:return), do: "Return"
   defp type_label(:exception), do: "Exception"
 
+  defp plain?(%{type: :call, message: _message}), do: false
   defp plain?(%{type: :call, args: args}) when is_list(args), do: false
   defp plain?(%{type: type}), do: type != :return
 
