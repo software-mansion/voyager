@@ -4,9 +4,9 @@ defmodule Voyager.Services.Tracer.Writer do
   database writes never run in the Tracer's mailbox. Appends are coalesced into one
   transaction per flush interval, which saves only the traces that fit the session's
   `storage_limit`. After each flush the Tracer gets `{:trace_written, session_id, bytes,
-  external, cut}`, with the session's new total, the `append/2` bytes of the entries flushed and
-  the count of traces cut, or `{:trace_write_failed, session_id, external}` with the `append/2`
-  bytes of the entries it dropped.
+  external, cut_seqs}`, with the session's new total, the `append/2` bytes of the entries flushed
+  and the seqs of the traces cut, or `{:trace_write_failed, session_id, external}` with the
+  `append/2` bytes of the entries it dropped.
   """
 
   use GenServer
@@ -114,8 +114,8 @@ defmodule Voyager.Services.Tracer.Writer do
     entries = pending |> Enum.reverse() |> Enum.concat()
 
     case guarded(fn -> write(session, entries) end) do
-      {:ok, {bytes, cut}} ->
-        notify({:trace_written, session.id, bytes, state.bytes, cut})
+      {:ok, {bytes, cut_seqs}} ->
+        notify({:trace_written, session.id, bytes, state.bytes, cut_seqs})
 
       {:error, reason} ->
         Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
@@ -140,16 +140,20 @@ defmodule Voyager.Services.Tracer.Writer do
       |> Enum.to_list()
 
     room = Tracer.storage_limit(session.id) - TraceSessionQueries.get(session.id).bytes
-    {prepared, cut} = TraceEntryActions.fit(prepared, room)
+    {prepared, cut_seqs} = TraceEntryActions.fit(prepared, room)
     saved_traces = prepared |> Enum.map(&length(&1.trace)) |> Enum.sum()
 
     {:ok, bytes} =
       Repo.transact(fn ->
         stored = prepared |> Enum.map(&TraceEntryActions.insert_prepared/1) |> Enum.sum()
+
+        for %{kind: :stopped, seq: seq} <- entries,
+            do: TraceEntryActions.settle_stopped(session.id, seq)
+
         {:ok, TraceSessionActions.sync(session, stored, saved_traces)}
       end)
 
-    {bytes, cut}
+    {bytes, cut_seqs}
   end
 
   # Encoding is most of the CPU cost and the insert stays serial, so rows are built ahead in parallel.

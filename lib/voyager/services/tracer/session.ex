@@ -6,7 +6,8 @@ defmodule Voyager.Services.Tracer.Session do
     so the two never collide
   - `seq` numbers the next log entry
   - `started_at` is the first run's start and `stopped_at` the last run's end
-  - `run_started_at` is the last run's start and `run_traces_before` the traces of the runs before it
+  - `run_started_at` is the last run's start, `run_started_seq` its `:started` entry's seq and
+    `run_traces_before` the traces of the runs before it
   - `bytes` estimates the saved rows' size, and a run stops once it passes `storage_limit`
   - `queued` is the `:erlang.external_size/1` of the entries the Writer holds unsaved, and
     `ratio` the stored bytes and term bytes seen so far, so `fitting/2` counts the queue too
@@ -29,6 +30,7 @@ defmodule Voyager.Services.Tracer.Session do
     :started_at,
     :stopped_at,
     :run_started_at,
+    :run_started_seq,
     save: false,
     status: :idle,
     traces: 0,
@@ -65,7 +67,8 @@ defmodule Voyager.Services.Tracer.Session do
           seq: non_neg_integer(),
           started_at: DateTime.t() | nil,
           stopped_at: DateTime.t() | nil,
-          run_started_at: DateTime.t() | nil
+          run_started_at: DateTime.t() | nil,
+          run_started_seq: non_neg_integer() | nil
         }
 
   @spec running(t(), pid(), non_neg_integer()) :: t()
@@ -78,6 +81,7 @@ defmodule Voyager.Services.Tracer.Session do
         started_at: session.started_at || DateTime.utc_now(),
         stopped_at: nil,
         run_started_at: DateTime.utc_now(),
+        run_started_seq: session.seq,
         run_traces_before: session.traces,
         runs: session.runs + 1,
         storage_limit: storage_limit
@@ -120,6 +124,20 @@ defmodule Voyager.Services.Tracer.Session do
       do: session
 
   def sampled(%__MODULE__{} = session, sample, size), do: %{session | ratio: {sample, size}}
+
+  @doc """
+  The session after the Writer cut `own` traces of its last run and `earlier` ones of the runs
+  before it, all of which then count as dropped.
+  """
+  @spec cut(t(), non_neg_integer(), non_neg_integer()) :: t()
+  def cut(%__MODULE__{} = session, own, earlier) do
+    %{
+      session
+      | traces: session.traces - own - earlier,
+        dropped: session.dropped + own + earlier,
+        run_traces_before: session.run_traces_before - earlier
+    }
+  end
 
   @doc """
   How many of a batch's events, given their `:erlang.external_size/1` in order, fit in what

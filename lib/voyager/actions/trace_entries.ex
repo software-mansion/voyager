@@ -4,6 +4,9 @@ defmodule Voyager.Actions.TraceEntries do
   as `Voyager.Schemas.TraceEvent` rows, the rest as `Voyager.Schemas.TraceSessionEvent` rows.
   """
 
+  import Ecto.Query
+
+  alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceEvent
   alias Voyager.Schemas.TraceSessionEvent
@@ -56,25 +59,43 @@ defmodule Voyager.Actions.TraceEntries do
 
   @doc """
   Keeps every session row and, in order, the trace rows that fit with them in `room` bytes.
-  Returns the chunks and how many trace rows it cut.
+  Returns the chunks and the seqs of the trace rows it cut.
   """
-  @spec fit([prepared()], integer()) :: {[prepared()], non_neg_integer()}
+  @spec fit([prepared()], integer()) :: {[prepared()], [non_neg_integer()]}
   def fit(chunks, room) do
     room = room - Enum.sum(for chunk <- chunks, row <- chunk.session, do: row_bytes(row))
 
-    {chunks, {_room, cut}} =
-      Enum.map_reduce(chunks, {room, 0}, fn chunk, acc ->
+    {chunks, {_room, cut_seqs}} =
+      Enum.map_reduce(chunks, {room, []}, fn chunk, acc ->
         {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row/2)
         {%{chunk | trace: rows}, acc}
       end)
 
-    {chunks, cut}
+    {chunks, cut_seqs}
   end
 
   # Once a row is cut, so is every later one, so the saved traces stay a prefix of the run.
-  defp fit_row(row, {room, cut}) do
+  defp fit_row(row, {room, cut_seqs}) do
     bytes = row_bytes(row)
-    if bytes <= room, do: {[row], {room - bytes, cut}}, else: {[], {0, cut + 1}}
+    if bytes <= room, do: {[row], {room - bytes, cut_seqs}}, else: {[], {0, [row.seq | cut_seqs]}}
+  end
+
+  @doc """
+  Lowers the saved `:stopped` row at `seq` to count its run's saved traces, and the rest of what
+  the run received as dropped, so traces cut after the Tracer logged the stop leave it true.
+  """
+  @spec settle_stopped(integer(), non_neg_integer()) :: :ok
+  def settle_stopped(session_id, seq) do
+    saved = TraceEntryQueries.stopped_run_traces(session_id, seq)
+
+    # Only lowers: after an interrupted run, which has no stop row, a lost `:started` widens the count.
+    from(e in TraceSessionEvent,
+      where: e.session_id == ^session_id and e.seq == ^seq and e.traces > ^saved
+    )
+    |> update([e], set: [traces: ^saved, dropped: e.traces + e.dropped - ^saved])
+    |> Repo.update_all([])
+
+    :ok
   end
 
   defp insert(_schema, []), do: 0

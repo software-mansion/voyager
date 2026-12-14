@@ -50,7 +50,7 @@ defmodule VoyagerWeb.TracingSessionsLiveTest do
     {:messages, messages} = Process.info(Process.whereis(Tracer), :messages)
 
     case Enum.find(messages, &match?({:"$gen_call", _from, {:overview, _id}}, &1)) do
-      {:"$gen_call", from, _request} -> GenServer.reply(from, {:saved, :unusable})
+      {:"$gen_call", from, _request} -> GenServer.reply(from, {:saved, %{live: %{}}})
       nil -> fail_queued_overview()
     end
   end

@@ -8,6 +8,7 @@ defmodule Voyager.TraceSessionsTest do
   alias Voyager.Repo
   alias Voyager.Schemas.TraceEvent
   alias Voyager.Schemas.TraceSession
+  alias Voyager.Schemas.TraceSessionEvent
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Overview
   alias Voyager.Services.Tracer.Session
@@ -186,8 +187,31 @@ defmodule Voyager.TraceSessionsTest do
 
     room = 4_096 + TraceEntryActions.trace_bytes(small) + TraceEntryActions.trace_bytes(later)
 
-    assert {[%{session: [_], trace: [%{seq: 1}]}, %{session: [], trace: []}], 2} =
+    assert {[%{session: [_], trace: [%{seq: 1}]}, %{session: [], trace: []}], cut_seqs} =
              TraceEntryActions.fit(chunks, room)
+
+    assert Enum.sort(cut_seqs) == [2, 3]
+  end
+
+  test "settle_stopped/2 lowers a stop row to its run's saved traces, the rest dropped" do
+    %{id: id} = session!(:stopped)
+    started = &%{seq: &1, kind: :started, at: 1, origin: :ui}
+
+    stopped =
+      &%{seq: &1, kind: :stopped, at: 1, origin: :ui, reason: :stopped, traces: &2, dropped: 0}
+
+    cut = [trace(2, %{}), trace(3, %{}), stopped.(5, 3)]
+    lost = [stopped.(8, 1)]
+    after_interrupted = [started.(9), trace(10, %{}), trace(11, %{}), stopped.(14, 1)]
+    TraceEntryActions.insert_all(id, cut ++ lost ++ after_interrupted)
+
+    for seq <- [5, 8, 14], do: assert(:ok = TraceEntryActions.settle_stopped(id, seq))
+
+    assert [{5, 2, 1}, {8, 0, 1}, {14, 1, 0}] ==
+             TraceSessionEvent
+             |> Repo.all_by(session_id: id, kind: :stopped)
+             |> Enum.sort_by(& &1.seq)
+             |> Enum.map(&{&1.seq, &1.traces, &1.dropped})
   end
 
   test "sync/3 adds the saved traces and counts the rest of what the session received as dropped" do

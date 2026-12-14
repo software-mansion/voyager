@@ -388,8 +388,8 @@ defmodule Voyager.Services.Tracer do
       {:saved, %{live: %{}} = active} ->
         {:ok, active_overview(id, active)}
 
-      {:saved, active} ->
-        with_saved(id, fn _row -> {:ok, active_overview(id, active)} end)
+      {:saved, _stale} ->
+        with_saved(id, &flushed_overview(id, &1))
 
       reply ->
         reply
@@ -399,7 +399,8 @@ defmodule Voyager.Services.Tracer do
   @doc """
   The `Summary` of every trace event of session `id`, including those evicted from memory,
   and of those since its last start. Kept up to date in memory for the active session; another
-  saved session is summarized from the database in the caller, a scan of all its events.
+  saved session, or the active one once the Writer cut traces past its storage limit, is
+  summarized from the database in the caller, a scan of all its events.
   """
   @spec summary(integer()) ::
           {:ok, %{session: Summary.t(), last_run: Summary.t()}} | {:error, :not_found}
@@ -638,9 +639,14 @@ defmodule Voyager.Services.Tracer do
 
   def handle_call({:overview, _id}, _from, state), do: {:reply, {:saved, nil}, state}
 
-  def handle_call({:summary, id}, _from, %{session: %{id: id}} = state),
-    do:
-      {:reply, {:ok, %{session: state.log.summary, last_run: state.log.last_run_summary}}, state}
+  def handle_call(
+        {:summary, id},
+        _from,
+        %{session: %{id: id}, log: %{summary: %Summary{}, last_run_summary: %Summary{}}} = state
+      ),
+      do:
+        {:reply, {:ok, %{session: state.log.summary, last_run: state.log.last_run_summary}},
+         state}
 
   def handle_call({:summary, _id}, _from, state), do: {:reply, :saved, state}
 
@@ -703,15 +709,15 @@ defmodule Voyager.Services.Tracer do
   end
 
   def handle_info(
-        {:trace_written, id, bytes, external, cut},
+        {:trace_written, id, bytes, external, cut_seqs},
         %{session: %{id: id} = session} = state
       ) do
-    state = count_cut(%{state | session: Session.saved(session, bytes, external)}, cut)
+    state = count_cut(%{state | session: Session.saved(session, bytes, external)}, cut_seqs)
     broadcast_entries(state.session, [])
     {:noreply, stop_over_limit(state)}
   end
 
-  def handle_info({:trace_written, other, _bytes, _external, _cut}, state) do
+  def handle_info({:trace_written, other, _bytes, _external, _cut_seqs}, state) do
     broadcast({:session_written, other})
     {:noreply, refresh_storage_limit(state)}
   end
@@ -862,6 +868,14 @@ defmodule Voyager.Services.Tracer do
     }
   end
 
+  # The flush in `with_saved/2` can cut traces, which the Tracer counts before it answers again.
+  defp flushed_overview(id, row) do
+    case GenServer.call(__MODULE__, {:overview, id}, @call_timeout) do
+      {:saved, nil} -> {:ok, saved_overview(row)}
+      {:saved, active} -> {:ok, active_overview(id, active)}
+    end
+  end
+
   defp active_overview(id, %{
          session: session,
          controls: kept_controls,
@@ -873,11 +887,16 @@ defmodule Voyager.Services.Tracer do
     controls = Enum.uniq_by(kept_controls ++ TraceEntryQueries.controls(id), & &1.seq)
     {runs, max_ats} = saved_runs(id, controls, session)
 
+    summaries =
+      if summary && last_run_summary,
+        do: %{session: summary, last_run: last_run_summary},
+        else: TraceEntryQueries.summaries(id)
+
     %{
       runs: runs,
       activity: live || TraceEntryQueries.activity(id, runs, max_ats),
-      summary: summary,
-      last_run_summary: last_run_summary
+      summary: summaries.session,
+      last_run_summary: summaries.last_run
     }
   end
 
@@ -958,12 +977,20 @@ defmodule Voyager.Services.Tracer do
     )
   end
 
-  defp count_cut(state, 0), do: state
+  defp count_cut(state, []), do: state
 
-  # The session row counts the traces the Writer cut as dropped, so the session does too.
-  defp count_cut(%{session: session, run: run} = state, cut) do
-    session = %{session | traces: session.traces - cut, dropped: session.dropped + cut}
-    request_stop(%{state | session: session, run: run && Run.shed(run, cut)}, :storage_limit)
+  # The saved rows count the traces the Writer cut as dropped, in the runs they came from.
+  defp count_cut(%{session: session, run: run} = state, cut_seqs) do
+    own = Enum.count(cut_seqs, &(&1 > session.run_started_seq))
+    earlier = length(cut_seqs) - own
+
+    %{
+      state
+      | session: Session.cut(session, own, earlier),
+        run: run && Run.cut(run, own, earlier),
+        log: MemoryLog.cut(state.log, cut_seqs)
+    }
+    |> request_stop(:storage_limit)
   end
 
   defp stop_over_limit(%{session: session} = state) when session.bytes > session.storage_limit,

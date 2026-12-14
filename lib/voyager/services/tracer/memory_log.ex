@@ -19,8 +19,8 @@ defmodule Voyager.Services.Tracer.MemoryLog do
   @type t :: %__MODULE__{
           controls: [Entry.t()],
           traces: [Entry.t()],
-          summary: Summary.t(),
-          last_run_summary: Summary.t(),
+          summary: Summary.t() | nil,
+          last_run_summary: Summary.t() | nil,
           live: Overview.live_counts()
         }
 
@@ -41,10 +41,35 @@ defmodule Voyager.Services.Tracer.MemoryLog do
        log
        | controls: Enum.reverse(controls) ++ log.controls,
          traces: kept,
-         summary: Summary.add(log.summary, traces),
+         summary: log.summary && Summary.add(log.summary, traces),
          last_run_summary: summarize_last_run(log.last_run_summary, entries),
          live: Overview.count_live(log.live, traces)
      }}
+  end
+
+  @doc """
+  The log after the Writer cut the traces at `cut_seqs`: an ended run's `:stopped` entry counts
+  its cut traces as dropped, and both summaries become `nil`, as only the saved rows still tell
+  what they cover. A `nil` last-run summary starts over at the next run.
+  """
+  @spec cut(t(), [non_neg_integer()]) :: t()
+  def cut(%__MODULE__{} = log, cut_seqs) do
+    {controls, _start} =
+      log.controls
+      |> Enum.reverse()
+      |> Enum.map_reduce(nil, fn
+        %{kind: :started, seq: seq} = entry, _start ->
+          {entry, seq}
+
+        %{kind: :stopped, seq: seq} = entry, start ->
+          cut = Enum.count(cut_seqs, &(&1 > start and &1 < seq))
+          {%{entry | traces: entry.traces - cut, dropped: entry.dropped + cut}, start}
+
+        entry, start ->
+          {entry, start}
+      end)
+
+    %{log | controls: Enum.reverse(controls), summary: nil, last_run_summary: nil}
   end
 
   @doc "The `Voyager.Services.Tracer.entries/2` page of the kept entries, where `next_seq` is the session's."
@@ -92,7 +117,7 @@ defmodule Voyager.Services.Tracer.MemoryLog do
   defp summarize_last_run(summary, entries) do
     Enum.reduce(entries, summary, fn
       %{kind: :started}, _summary -> %Summary{}
-      entry, summary -> Summary.add(summary, [entry])
+      entry, summary -> summary && Summary.add(summary, [entry])
     end)
   end
 

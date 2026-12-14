@@ -67,12 +67,21 @@ defmodule Voyager.Services.Tracer.Run do
   def total_dropped(%__MODULE__{} = run, agent_dropped),
     do: run.dropped_before + agent_dropped + run.shed
 
-  @doc "The run after `count` of its events were dropped in Voyager, which breaks pairing across them."
-  @spec shed(t(), non_neg_integer()) :: t()
-  def shed(%__MODULE__{} = run, 0), do: run
+  @doc """
+  The run after the Writer cut `own` of its traces, which breaks pairing across them, and
+  `earlier` traces of the runs before it, which count in the session's drops before this run.
+  """
+  @spec cut(t(), non_neg_integer(), non_neg_integer()) :: t()
+  def cut(%__MODULE__{} = run, own, earlier) do
+    %{
+      shed(run, own)
+      | dropped_before: run.dropped_before + earlier,
+        dropped_logged: run.dropped_logged + earlier
+    }
+  end
 
-  def shed(%__MODULE__{} = run, count),
-    do: %{run | shed: run.shed + count, pairing: %CallPairing{}}
+  defp shed(run, 0), do: run
+  defp shed(run, count), do: %{run | shed: run.shed + count, pairing: %CallPairing{}}
 
   defp shift_clock(events, 0), do: events
 

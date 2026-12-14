@@ -1533,6 +1533,44 @@ defmodule Voyager.Services.TracerTest do
     assert %{traces: ^traces, dropped: ^dropped} = Tracer.active()
   end
 
+  test "traces cut after their run stopped count in that run, its summary and none after it" do
+    id = stop_with_unsaved_backlog()
+    assert {:ok, _session} = Tracer.start(:ui)
+    :sys.resume(Writer)
+
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _entries},
+                   5_000
+
+    Writer.flush()
+
+    assert %{traces: traces, dropped: dropped} = TraceSessionQueries.get(id)
+    assert dropped > 0
+    assert traces + dropped == 35
+
+    assert {:ok, [%{traces: ^traces, dropped: ^dropped}, %{traces: 0, dropped: 0}]} =
+             Tracer.runs(id)
+
+    assert {:ok, %{runs: [%{traces: ^traces, dropped: ^dropped}, %{traces: 0}], summary: summary}} =
+             Tracer.overview(id)
+
+    assert summary.calls == traces
+    assert {:ok, %{session: %{calls: ^traces}, last_run: %{calls: 0}}} = Tracer.summary(id)
+    assert {:ok, %{entries: entries}} = Tracer.entries(id, since: 0, order: :asc)
+    assert [:stopped, :started, :stopped] = entries |> Enum.map(& &1.kind) |> Enum.take(-3)
+  end
+
+  test "an overview taken as a run stops counts the traces its own flush cuts" do
+    id = stop_with_unsaved_backlog()
+    :sys.resume(Writer)
+
+    assert {:ok, %{runs: [run], summary: summary}} = Tracer.overview(id)
+
+    assert %{traces: traces, dropped: dropped} = TraceSessionQueries.get(id)
+    assert dropped > 0
+    assert %{traces: ^traces, dropped: ^dropped} = run
+    assert summary.calls == traces
+  end
+
   test "the writer holds no garbage once a saved run of large terms is saved" do
     assert {:ok, _session} = Tracer.create(:ui, save: true)
 
@@ -1730,6 +1768,26 @@ defmodule Voyager.Services.TracerTest do
     _ = :sys.get_state(Tracer)
     Writer.flush()
     {id, traces(id)}
+  end
+
+  # Saved compressible events set a low ratio, so the Tracer queues the random ones past the limit.
+  defp stop_with_unsaved_backlog do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    {id, _traces} = traced(true, calls(List.duplicate(String.duplicate("x", 20_000), 5)))
+    on_exit(fn -> :sys.resume(Writer) end)
+    :sys.suspend(Writer)
+
+    %{tracer: tracer} = Tracer.active()
+    random = for _ <- 1..30, do: :crypto.strong_rand_bytes(20_000)
+    send(Tracer, {:voyager_trace_events, tracer, calls(random), 0})
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}
+    id
+  end
+
+  defp calls(args) do
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: 10}
+    Enum.map(args, &Map.put(event, :args, [&1]))
   end
 
   defp traces(id) do

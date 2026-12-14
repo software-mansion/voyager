@@ -127,6 +127,21 @@ defmodule Voyager.Queries.TraceEntries do
     |> Repo.aggregate(:count)
   end
 
+  @doc "The trace events saved in the run that the `:stopped` entry at `seq` ended."
+  @spec stopped_run_traces(integer(), non_neg_integer()) :: non_neg_integer()
+  def stopped_run_traces(session_id, seq) do
+    # A failed write can lose the run's `:started` row, so the previous run's end bounds it too.
+    start =
+      from s in TraceSessionEvent,
+        where: s.session_id == ^session_id and s.kind in [:started, :stopped] and s.seq < ^seq,
+        select: coalesce(max(s.seq), -1)
+
+    from(e in TraceEvent,
+      where: e.session_id == ^session_id and e.seq < ^seq and e.seq > subquery(start)
+    )
+    |> Repo.aggregate(:count)
+  end
+
   @doc "The `seq` after the session's last entry."
   @spec next_seq(integer()) :: non_neg_integer()
   def next_seq(session_id) do
