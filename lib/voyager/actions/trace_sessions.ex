@@ -12,27 +12,33 @@ defmodule Voyager.Actions.TraceSessions do
   @spec create(map()) :: {:ok, TraceSession.t()} | {:error, Ecto.Changeset.t()}
   def create(attrs), do: %TraceSession{} |> TraceSession.changeset(attrs) |> Repo.insert()
 
-  @doc "Writes the Tracer session's state to its row, adding `stored_bytes` to its `bytes`. Returns the new total."
-  @spec sync(Session.t(), non_neg_integer()) :: non_neg_integer()
-  def sync(%Session{} = session, stored_bytes) do
+  @doc """
+  Writes the Tracer session's state to its row, adding `stored_bytes` to its `bytes` and
+  `saved_traces` to its `traces`; the rest of the events the session received count as
+  dropped. Returns the new `bytes` total.
+  """
+  @spec sync(Session.t(), non_neg_integer(), non_neg_integer()) :: non_neg_integer()
+  def sync(%Session{} = session, stored_bytes, saved_traces) do
+    received = session.traces + session.dropped
+
     {1, [bytes]} =
       TraceSession
       |> where(id: ^session.id)
       |> select([s], s.bytes)
-      |> Repo.update_all(
+      |> update([s],
         set: [
-          status: session.status,
-          node: session.node && Atom.to_string(session.node),
-          config: session.config && Config.to_stored(session.config),
-          stop_reason: session.stop_reason,
-          traces: session.traces,
-          dropped: session.dropped,
-          started_at: session.started_at,
-          stopped_at: session.stopped_at,
-          updated_at: NaiveDateTime.utc_now(:second)
+          status: ^session.status,
+          node: ^(session.node && Atom.to_string(session.node)),
+          config: ^(session.config && Config.to_stored(session.config)),
+          stop_reason: ^session.stop_reason,
+          dropped: ^received - s.traces - ^saved_traces,
+          started_at: ^session.started_at,
+          stopped_at: ^session.stopped_at,
+          updated_at: ^NaiveDateTime.utc_now(:second)
         ],
-        inc: [bytes: stored_bytes]
+        inc: [bytes: ^stored_bytes, traces: ^saved_traces]
       )
+      |> Repo.update_all([])
 
     bytes
   end

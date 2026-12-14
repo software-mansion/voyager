@@ -1433,6 +1433,31 @@ defmodule Voyager.Services.TracerTest do
     assert_receive {:session_updated, %{id: ^id, bytes: ^bytes}}
   end
 
+  test "the writer saves what fits the storage limit as it stands at the flush" do
+    assert {:ok, session} = Tracer.create(:ui, save: true)
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    args = [:crypto.strong_rand_bytes(100_000)]
+
+    trace = %{
+      kind: :trace,
+      at: 1,
+      type: :call,
+      pid: self(),
+      process: nil,
+      mfa: {Date, :leap_year?, 1}
+    }
+
+    entries = for seq <- 0..19, do: Map.merge(trace, %{seq: seq, args: args})
+
+    Writer.append(%{session | traces: 20}, entries)
+    Writer.flush()
+
+    assert %{bytes: bytes, traces: traces, dropped: dropped} = TraceSessionQueries.get(session.id)
+    assert bytes <= 1_000_000
+    assert traces + dropped == 20
+    assert Repo.aggregate(TraceEvent, :count) == traces
+  end
+
   test "the writer saves a full queue without waiting for its timer" do
     assert {:ok, session} = Tracer.create(:ui, save: true)
 
@@ -1480,6 +1505,32 @@ defmodule Voyager.Services.TracerTest do
     assert traces + dropped == 200
     assert bytes <= 1_000_000
     assert bytes > 900_000
+  end
+
+  test "the writer saves no trace past the storage limit when terms grow after a save" do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+
+    assert {:ok, _session} =
+             configure(%{module: "Elixir.Base", function: "encode16", budget: 5_000})
+
+    assert {:ok, _session} = Tracer.start(:ui)
+
+    for _ <- 1..5, do: Base.encode16(String.duplicate("x", 20_000))
+    Stream.repeatedly(fn -> Tracer.active().traces end) |> Enum.find(&(&1 == 5))
+    Writer.flush()
+    for _ <- 1..30, do: Base.encode16(:crypto.strong_rand_bytes(20_000))
+
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _entries},
+                   5_000
+
+    Writer.flush()
+
+    assert %{traces: traces, dropped: dropped, bytes: bytes} = TraceSessionQueries.get(id)
+    assert bytes <= 1_000_000
+    assert traces + dropped == 35
+    assert Repo.aggregate(TraceEvent, :count) == traces
+    assert %{traces: ^traces, dropped: ^dropped} = Tracer.active()
   end
 
   test "the writer holds no garbage once a saved run of large terms is saved" do

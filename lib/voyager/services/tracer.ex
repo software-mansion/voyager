@@ -702,13 +702,16 @@ defmodule Voyager.Services.Tracer do
     {:noreply, end_run(state, down_reason(reason), session.dropped), :hibernate}
   end
 
-  def handle_info({:trace_written, id, bytes, external}, %{session: %{id: id} = session} = state) do
-    session = Session.saved(session, bytes, external)
-    broadcast_entries(session, [])
-    {:noreply, stop_over_limit(%{state | session: session})}
+  def handle_info(
+        {:trace_written, id, bytes, external, cut},
+        %{session: %{id: id} = session} = state
+      ) do
+    state = count_cut(%{state | session: Session.saved(session, bytes, external)}, cut)
+    broadcast_entries(state.session, [])
+    {:noreply, stop_over_limit(state)}
   end
 
-  def handle_info({:trace_written, other, _bytes, _external}, state) do
+  def handle_info({:trace_written, other, _bytes, _external, _cut}, state) do
     broadcast({:session_written, other})
     {:noreply, refresh_storage_limit(state)}
   end
@@ -953,6 +956,14 @@ defmodule Voyager.Services.Tracer do
       },
       metadata: %{origin: run.origin, reason: reason}
     )
+  end
+
+  defp count_cut(state, 0), do: state
+
+  # The session row counts the traces the Writer cut as dropped, so the session does too.
+  defp count_cut(%{session: session, run: run} = state, cut) do
+    session = %{session | traces: session.traces - cut, dropped: session.dropped + cut}
+    request_stop(%{state | session: session, run: run && Run.shed(run, cut)}, :storage_limit)
   end
 
   defp stop_over_limit(%{session: session} = state) when session.bytes > session.storage_limit,

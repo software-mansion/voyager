@@ -67,8 +67,12 @@ defmodule Voyager.Services.Tracer.Run do
   def total_dropped(%__MODULE__{} = run, agent_dropped),
     do: run.dropped_before + agent_dropped + run.shed
 
-  defp shed(run, 0), do: run
-  defp shed(run, count), do: %{run | shed: run.shed + count, pairing: %CallPairing{}}
+  @doc "The run after `count` of its events were dropped in Voyager, which breaks pairing across them."
+  @spec shed(t(), non_neg_integer()) :: t()
+  def shed(%__MODULE__{} = run, 0), do: run
+
+  def shed(%__MODULE__{} = run, count),
+    do: %{run | shed: run.shed + count, pairing: %CallPairing{}}
 
   defp shift_clock(events, 0), do: events
 

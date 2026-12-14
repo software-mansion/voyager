@@ -54,6 +54,29 @@ defmodule Voyager.Actions.TraceEntries do
   def insert_prepared(%{trace: traces, session: session_events}),
     do: insert(TraceEvent, traces) + insert(TraceSessionEvent, session_events)
 
+  @doc """
+  Keeps every session row and, in order, the trace rows that fit with them in `room` bytes.
+  Returns the chunks and how many trace rows it cut.
+  """
+  @spec fit([prepared()], integer()) :: {[prepared()], non_neg_integer()}
+  def fit(chunks, room) do
+    room = room - Enum.sum(for chunk <- chunks, row <- chunk.session, do: row_bytes(row))
+
+    {chunks, {_room, cut}} =
+      Enum.map_reduce(chunks, {room, 0}, fn chunk, acc ->
+        {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row/2)
+        {%{chunk | trace: rows}, acc}
+      end)
+
+    {chunks, cut}
+  end
+
+  # Once a row is cut, so is every later one, so the saved traces stay a prefix of the run.
+  defp fit_row(row, {room, cut}) do
+    bytes = row_bytes(row)
+    if bytes <= room, do: {[row], {room - bytes, cut}}, else: {[], {0, cut + 1}}
+  end
+
   defp insert(_schema, []), do: 0
 
   defp insert(schema, rows) do

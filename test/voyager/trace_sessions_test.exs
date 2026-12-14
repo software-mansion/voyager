@@ -173,6 +173,38 @@ defmodule Voyager.TraceSessionsTest do
     assert_in_delta bytes, used, used * 0.03
   end
 
+  test "fit/2 keeps the session rows and the traces up to the first that does not fit" do
+    small = trace(1, %{args: [1], truncated: false})
+    big = trace(2, %{args: [:crypto.strong_rand_bytes(9_000)], truncated: false})
+    later = trace(3, %{args: [2], truncated: false})
+    started = %{seq: 0, kind: :started, at: 1, origin: :ui}
+
+    chunks = [
+      TraceEntryActions.prepare(1, [started, small]),
+      TraceEntryActions.prepare(1, [big, later])
+    ]
+
+    room = 4_096 + TraceEntryActions.trace_bytes(small) + TraceEntryActions.trace_bytes(later)
+
+    assert {[%{session: [_], trace: [%{seq: 1}]}, %{session: [], trace: []}], 2} =
+             TraceEntryActions.fit(chunks, room)
+  end
+
+  test "sync/3 adds the saved traces and counts the rest of what the session received as dropped" do
+    %{id: id} = Repo.insert!(%TraceSession{origin: :ui, status: :running, traces: 4, bytes: 10})
+
+    session = %Session{
+      id: id,
+      origin: :ui,
+      created_at: DateTime.utc_now(),
+      traces: 10,
+      dropped: 1
+    }
+
+    assert TraceSessionActions.sync(%{session | status: :running}, 100, 3) == 110
+    assert %{traces: 7, dropped: 4} = Repo.get!(TraceSession, id)
+  end
+
   test "insert_all/2 counts a configured entry's config bytes" do
     %{id: id} = session!(:idle)
     pids = for n <- 1..100, do: "<0.#{n}.0>"
