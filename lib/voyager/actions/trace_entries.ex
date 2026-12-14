@@ -13,6 +13,14 @@ defmodule Voyager.Actions.TraceEntries do
 
   # Measured on SQLite: id, session_id, seq, `at` as ISO text, kind, flags and the seq index.
   @row_overhead_bytes 64
+  # SQLite's default page and its file format's overflow rule: a row past `@max_local` keeps a
+  # head in its leaf page and spills the rest to whole overflow pages.
+  @page_bytes 4_096
+  @max_local @page_bytes - 35
+  @min_local div((@page_bytes - 12) * 32, 255) - 23
+  @overflow_bytes @page_bytes - 4
+  @leaf_header_bytes 8
+  @cell_overhead_bytes 10
 
   @blank_session_event Map.new(TraceSessionEvent.__schema__(:fields) -- [:id], &{&1, nil})
 
@@ -20,7 +28,7 @@ defmodule Voyager.Actions.TraceEntries do
 
   @doc """
   Inserts the entries. A trace's `search_text` has its terms inspected, with pids
-  in the traced node's `<0.X.Y>` form. Returns the bytes stored plus a fixed cost per row.
+  in the traced node's `<0.X.Y>` form. Returns the bytes the rows take in SQLite pages.
   """
   @spec insert_all(integer(), [map()]) :: non_neg_integer()
   def insert_all(session_id, entries),
@@ -36,6 +44,10 @@ defmodule Voyager.Actions.TraceEntries do
       session: Enum.map(session_events, &session_event_row(session_id, &1))
     }
   end
+
+  @doc "What `insert_all/2` counts for trace event `event`, encoded but not saved."
+  @spec trace_bytes(map()) :: non_neg_integer()
+  def trace_bytes(event), do: row_bytes(trace_row(0, Map.put_new(event, :seq, 0)))
 
   @doc "Inserts rows from `prepare/2`; returns what `insert_all/2` does."
   @spec insert_prepared(prepared()) :: non_neg_integer()
@@ -103,6 +115,23 @@ defmodule Voyager.Actions.TraceEntries do
     |> Map.values()
     |> Enum.filter(&is_binary/1)
     |> Enum.reduce(@row_overhead_bytes + config_bytes(row), &(byte_size(&1) + &2))
+    |> page_bytes()
+  end
+
+  defp page_bytes(payload) do
+    local = local_bytes(payload)
+
+    leaf_share =
+      div(@page_bytes, div(@page_bytes - @leaf_header_bytes, local + @cell_overhead_bytes))
+
+    leaf_share + div(payload - local + @overflow_bytes - 1, @overflow_bytes) * @page_bytes
+  end
+
+  defp local_bytes(payload) when payload <= @max_local, do: payload
+
+  defp local_bytes(payload) do
+    local = @min_local + rem(payload - @min_local, @overflow_bytes)
+    if local <= @max_local, do: local, else: @min_local
   end
 
   defp config_bytes(%{config: config}) when is_map(config), do: :erlang.external_size(config)

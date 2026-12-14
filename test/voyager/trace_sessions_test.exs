@@ -137,7 +137,7 @@ defmodule Voyager.TraceSessionsTest do
     assert TraceEntryQueries.page(id, since: 0, order: :asc, limit: 10) == entries
   end
 
-  test "insert_all/2 stores the inspected event as search text and counts its bytes" do
+  test "insert_all/2 stores the inspected event as search text and counts at least its bytes" do
     %{id: id} = session!(:running)
     pid = self()
     pid_string = Voyager.Pid.format(pid, :local)
@@ -153,8 +153,24 @@ defmodule Voyager.TraceSessionsTest do
 
     terms = [pid, :my_server, call.args] |> Enum.map(&:erlang.external_size/1) |> Enum.sum()
 
-    assert bytes ==
-             64 + terms + byte_size(text) + byte_size("Elixir.Date") + byte_size("leap_year?")
+    assert bytes >= terms + byte_size(text) + byte_size("Elixir.Date") + byte_size("leap_year?")
+  end
+
+  test "insert_all/2 counts what small, page-sized and multi-page rows take in SQLite pages" do
+    %{id: id} = session!(:running)
+    used_before = used_bytes()
+
+    map = Map.new(1..100, &{"key_#{&1}", {&1, :ok, "value #{&1}", [&1, &1 * 2]}})
+
+    entries =
+      [42, map, Enum.to_list(1..2_000)]
+      |> Enum.flat_map(&List.duplicate(&1, 40))
+      |> Enum.with_index(&trace(&2, %{args: [&1], truncated: false}))
+
+    bytes = TraceEntryActions.insert_all(id, entries)
+    used = used_bytes() - used_before
+
+    assert_in_delta bytes, used, used * 0.03
   end
 
   test "insert_all/2 counts a configured entry's config bytes" do
@@ -446,6 +462,13 @@ defmodule Voyager.TraceSessionsTest do
 
   defp row do
     %TraceSession{id: 1, origin: :ui, status: :stopped, inserted_at: ~N[2026-01-01 00:00:00]}
+  end
+
+  defp used_bytes do
+    [[page_size]] = Repo.query!("PRAGMA page_size").rows
+    [[pages]] = Repo.query!("PRAGMA page_count").rows
+    [[free]] = Repo.query!("PRAGMA freelist_count").rows
+    (pages - free) * page_size
   end
 
   defp session!(status, bytes \\ 0) do

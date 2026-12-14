@@ -43,14 +43,15 @@ defmodule Voyager.Services.Tracer.Run do
   end
 
   @doc """
-  Accounts for a batch from the remote tracer: sheds it when `shedding?`, shifts event
-  timestamps onto Voyager's clock, pairs returns with their calls and updates the session's
-  counts. Returns the entries to log, the session and the run.
+  Accounts for a batch from the remote tracer: keeps `:all` its events or only the first `keep`,
+  shedding the rest, shifts event timestamps onto Voyager's clock, pairs returns with their calls
+  and updates the session's counts. Returns the entries to log, the session and the run.
   """
-  @spec absorb(t(), Session.t(), [map()], non_neg_integer(), boolean()) ::
+  @spec absorb(t(), Session.t(), [map()], non_neg_integer(), :all | non_neg_integer()) ::
           {[Entry.unnumbered()], Session.t(), t()}
-  def absorb(%__MODULE__{} = run, %Session{} = session, events, agent_dropped, shedding?) do
-    {events, run} = shed(run, events, shedding?)
+  def absorb(%__MODULE__{} = run, %Session{} = session, events, agent_dropped, keep) do
+    shedding? = keep != :all
+    {events, run} = shed(run, events, keep)
     dropped = total_dropped(run, agent_dropped)
     events = shift_clock(events, run.clock_offset_us)
     {events, run} = pair_returns(run, session, events, dropped)
@@ -65,8 +66,10 @@ defmodule Voyager.Services.Tracer.Run do
   def total_dropped(%__MODULE__{} = run, agent_dropped),
     do: run.dropped_before + agent_dropped + run.shed
 
-  defp shed(run, events, true), do: {[], %{run | shed: run.shed + length(events)}}
-  defp shed(run, events, false), do: {events, run}
+  defp shed(run, events, :all), do: {events, run}
+
+  defp shed(run, events, keep),
+    do: {Enum.take(events, keep), %{run | shed: run.shed + max(length(events) - keep, 0)}}
 
   defp shift_clock(events, 0), do: events
 

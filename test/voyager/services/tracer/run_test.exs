@@ -32,7 +32,7 @@ defmodule Voyager.Services.Tracer.RunTest do
       run = Run.new(session, :ui, 0)
 
       assert {[%{kind: :dropped, count: 2} | traces], session, run} =
-               Run.absorb(run, session, events(3), 2, false)
+               Run.absorb(run, session, events(3), 2, :all)
 
       assert [%{kind: :trace}, %{kind: :trace}, %{kind: :trace}] = traces
       assert session.traces == 3
@@ -45,8 +45,8 @@ defmodule Voyager.Services.Tracer.RunTest do
       session = session()
       run = Run.new(session, :ui, 0)
 
-      {[%{count: 2}], session, run} = Run.absorb(run, session, [], 2, false)
-      assert {[%{count: 3}], session, _run} = Run.absorb(run, session, [], 5, false)
+      {[%{count: 2}], session, run} = Run.absorb(run, session, [], 2, :all)
+      assert {[%{count: 3}], session, _run} = Run.absorb(run, session, [], 5, :all)
       assert session.dropped == 5
     end
 
@@ -54,7 +54,7 @@ defmodule Voyager.Services.Tracer.RunTest do
       session = session()
       run = Run.new(session, :ui, 0)
 
-      assert {[], session, run} = Run.absorb(run, session, events(4), 1, true)
+      assert {[], session, run} = Run.absorb(run, session, events(4), 1, 0)
 
       assert session.traces == 0
       assert session.dropped == 5
@@ -62,15 +62,28 @@ defmodule Voyager.Services.Tracer.RunTest do
       assert run.dropped_logged == 0
     end
 
+    test "keeps the events that fit and sheds the rest, without logging drops" do
+      session = session()
+      run = Run.new(session, :ui, 0)
+
+      assert {[%{kind: :trace, at: 1}, %{kind: :trace, at: 2}], session, run} =
+               Run.absorb(run, session, events(5), 1, 2)
+
+      assert session.traces == 2
+      assert session.dropped == 4
+      assert run.shed == 3
+      assert run.dropped_logged == 0
+    end
+
     test "logs the shed drops once shedding ends" do
       session = session()
       run = Run.new(session, :ui, 0)
 
-      {[], session, run} = Run.absorb(run, session, events(4), 0, true)
-      {[], session, run} = Run.absorb(run, session, events(2), 0, true)
+      {[], session, run} = Run.absorb(run, session, events(4), 0, 0)
+      {[], session, run} = Run.absorb(run, session, events(2), 0, 0)
 
       assert {[%{kind: :dropped, count: 6}, %{kind: :trace}], session, run} =
-               Run.absorb(run, session, events(1), 0, false)
+               Run.absorb(run, session, events(1), 0, :all)
 
       assert session.dropped == 6
       assert run.dropped_logged == 6
@@ -80,7 +93,7 @@ defmodule Voyager.Services.Tracer.RunTest do
       session = session(traces: 10, dropped: 7)
       run = Run.new(session, :ui, 0)
 
-      assert {[%{kind: :trace}], session, _run} = Run.absorb(run, session, events(1), 0, false)
+      assert {[%{kind: :trace}], session, _run} = Run.absorb(run, session, events(1), 0, :all)
       assert session.dropped == 7
       assert session.traces == 11
     end
@@ -89,11 +102,11 @@ defmodule Voyager.Services.Tracer.RunTest do
       session = session(return_trace: true)
       run = Run.new(session, :ui, 0)
 
-      {_entries, session, run} = Run.absorb(run, session, [returning(event(:call, 1))], 0, false)
+      {_entries, session, run} = Run.absorb(run, session, [returning(event(:call, 1))], 0, :all)
       assert run.pairing.count == 1
 
       assert {[%{kind: :dropped}, ret], _session, run} =
-               Run.absorb(run, session, [event(:return, 9)], 1, false)
+               Run.absorb(run, session, [event(:return, 9)], 1, :all)
 
       refute Map.has_key?(ret, :duration_us)
       assert run.pairing == %CallPairing{}
@@ -103,8 +116,8 @@ defmodule Voyager.Services.Tracer.RunTest do
       session = session(return_trace: true)
       run = Run.new(session, :ui, 0)
 
-      {_entries, session, run} = Run.absorb(run, session, [returning(event(:call, 1))], 0, false)
-      assert {[ret], _session, _run} = Run.absorb(run, session, [event(:return, 9)], 0, false)
+      {_entries, session, run} = Run.absorb(run, session, [returning(event(:call, 1))], 0, :all)
+      assert {[ret], _session, _run} = Run.absorb(run, session, [event(:return, 9)], 0, :all)
       assert ret.duration_us == 8
     end
 
@@ -118,7 +131,7 @@ defmodule Voyager.Services.Tracer.RunTest do
           session,
           [returning(event(:call, 3_600_001_000)), event(:return, 3_600_001_250)],
           0,
-          false
+          :all
         )
 
       assert call.at == 1_000
@@ -126,7 +139,7 @@ defmodule Voyager.Services.Tracer.RunTest do
       assert ret.duration_us == 250
 
       behind = Run.new(session, :ui, 1_700_000_000_000_000)
-      {[shifted], _session, _run} = Run.absorb(behind, session, [event(:call, 500)], 0, false)
+      {[shifted], _session, _run} = Run.absorb(behind, session, [event(:call, 500)], 0, :all)
       assert shifted.at == 1_700_000_000_000_500
     end
 
@@ -135,7 +148,7 @@ defmodule Voyager.Services.Tracer.RunTest do
       run = Run.new(session, :ui, 0)
       batch = [event(:call, 1), event(:return, 4)]
 
-      assert {entries, _session, run} = Run.absorb(run, session, batch, 0, false)
+      assert {entries, _session, run} = Run.absorb(run, session, batch, 0, :all)
       assert entries == Enum.map(batch, &Entry.trace/1)
       assert run.pairing == %CallPairing{}
     end

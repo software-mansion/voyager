@@ -187,7 +187,7 @@ defmodule Voyager.Services.TracerTest do
     assert {:ok, %{entries: [%{seq: 1}]}} = Tracer.entries(id, before: 2, limit: 1)
   end
 
-  test "stops a saved run once its entries pass the storage limit, and refuses to resume it" do
+  test "drops what passes the storage limit, stops the saved run and refuses to resume it" do
     assert {:ok, %{id: id}} = Tracer.create(:mcp, save: true)
     assert {:ok, _session} = configure()
     Writer.flush()
@@ -200,13 +200,14 @@ defmodule Voyager.Services.TracerTest do
 
     Date.leap_year?(~D[2024-01-01])
 
-    assert_receive {:session_entries, _session, [%{kind: :stopped, reason: :storage_limit}]},
+    assert_receive {:session_entries, _session,
+                    [%{kind: :dropped, count: 1}, %{kind: :stopped, reason: :storage_limit}]},
                    1_000
 
     Writer.flush()
     _ = :sys.get_state(Tracer)
 
-    assert %{status: :stopped, stop_reason: :storage_limit, bytes: full} =
+    assert %{status: :stopped, stop_reason: :storage_limit, traces: 0, dropped: 1, bytes: full} =
              TraceSessionQueries.get(id)
 
     assert {:error, :storage_limit} = Tracer.start(:ui)
@@ -1451,6 +1452,81 @@ defmodule Voyager.Services.TracerTest do
     Writer.append(session, entries)
     _ = :sys.get_state(Writer)
     assert Repo.aggregate(TraceEvent, :count) == 2_000
+  end
+
+  test "a fast saved run of large terms stores no more than its storage limit" do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+
+    assert {:ok, _session} =
+             configure(%{
+               module: "Elixir.Enum",
+               function: "max",
+               max_events: 1_000,
+               budget: 5_000
+             })
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    list = Enum.to_list(1..2_000)
+    for _ <- 1..200, do: Enum.max(list)
+
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _entries},
+                   5_000
+
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+
+    assert %{traces: traces, dropped: dropped, bytes: bytes} = TraceSessionQueries.get(id)
+    assert traces + dropped == 200
+    assert bytes <= 1_000_000
+    assert bytes > 900_000
+  end
+
+  test "the writer holds no garbage once a saved run of large terms is saved" do
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
+
+    assert {:ok, _session} =
+             configure(%{module: "Elixir.Enum", function: "max", max_events: 600, budget: 5_000})
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    list = Enum.to_list(1..2_000)
+    for _ <- 1..600, do: Enum.max(list)
+    assert_receive {:session_entries, _session, [%{kind: :stopped, reason: :event_limit}]}, 5_000
+    Writer.flush()
+
+    pid = Process.whereis(Writer)
+    {:memory, held} = Process.info(pid, :memory)
+    :erlang.garbage_collect(pid)
+    {:memory, live} = Process.info(pid, :memory)
+    assert held - live < 1_000_000
+  end
+
+  test "the writer counts a backlog of few but large entries as overloaded" do
+    on_exit(fn ->
+      :sys.resume(Writer)
+      Writer.flush(:infinity)
+    end)
+
+    assert {:ok, session} = Tracer.create(:ui, save: true)
+    :sys.suspend(Writer)
+
+    entry = %{
+      seq: 0,
+      kind: :trace,
+      at: 1,
+      type: :call,
+      pid: self(),
+      process: nil,
+      mfa: {Enum, :max, 1},
+      args: [:binary.copy("x", 1_000_000)]
+    }
+
+    Writer.append(session, [entry])
+    refute Writer.overloaded?()
+
+    Writer.append(session, for(seq <- 1..70, do: %{entry | seq: seq}))
+    assert Writer.overloaded?()
+    :sys.resume(Writer)
   end
 
   test "sheds batches while the writer lags" do

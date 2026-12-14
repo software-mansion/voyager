@@ -8,6 +8,8 @@ defmodule Voyager.Services.Tracer.Session do
   - `started_at` is the first run's start and `stopped_at` the last run's end
   - `run_started_at` is the last run's start and `run_traces_before` the traces of the runs before it
   - `bytes` estimates the saved rows' size, and a run stops once it passes `storage_limit`
+  - `queued` is the `:erlang.external_size/1` of the entries the Writer holds unsaved, and
+    `ratio` the stored bytes and term bytes seen so far, so `fitting/2` counts the queue too
   """
 
   alias Voyager.Schemas.TraceSession
@@ -34,6 +36,8 @@ defmodule Voyager.Services.Tracer.Session do
     dropped: 0,
     runs: 0,
     bytes: 0,
+    queued: 0,
+    ratio: nil,
     storage_limit: 0,
     seq: 0
   ]
@@ -53,6 +57,8 @@ defmodule Voyager.Services.Tracer.Session do
           dropped: non_neg_integer(),
           runs: non_neg_integer(),
           bytes: non_neg_integer(),
+          queued: non_neg_integer(),
+          ratio: {non_neg_integer(), pos_integer()} | nil,
           storage_limit: non_neg_integer(),
           seq: non_neg_integer(),
           started_at: DateTime.t() | nil,
@@ -85,6 +91,37 @@ defmodule Voyager.Services.Tracer.Session do
         dropped: dropped,
         stopped_at: DateTime.utc_now()
     }
+  end
+
+  @doc "The session after the Writer took entries of `external` bytes."
+  @spec queue(t(), non_neg_integer()) :: t()
+  def queue(%__MODULE__{} = session, external),
+    do: %{session | queued: session.queued + external}
+
+  @doc """
+  The session after the Writer saved `external` bytes of its queue as rows, `bytes` being its new
+  total. The rows refine `ratio` once an event has set it.
+  """
+  @spec saved(t(), non_neg_integer(), non_neg_integer()) :: t()
+  def saved(%__MODULE__{} = session, bytes, external) do
+    ratio =
+      with {stored, seen} <- session.ratio, do: {stored + bytes - session.bytes, seen + external}
+
+    %{session | bytes: bytes, queued: max(session.queued - external, 0), ratio: ratio}
+  end
+
+  @doc """
+  How many of a batch's events, given their `:erlang.external_size/1` in order, fit in what
+  `storage_limit` leaves once the saved bytes and the queue at `ratio` are counted.
+  """
+  @spec fitting(t(), [non_neg_integer()]) :: non_neg_integer()
+  def fitting(%__MODULE__{ratio: {stored, seen}} = session, sizes) do
+    room = session.storage_limit - session.bytes - div(session.queued * stored, seen)
+
+    sizes
+    |> Enum.scan(&+/2)
+    |> Enum.take_while(&(div(&1 * stored, seen) <= room))
+    |> length()
   end
 
   @doc """

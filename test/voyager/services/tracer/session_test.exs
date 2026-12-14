@@ -50,6 +50,27 @@ defmodule Voyager.Services.Tracer.SessionTest do
     end
   end
 
+  describe "queue/2, saved/3 and fitting/2" do
+    test "fit events while the saved and queued bytes, at the stored-per-term-byte ratio, leave room" do
+      session = session(save: true, storage_limit: 1_000, bytes: 100, ratio: {3, 1})
+      assert Session.fitting(session, [100, 100, 100, 100]) == 3
+
+      queued = Session.queue(session, 50)
+      assert queued.queued == 50
+      assert Session.fitting(queued, [100, 100, 100, 100]) == 2
+    end
+
+    test "a save moves bytes from the queue to the total and refines the ratio" do
+      session = session(save: true, storage_limit: 1_000, bytes: 100, queued: 80, ratio: {3, 1})
+
+      assert %Session{bytes: 400, queued: 30, ratio: {303, 51}} = Session.saved(session, 400, 50)
+    end
+
+    test "a save before any event was sampled leaves the ratio unset" do
+      assert %Session{bytes: 200, ratio: nil} = Session.saved(session(bytes: 100), 200, 40)
+    end
+  end
+
   describe "from_row/5" do
     @row %TraceSession{
       id: 7,

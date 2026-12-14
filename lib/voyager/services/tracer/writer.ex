@@ -3,8 +3,9 @@ defmodule Voyager.Services.Tracer.Writer do
   Saves the entries of a saved `Voyager.Services.Tracer` session, so encoding and
   database writes never run in the Tracer's mailbox. Appends are coalesced into one
   transaction per flush interval. After each flush the Tracer gets
-  `{:trace_written, session_id, bytes}`, or `{:trace_write_failed, session_id, reason}`
-  when the entries were dropped.
+  `{:trace_written, session_id, bytes, external}`, with the session's new total and the
+  `append/2` bytes of the entries saved, or `{:trace_write_failed, session_id, reason}` when
+  the entries were dropped.
   """
 
   use GenServer
@@ -23,36 +24,48 @@ defmodule Voyager.Services.Tracer.Writer do
   @chunk_rows 500
   @flush_rows 2_000
   @max_pending 10_000
+  # Bounds a backlog of large terms, which the entry count alone lets grow to hundreds of MB.
+  @max_pending_bytes 64_000_000
   @pending_key {__MODULE__, :pending}
 
-  defstruct [:counter, pending: [], count: 0, session: nil, timer: nil]
+  defstruct [:counter, pending: [], count: 0, bytes: 0, session: nil, timer: nil]
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
-  @doc "Queues numbered `entries`; `session` is its state after them."
-  @spec append(Session.t(), [Entry.t()]) :: :ok
+  @doc """
+  Queues numbered `entries`; `session` is its state after them. Returns their
+  `:erlang.external_size/1`.
+  """
+  @spec append(Session.t(), [Entry.t()]) :: non_neg_integer()
   def append(session, entries) do
-    :counters.add(:persistent_term.get(@pending_key), 1, length(entries))
-    GenServer.cast(__MODULE__, {:append, session, entries})
+    counter = :persistent_term.get(@pending_key)
+    bytes = :erlang.external_size(entries)
+    :counters.add(counter, 1, length(entries))
+    :counters.add(counter, 2, bytes)
+    GenServer.cast(__MODULE__, {:append, session, entries, bytes})
+    bytes
   end
 
   @doc "Blocks until everything appended so far is in the database."
   @spec flush(timeout()) :: :ok
   def flush(timeout \\ 5_000), do: GenServer.call(__MODULE__, :flush, timeout)
 
-  @doc "True while too many entries wait to be saved, so the caller sheds instead of queueing more."
+  @doc "True while too many entries, or too many bytes of them, wait to be saved, so the caller sheds instead of queueing more."
   @spec overloaded?() :: boolean()
   def overloaded? do
     case :persistent_term.get(@pending_key, nil) do
-      nil -> false
-      counter -> :counters.get(counter, 1) > @max_pending
+      nil ->
+        false
+
+      counter ->
+        :counters.get(counter, 1) > @max_pending or :counters.get(counter, 2) > @max_pending_bytes
     end
   end
 
   @impl true
   def init(nil) do
-    counter = :counters.new(1, [:atomics])
+    counter = :counters.new(2, [:atomics])
     :persistent_term.put(@pending_key, counter)
     Process.flag(:trap_exit, true)
     {:ok, %__MODULE__{counter: counter}}
@@ -65,23 +78,25 @@ defmodule Voyager.Services.Tracer.Writer do
   end
 
   @impl true
-  def handle_cast({:append, session, entries}, state) do
+  def handle_cast({:append, session, entries, bytes}, state) do
     state =
       if state.session && state.session.id != session.id, do: flush_pending(state), else: state
 
     state = %{state | session: session, pending: [entries | state.pending]}
-    state = %{state | count: state.count + length(entries)}
+    state = %{state | count: state.count + length(entries), bytes: state.bytes + bytes}
 
     if state.count >= @flush_rows,
-      do: {:noreply, flush_pending(state)},
+      do: {:noreply, flush_pending(state), :hibernate},
       else: {:noreply, schedule_flush(state)}
   end
 
+  # Hibernating after a flush drops the garbage of encoding it, which an idle Writer never collects.
   @impl true
-  def handle_call(:flush, _from, state), do: {:reply, :ok, flush_pending(state)}
+  def handle_call(:flush, _from, state), do: {:reply, :ok, flush_pending(state), :hibernate}
 
   @impl true
-  def handle_info(:flush, state), do: {:noreply, flush_pending(%{state | timer: nil})}
+  def handle_info(:flush, state),
+    do: {:noreply, flush_pending(%{state | timer: nil}), :hibernate}
 
   defp schedule_flush(%{timer: nil} = state),
     do: %{state | timer: Process.send_after(self(), :flush, @flush_ms)}
@@ -95,7 +110,7 @@ defmodule Voyager.Services.Tracer.Writer do
 
     case guarded(fn -> write(session, entries) end) do
       {:ok, bytes} ->
-        notify({:trace_written, session.id, bytes})
+        notify({:trace_written, session.id, bytes, state.bytes})
 
       {:error, reason} ->
         Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
@@ -103,7 +118,8 @@ defmodule Voyager.Services.Tracer.Writer do
     end
 
     :counters.sub(state.counter, 1, length(entries))
-    %{state | pending: [], count: 0}
+    :counters.sub(state.counter, 2, state.bytes)
+    %{state | pending: [], count: 0, bytes: 0}
   end
 
   # The Tracer is already stopped when the Writer drains on shutdown.
