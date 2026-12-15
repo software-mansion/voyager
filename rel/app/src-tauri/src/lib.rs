@@ -13,6 +13,7 @@ use tauri::{
     Manager, RunEvent,
     menu::{HELP_SUBMENU_ID, MenuItemBuilder, PredefinedMenuItem},
 };
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -28,6 +29,11 @@ const MIN_ZOOM: f64 = 0.5;
 const MAX_ZOOM: f64 = 2.0;
 const UPDATES_TOPIC: &str = "updates";
 const UPDATE_STALL_TIMEOUT: Duration = Duration::from_secs(30);
+const LOG_FILE: &str = "voyager.log";
+#[cfg(target_os = "macos")]
+const SHOW_IN_FOLDER: &str = "Show in Finder";
+#[cfg(not(target_os = "macos"))]
+const SHOW_IN_FOLDER: &str = "Show in Folder";
 
 /// Current zoom factor, since the webview does not expose a getter.
 struct ZoomLevel(Mutex<f64>);
@@ -122,6 +128,8 @@ pub fn run() {
                     }
                 } else if let Some(path) = msg.strip_prefix(b"open:") {
                     open_path(&app_handle, &String::from_utf8_lossy(path));
+                } else if let Some(copy) = msg.strip_prefix(b"data_file_damaged:") {
+                    show_damaged_data_file(&app_handle, String::from_utf8_lossy(copy).into_owned());
                 } else {
                     println!("[rust] {}", String::from_utf8_lossy(msg));
                 }
@@ -149,9 +157,20 @@ pub fn run() {
 
                 std::fs::create_dir_all(&data_dir).expect("failed to create app data directory");
 
-                let mut command = elixir_command(&rel_dir, &data_dir, port);
+                let log_dir = app_handle
+                    .path()
+                    .app_log_dir()
+                    .expect("failed to resolve app log directory");
+
+                std::fs::create_dir_all(&log_dir).expect("failed to create app log directory");
+
+                let mut command = elixir_command(&rel_dir, &data_dir, &log_dir, port);
                 command.env("ELIXIRKIT_PUBSUB", pubsub.url());
                 let status = command.status().expect("failed to start Elixir");
+
+                if !status.success() && app_handle.try_state::<ServerPort>().is_none() {
+                    show_start_failure(&app_handle, &log_dir.join(LOG_FILE));
+                }
 
                 app_handle.exit(status.code().unwrap_or(1));
             });
@@ -348,9 +367,64 @@ fn create_window(app_handle: &tauri::AppHandle, port: u16, path: &str) {
     }
 }
 
+fn show_start_failure(app_handle: &tauri::AppHandle, log: &std::path::Path) {
+    let dialog = app_handle
+        .dialog()
+        .message("Voyager stopped before its window opened.")
+        .title("Voyager couldn't start")
+        .kind(MessageDialogKind::Error);
+
+    // Debug builds print to the terminal and write no log.
+    if cfg!(debug_assertions) {
+        dialog
+            .buttons(MessageDialogButtons::OkCustom("Quit".into()))
+            .blocking_show();
+    } else if dialog
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            "Show Log".into(),
+            "Quit".into(),
+        ))
+        .blocking_show()
+    {
+        let _ = app_handle
+            .opener()
+            .open_path(log.to_string_lossy(), None::<&str>);
+    }
+}
+
+fn show_damaged_data_file(app_handle: &tauri::AppHandle, copy: String) {
+    let opener_handle = app_handle.clone();
+
+    let mut dialog = app_handle
+        .dialog()
+        .message(format!(
+            "Voyager couldn't read its data file, so it set the file aside and started with a new one. \
+             Saved connections, settings and trace sessions are not carried over.\n\n\
+             The damaged copy is at:\n{copy}"
+        ))
+        .title("Voyager's data file was damaged")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            SHOW_IN_FOLDER.into(),
+            "OK".into(),
+        ));
+
+    // Without a parent, rfd shows a system alert that can open behind other apps.
+    if let Some(window) = app_handle.get_webview_window(MAIN_WINDOW_LABEL) {
+        dialog = dialog.parent(&window);
+    }
+
+    dialog.show(move |show_in_folder| {
+        if show_in_folder {
+            let _ = opener_handle.opener().reveal_item_in_dir(&copy);
+        }
+    });
+}
+
 fn elixir_command(
     rel_dir: &std::path::Path,
     data_dir: &std::path::Path,
+    log_dir: &std::path::Path,
     port: u16,
 ) -> std::process::Command {
     if cfg!(debug_assertions) {
@@ -366,6 +440,13 @@ fn elixir_command(
         command.env("PORT", port.to_string());
         command.env("SECRET_KEY_BASE", utils::secret_key_base(data_dir));
         command.env("DATABASE_PATH", data_dir.join("voyager.db"));
+        command.env("ERL_CRASH_DUMP", log_dir.join("erl_crash.dump"));
+        // A launch from Finder drops stdout, so the release writes it where "Show Log" finds it.
+        if let Ok(log) = std::fs::File::create(log_dir.join(LOG_FILE))
+            && let Ok(stderr) = log.try_clone()
+        {
+            command.stdout(log).stderr(stderr);
+        }
         set_telemetry_env_prod(&mut command);
         command
     }

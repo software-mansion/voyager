@@ -3,11 +3,18 @@ defmodule Voyager.Application do
 
   use Application
 
+  alias Voyager.Services.DataFile
+
+  @shell_topic "messages"
+
   @impl true
   def start(_type, _args) do
     store_active_epmd_module()
     # Elixirkit installation here: https://hexdocs.pm/elixirkit/tauri.html#phoenix-tauri
     elixirkit_pubsub = System.get_env("ELIXIRKIT_PUBSUB")
+
+    data_file_check =
+      DataFile.set_aside_if_damaged(Application.fetch_env!(:voyager, Voyager.Repo)[:database])
 
     children = [
       Voyager.Repo,
@@ -31,17 +38,28 @@ defmodule Voyager.Application do
       Voyager.MCP,
       Voyager.Services.McpAgents,
       {Voyager.Services.TrayStatus, native?: elixirkit_pubsub != nil},
-      {Task, fn -> if elixirkit_pubsub, do: ElixirKit.PubSub.broadcast("messages", "ready") end}
+      {Task, fn -> if elixirkit_pubsub, do: notify_shell(data_file_check) end}
     ]
 
     opts = [strategy: :one_for_one, name: Voyager.Supervisor]
-    Supervisor.start_link(children, opts)
+
+    case data_file_check do
+      {:error, _reason} = error -> error
+      _checked -> Supervisor.start_link(children, opts)
+    end
   end
 
   @impl true
   def config_change(changed, _new, removed) do
     VoyagerWeb.Endpoint.config_change(changed, removed)
     :ok
+  end
+
+  defp notify_shell(data_file_check) do
+    ElixirKit.PubSub.broadcast(@shell_topic, "ready")
+
+    with {:set_aside, copy} <- data_file_check,
+         do: ElixirKit.PubSub.broadcast(@shell_topic, "data_file_damaged:" <> copy)
   end
 
   defp skip_migrations?, do: System.get_env("RELEASE_NAME") == nil
