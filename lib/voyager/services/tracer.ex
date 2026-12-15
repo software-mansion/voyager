@@ -207,14 +207,15 @@ defmodule Voyager.Services.Tracer do
   """
   @spec start(origin(), integer() | nil) :: {:ok, Session.t()} | {:error, term()}
   def start(origin, id \\ nil) when origin in [:ui, :mcp] do
-    with {:ok, %{node: node, config: config} = session} <- startable(active(), id) do
+    with {:ok, %{node: node, config: config} = session} <- startable(active(), id),
+         {:ok, summary} <- rows_summary(session.id) do
       case resolve_pids(node, config) do
         {:ok, pids} ->
           args = Config.to_agent(config, pids)
 
           GenServer.call(
             __MODULE__,
-            {:start, origin, session.id, node, config, args},
+            {:start, origin, session.id, node, config, {args, summary}},
             @call_timeout
           )
 
@@ -558,12 +559,14 @@ defmodule Voyager.Services.Tracer do
 
   # The caller resolved the pids, so `node` and `config` must still be the session's.
   def handle_call(
-        {:start, origin, id, node, config, {spec, limits}},
+        {:start, origin, id, node, config, {{spec, limits}, summary}},
         _from,
         %{session: %Session{id: id, node: node, config: config} = session} = state
       ) do
     with :ok <- check_storage(session),
          {:ok, tracer, clock_offset_us} <- start_tracer(session, spec, limits) do
+      # A cut leaves the log no summary, which every poll would rescan from the rows.
+      state = %{state | log: %{state.log | summary: state.log.summary || summary}}
       state = begin_run(state, tracer, origin, clock_offset_us)
       {:reply, {:ok, state.session}, state}
     else
@@ -738,6 +741,14 @@ defmodule Voyager.Services.Tracer do
   end
 
   def handle_info(_stale, state), do: {:noreply, state}
+
+  # A summary held in memory may predate a cut the Tracer has yet to count, so only the rows' is read.
+  defp rows_summary(id) do
+    case GenServer.call(__MODULE__, {:summary, id}) do
+      :saved -> with_saved(id, &{:ok, TraceEntryQueries.summaries(&1.id).session})
+      {:ok, _in_memory} -> {:ok, nil}
+    end
+  end
 
   defp startable(nil, _id), do: {:error, :no_session}
 
@@ -978,6 +989,10 @@ defmodule Voyager.Services.Tracer do
   end
 
   defp count_cut(state, []), do: state
+
+  # A session rebuilt from its row has started no run, and the row already counts the cut.
+  defp count_cut(%{session: %{run_started_seq: nil}} = state, cut_seqs),
+    do: %{state | log: MemoryLog.cut(state.log, cut_seqs)}
 
   # The saved rows count the traces the Writer cut as dropped, in the runs they came from.
   defp count_cut(%{session: session, run: run} = state, cut_seqs) do

@@ -7,6 +7,7 @@ defmodule Voyager.Services.TracerTest do
   alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Actions.TraceSessions, as: TraceSessionActions
   alias Voyager.Erpc.Impl, as: ErpcImpl
+  alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceEvent
@@ -1571,6 +1572,50 @@ defmodule Voyager.Services.TracerTest do
     assert summary.calls == traces
   end
 
+  test "a run resumed after a cut summarizes the saved rows in memory" do
+    id = stop_with_unsaved_backlog()
+    :sys.resume(Writer)
+    Writer.flush()
+    assert %{dropped: dropped} = TraceSessionQueries.get(id)
+    assert dropped > 0
+
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 100)
+    assert {:ok, _session} = Tracer.start(:ui)
+    assert :sys.get_state(Tracer).log.summary == TraceEntryQueries.summaries(id).session
+  end
+
+  test "a load whose own flush cuts a run's traces counts them once" do
+    id = traced_compressible()
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}
+    :sys.suspend(Writer)
+    loader = Task.async(fn -> Tracer.load(id) end)
+
+    Stream.repeatedly(fn -> Process.info(Process.whereis(Writer), :message_queue_len) end)
+    |> Enum.find(&(&1 == {:message_queue_len, 1}))
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    send_random_calls()
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped, runs: 2}, _entries}
+    :sys.resume(Writer)
+    assert {:ok, _session} = Task.await(loader)
+
+    assert %{traces: traces, dropped: dropped} = TraceSessionQueries.get(id)
+    assert dropped > 0
+    assert %{traces: ^traces, dropped: ^dropped} = Tracer.active()
+  end
+
+  test "the queued traces count against the storage limit before the writer saves them" do
+    traced_compressible()
+    :sys.suspend(Writer)
+    send_random_calls()
+    send_random_calls()
+
+    assert %{queued: queued, traces: traces, dropped: dropped} = Tracer.active()
+    assert queued > 0 and dropped > 0 and traces < 30
+  end
+
   test "the writer holds no garbage once a saved run of large terms is saved" do
     assert {:ok, _session} = Tracer.create(:ui, save: true)
 
@@ -1770,19 +1815,28 @@ defmodule Voyager.Services.TracerTest do
     {id, traces(id)}
   end
 
-  # Saved compressible events set a low ratio, so the Tracer queues the random ones past the limit.
   defp stop_with_unsaved_backlog do
-    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
-    {id, _traces} = traced(true, calls(List.duplicate(String.duplicate("x", 20_000), 5)))
-    on_exit(fn -> :sys.resume(Writer) end)
+    id = traced_compressible()
     :sys.suspend(Writer)
-
-    %{tracer: tracer} = Tracer.active()
-    random = for _ <- 1..30, do: :crypto.strong_rand_bytes(20_000)
-    send(Tracer, {:voyager_trace_events, tracer, calls(random), 0})
+    send_random_calls()
     assert :ok = Tracer.stop(:ui)
     assert_receive {:session_entries, %{status: :stopped}, _entries}
     id
+  end
+
+  # Saved compressible events set a low ratio, so the Tracer queues random ones past the limit.
+  defp traced_compressible do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    {id, _traces} = traced(true, calls(List.duplicate(String.duplicate("x", 20_000), 5)))
+    on_exit(fn -> :sys.resume(Writer) end)
+    id
+  end
+
+  defp send_random_calls do
+    %{tracer: tracer} = Tracer.active()
+    random = for _ <- 1..30, do: :crypto.strong_rand_bytes(20_000)
+    send(Tracer, {:voyager_trace_events, tracer, calls(random), 0})
+    _ = :sys.get_state(Tracer)
   end
 
   defp calls(args) do

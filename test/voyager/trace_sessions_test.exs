@@ -191,6 +191,9 @@ defmodule Voyager.TraceSessionsTest do
              TraceEntryActions.fit(chunks, room)
 
     assert Enum.sort(cut_seqs) == [2, 3]
+
+    room = TraceEntryActions.trace_bytes(small)
+    assert {[%{session: [_], trace: []}], [1]} = TraceEntryActions.fit([hd(chunks)], room)
   end
 
   test "settle_stopped/2 lowers a stop row to its run's saved traces, the rest dropped" do

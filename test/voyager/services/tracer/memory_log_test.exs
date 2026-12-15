@@ -85,6 +85,17 @@ defmodule Voyager.Services.Tracer.MemoryLogTest do
     end
   end
 
+  describe "cut/2" do
+    test "counts each cut trace as dropped by the stop of the run it came from" do
+      stopped = &%{kind: :stopped, at: 0, traces: &1, dropped: 0}
+      run = &(entries([:started | List.duplicate(:trace, &1)]) ++ [stopped.(&1)])
+      {_entries, log} = MemoryLog.append(%MemoryLog{}, run.(2) ++ run.(1), 0)
+
+      assert [%{seq: 6, traces: 0, dropped: 1}, _started, %{seq: 3, traces: 1, dropped: 1}, _] =
+               MemoryLog.cut(log, [2, 5]).controls
+    end
+  end
+
   describe "page/3" do
     test "returns the range in the requested order" do
       log = log_of([:configured, :started | List.duplicate(:trace, 4)])

@@ -74,7 +74,7 @@ defmodule Voyager.Actions.TraceEntries do
     {chunks, cut_seqs}
   end
 
-  # Once a row is cut, so is every later one, so the saved traces stay a prefix of the run.
+  # Once a row is cut, so is every later one of this flush; the next flush works out its room again.
   defp fit_row(row, {room, cut_seqs}) do
     bytes = row_bytes(row)
     if bytes <= room, do: {[row], {room - bytes, cut_seqs}}, else: {[], {0, [row.seq | cut_seqs]}}
