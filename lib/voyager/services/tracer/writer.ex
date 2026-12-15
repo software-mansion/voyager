@@ -11,6 +11,7 @@ defmodule Voyager.Services.Tracer.Writer do
 
   alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Actions.TraceSessions, as: TraceSessionActions
+  alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
   alias Voyager.Repo
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Entry
@@ -27,7 +28,7 @@ defmodule Voyager.Services.Tracer.Writer do
   @max_memory 96_000_000
   @pending_key {__MODULE__, :pending}
 
-  defstruct [:counter, pending: [], count: 0, session: nil, timer: nil]
+  defstruct [:counter, :totals, pending: [], count: 0, session: nil, timer: nil]
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -117,17 +118,31 @@ defmodule Voyager.Services.Tracer.Writer do
   defp flush_pending(%{session: session, pending: pending} = state) do
     entries = pending |> Enum.reverse() |> Enum.concat()
 
-    case guarded(fn -> write(session, entries) end) do
-      {:ok, bytes} ->
-        notify({:trace_written, session.id, bytes})
+    # A session's totals start over at its first entry too, as a rolled-back test session's id comes back.
+    totals =
+      case {state.totals, entries} do
+        {{id, _estimated, _measured} = totals, [%{seq: seq} | _]}
+        when id == session.id and seq > 0 ->
+          totals
 
-      {:error, reason} ->
-        Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
-        notify({:trace_write_failed, session.id, reason})
-    end
+        _new ->
+          {session.id, 0, 0}
+      end
+
+    totals =
+      case guarded(fn -> write(session, entries, totals) end) do
+        {:ok, {bytes, totals}} ->
+          notify({:trace_written, session.id, bytes})
+          totals
+
+        {:error, reason} ->
+          Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
+          notify({:trace_write_failed, session.id, reason})
+          totals
+      end
 
     :counters.sub(state.counter, 1, length(entries))
-    %{state | pending: [], count: 0}
+    %{state | pending: [], count: 0, totals: totals}
   end
 
   # The Tracer is already stopped when the Writer drains on shutdown.
@@ -135,21 +150,32 @@ defmodule Voyager.Services.Tracer.Writer do
     if pid = Process.whereis(Tracer), do: send(pid, message)
   end
 
-  defp write(session, entries) do
+  defp write(session, entries, {id, estimated, measured}) do
     prepared =
       entries
       |> Enum.chunk_every(@chunk_rows)
       |> prepared_chunks(session.id)
       |> Enum.to_list()
 
-    {:ok, bytes} =
-      Repo.transact(fn ->
-        stored = prepared |> Enum.map(&TraceEntryActions.insert_prepared/1) |> Enum.sum()
-        {:ok, TraceSessionActions.sync(session, stored)}
-      end)
-
-    bytes
+    # Immediate, as a deferred transaction that reads the page count first fails as locked once
+    # another connection writes in between.
+    Repo.transact(
+      fn ->
+        used = TraceEntryQueries.used_bytes()
+        more_estimated = prepared |> Enum.map(&TraceEntryActions.insert_prepared/1) |> Enum.sum()
+        more_measured = TraceEntryQueries.used_bytes() - used
+        totals = {id, estimated + more_estimated, measured + more_measured}
+        {:ok, {TraceSessionActions.sync(session, charge(totals, estimated, measured)), totals}}
+      end,
+      mode: :immediate
+    )
+    |> elem(1)
   end
+
+  # The pages a flush takes leave out rows that fit in a page an earlier one took, and the row
+  # estimate leaves out SQLite's page overhead, so a session is charged the larger running total.
+  defp charge({_id, estimated, measured}, before_estimated, before_measured),
+    do: max(estimated, measured) - max(before_estimated, before_measured)
 
   # Encoding is most of the CPU cost and the insert stays serial, so rows are built ahead in parallel.
   defp prepared_chunks(chunks, session_id) do

@@ -7,6 +7,7 @@ defmodule Voyager.Services.TracerTest do
   alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Actions.TraceSessions, as: TraceSessionActions
   alias Voyager.Erpc.Impl, as: ErpcImpl
+  alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceEvent
@@ -1451,6 +1452,37 @@ defmodule Voyager.Services.TracerTest do
     Writer.append(session, entries)
     _ = :sys.get_state(Writer)
     assert Repo.aggregate(TraceEvent, :count) == 2_000
+  end
+
+  test "the writer charges a session the pages its rows take" do
+    assert {:ok, %{id: id} = session} = Tracer.create(:ui, save: true)
+    used = TraceEntryQueries.used_bytes()
+    map = Map.new(1..100, &{"key_#{&1}", {&1, :ok, "value #{&1}"}})
+
+    args =
+      List.duplicate(42, 40) ++
+        List.duplicate(map, 40) ++ List.duplicate(Enum.to_list(1..2_000), 40)
+
+    entries =
+      for {arg, seq} <- Enum.with_index(args) do
+        %{
+          seq: seq,
+          kind: :trace,
+          at: 1,
+          type: :call,
+          pid: self(),
+          process: nil,
+          mfa: {Enum, :max, 1},
+          args: [arg]
+        }
+      end
+
+    Writer.append(session, entries)
+    Writer.flush()
+    # The session row's own update can take a page after the Writer measures.
+    assert_in_delta TraceSessionQueries.get(id).bytes,
+                    TraceEntryQueries.used_bytes() - used,
+                    4_096
   end
 
   test "the writer holds no garbage once a saved run of large terms is saved" do

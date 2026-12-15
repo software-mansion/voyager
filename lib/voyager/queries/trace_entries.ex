@@ -17,6 +17,15 @@ defmodule Voyager.Queries.TraceEntries do
   alias Voyager.Services.Tracer.Summary
   alias Voyager.StoredTerm
 
+  @doc "The bytes of the database's pages in use, free-list pages excluded."
+  @spec used_bytes() :: non_neg_integer()
+  def used_bytes do
+    [[page_size]] = Repo.query!("PRAGMA page_size").rows
+    [[pages]] = Repo.query!("PRAGMA page_count").rows
+    [[free]] = Repo.query!("PRAGMA freelist_count").rows
+    (pages - free) * page_size
+  end
+
   @doc """
   Up to `:limit` entries with `seq` in `[:since, :before)`, `:order` (default `:desc`) by `seq`.
   A `:configured` entry carries the config it replaced as `previous`, nil for the first.
