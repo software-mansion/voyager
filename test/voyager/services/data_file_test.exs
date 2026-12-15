@@ -118,6 +118,7 @@ defmodule Voyager.Services.DataFileTest do
       path = Path.join(dir, "voyager.db")
       File.write!(path, :crypto.strong_rand_bytes(65_536))
       File.chmod!(path, 0o000)
+      on_exit(fn -> File.chmod!(path, 0o644) end)
 
       assert DataFile.set_aside_if_damaged(path) == :ok
 

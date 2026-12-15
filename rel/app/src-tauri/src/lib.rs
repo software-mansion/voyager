@@ -6,6 +6,7 @@ mod tray;
 mod tray;
 mod utils;
 
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -444,7 +445,12 @@ fn elixir_command(
         // A launch from Finder drops stdout, so the release writes it where "Show Log" finds it.
         // Unlink first: a BEAM left from an earlier launch still writes at its offset in the old file.
         let _ = std::fs::remove_file(log_dir.join(LOG_FILE));
-        if let Ok(log) = std::fs::File::create(log_dir.join(LOG_FILE))
+        if let Ok(log) = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(log_dir.join(LOG_FILE))
             && let Ok(stderr) = log.try_clone()
         {
             command.stdout(log).stderr(stderr);

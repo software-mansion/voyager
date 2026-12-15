@@ -7,6 +7,9 @@ defmodule Voyager.Application do
 
   @shell_topic "messages"
 
+  @spec shell_topic() :: String.t()
+  def shell_topic, do: @shell_topic
+
   @impl true
   def start(_type, _args) do
     store_active_epmd_module()

@@ -13,7 +13,8 @@ defmodule Voyager.Services.DataFile do
 
   @doc """
   Call before `Voyager.Repo` starts. `{:error, reason}` means the file is damaged but could not be
-  moved, and it is left in place with its `-wal` and `-shm` files.
+  moved, and it is left in place with its `-wal` and `-shm` files, except `:enoent`, where the
+  file is already gone.
   """
   @spec set_aside_if_damaged(Path.t()) :: :ok | {:set_aside, Path.t()} | {:error, File.posix()}
   def set_aside_if_damaged(path) do
@@ -57,7 +58,7 @@ defmodule Voyager.Services.DataFile do
       {:set_aside, copy}
     else
       {:error, reason} = error ->
-        # Only the main rename returns :enoent: another launch moved it, so the files at `copy` are its.
+        # Only the main rename returns :enoent: the file is gone, so a -wal put back joins a new data file.
         if reason != :enoent do
           _ = move(copy <> "-wal", path <> "-wal")
           _ = move(copy <> "-shm", path <> "-shm")
