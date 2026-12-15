@@ -23,6 +23,8 @@ defmodule Voyager.Services.Tracer.Writer do
   @chunk_rows 500
   @flush_rows 2_000
   @max_pending 10_000
+  # Bounds a backlog of large terms, which the entry count alone lets grow to hundreds of MB.
+  @max_memory 96_000_000
   @pending_key {__MODULE__, :pending}
 
   defstruct [:counter, pending: [], count: 0, session: nil, timer: nil]
@@ -41,14 +43,34 @@ defmodule Voyager.Services.Tracer.Writer do
   @spec flush(timeout()) :: :ok
   def flush(timeout \\ 5_000), do: GenServer.call(__MODULE__, :flush, timeout)
 
-  @doc "True while too many entries wait to be saved, so the caller sheds instead of queueing more."
+  @doc """
+  True while too many entries wait to be saved, or the Writer holds too much memory, so the caller
+  sheds instead of queueing more.
+  """
   @spec overloaded?() :: boolean()
   def overloaded? do
     case :persistent_term.get(@pending_key, nil) do
-      nil -> false
-      counter -> :counters.get(counter, 1) > @max_pending
+      nil ->
+        false
+
+      counter ->
+        :counters.get(counter, 1) > @max_pending or
+          memory(Process.whereis(__MODULE__)) > @max_memory
     end
   end
+
+  # `:memory` leaves out refc binaries, which traced strings and binaries mostly are.
+  defp memory(pid) when is_pid(pid) do
+    case Process.info(pid, [:memory, :binary]) do
+      [memory: heap, binary: binaries] ->
+        heap + Enum.sum(for {_id, size, _refs} <- binaries, do: size)
+
+      nil ->
+        0
+    end
+  end
+
+  defp memory(nil), do: 0
 
   @impl true
   def init(nil) do

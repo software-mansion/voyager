@@ -1474,6 +1474,35 @@ defmodule Voyager.Services.TracerTest do
     assert held - live < 1_000_000
   end
 
+  test "the writer counts a backlog of few but large entries as overloaded" do
+    on_exit(fn ->
+      :sys.resume(Writer)
+      Writer.flush(:infinity)
+    end)
+
+    assert {:ok, session} = Tracer.create(:ui, save: true)
+    :sys.suspend(Writer)
+
+    entry = %{
+      seq: 0,
+      kind: :trace,
+      at: 1,
+      type: :call,
+      pid: self(),
+      process: nil,
+      mfa: {Enum, :max, 1},
+      args: [:binary.copy("x", 1_000_000)]
+    }
+
+    Writer.append(session, [entry])
+    refute Writer.overloaded?()
+
+    for seq <- 1..100,
+        do: Writer.append(session, [%{entry | seq: seq, args: [:binary.copy("x", 1_000_000)]}])
+
+    assert Writer.overloaded?()
+  end
+
   test "sheds batches while the writer lags" do
     assert {:ok, _session} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
