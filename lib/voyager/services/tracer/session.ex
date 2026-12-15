@@ -106,15 +106,20 @@ defmodule Voyager.Services.Tracer.Session do
 
   @doc """
   The session after the Writer saved `external` bytes of its queue as rows, `bytes` being its new
-  total. The rows refine `ratio` once an event has set it.
+  total. The rows refine `ratio` once an event has set it, unless the Writer `cut?` traces: their
+  bytes are in `external` but not in the rows, so the next events sample the ratio again.
   """
-  @spec saved(t(), non_neg_integer(), non_neg_integer()) :: t()
-  def saved(%__MODULE__{} = session, bytes, external) do
-    ratio =
-      with {stored, seen} <- session.ratio, do: {stored + bytes - session.bytes, seen + external}
+  @spec saved(t(), non_neg_integer(), non_neg_integer(), boolean()) :: t()
+  def saved(%__MODULE__{} = session, bytes, external, cut?) do
+    saved = %{session | bytes: bytes, queued: max(session.queued - external, 0)}
 
-    queued = max(session.queued - external, 0)
-    %{session | bytes: bytes, queued: queued, ratio: ratio, refined: ratio != nil}
+    case session.ratio do
+      {stored, seen} when not cut? ->
+        %{saved | ratio: {stored + bytes - session.bytes, seen + external}, refined: true}
+
+      _unset_or_cut ->
+        %{saved | refined: false}
+    end
   end
 
   @doc "The session with the higher of `ratio` and one event's stored bytes per term byte."

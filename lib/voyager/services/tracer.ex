@@ -715,7 +715,8 @@ defmodule Voyager.Services.Tracer do
         {:trace_written, id, bytes, external, cut_seqs},
         %{session: %{id: id} = session} = state
       ) do
-    state = count_cut(%{state | session: Session.saved(session, bytes, external)}, cut_seqs)
+    session = Session.saved(session, bytes, external, cut_seqs != [])
+    state = count_cut(%{state | session: session}, cut_seqs)
     broadcast_entries(state.session, [])
     {:noreply, stop_over_limit(state)}
   end

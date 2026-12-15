@@ -50,7 +50,7 @@ defmodule Voyager.Services.Tracer.SessionTest do
     end
   end
 
-  describe "queue/2, saved/3 and fitting/2" do
+  describe "queue/2, saved/4 and fitting/2" do
     test "fit events while the saved and queued bytes, at the stored-per-term-byte ratio, leave room" do
       session = session(save: true, storage_limit: 1_000, bytes: 100, ratio: {3, 1})
       assert Session.fitting(session, [100, 100, 100, 100]) == 3
@@ -63,18 +63,26 @@ defmodule Voyager.Services.Tracer.SessionTest do
     test "a save moves bytes from the queue to the total and refines the ratio" do
       session = session(save: true, storage_limit: 1_000, bytes: 100, queued: 80, ratio: {3, 1})
 
-      assert %Session{bytes: 400, queued: 30, ratio: {303, 51}} = Session.saved(session, 400, 50)
+      assert %Session{bytes: 400, queued: 30, ratio: {303, 51}} =
+               Session.saved(session, 400, 50, false)
     end
 
     test "a save before any event was sampled leaves the ratio unset" do
-      assert %Session{bytes: 200, ratio: nil} = Session.saved(session(bytes: 100), 200, 40)
+      assert %Session{bytes: 200, ratio: nil} = Session.saved(session(bytes: 100), 200, 40, false)
     end
 
     test "a sample raises the ratio until a save refines it" do
       sampled = Session.sampled(session(ratio: {2, 1}), 9, 1)
       assert %Session{ratio: {9, 1}, refined: false} = sampled
       assert Session.sampled(sampled, 3, 1) == sampled
-      assert %Session{refined: true} = Session.saved(sampled, 100, 10)
+      assert %Session{refined: true} = Session.saved(sampled, 100, 10, false)
+    end
+
+    test "a save that cut traces keeps the ratio and samples it again" do
+      session = session(bytes: 100, queued: 80, ratio: {3, 1}, refined: true)
+
+      assert %Session{bytes: 400, queued: 30, ratio: {3, 1}, refined: false} =
+               Session.saved(session, 400, 50, true)
     end
   end
 

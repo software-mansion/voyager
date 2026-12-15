@@ -1578,6 +1578,7 @@ defmodule Voyager.Services.TracerTest do
     Writer.flush()
     assert %{dropped: dropped} = TraceSessionQueries.get(id)
     assert dropped > 0
+    assert %{refined: false} = Tracer.active()
 
     {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 100)
     assert {:ok, _session} = Tracer.start(:ui)
@@ -1591,8 +1592,10 @@ defmodule Voyager.Services.TracerTest do
     :sys.suspend(Writer)
     loader = Task.async(fn -> Tracer.load(id) end)
 
-    Stream.repeatedly(fn -> Process.info(Process.whereis(Writer), :message_queue_len) end)
-    |> Enum.find(&(&1 == {:message_queue_len, 1}))
+    Stream.repeatedly(fn -> Process.info(Process.whereis(Writer), :messages) end)
+    |> Enum.find(fn {:messages, messages} ->
+      Enum.any?(messages, &match?({:"$gen_call", _, :flush}, &1))
+    end)
 
     assert {:ok, _session} = Tracer.start(:ui)
     send_random_calls()
