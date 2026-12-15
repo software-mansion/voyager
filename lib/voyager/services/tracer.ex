@@ -683,14 +683,14 @@ defmodule Voyager.Services.Tracer do
         {:voyager_trace_done, tracer, reason, %{dropped: agent_dropped}},
         %{session: %{tracer: tracer, status: :running}, run: run} = state
       ) do
-    {:noreply, end_run(state, reason, Run.total_dropped(run, agent_dropped))}
+    {:noreply, end_run(state, reason, Run.total_dropped(run, agent_dropped)), :hibernate}
   end
 
   def handle_info(
         {:DOWN, _ref, :process, tracer, reason},
         %{session: %{tracer: tracer, status: :running} = session} = state
       ) do
-    {:noreply, end_run(state, down_reason(reason), session.dropped)}
+    {:noreply, end_run(state, down_reason(reason), session.dropped), :hibernate}
   end
 
   def handle_info({:trace_written, id, bytes}, %{session: %{id: id} = session} = state) do

@@ -73,15 +73,17 @@ defmodule Voyager.Services.Tracer.Writer do
     state = %{state | count: state.count + length(entries)}
 
     if state.count >= @flush_rows,
-      do: {:noreply, flush_pending(state)},
+      do: {:noreply, flush_pending(state), :hibernate},
       else: {:noreply, schedule_flush(state)}
   end
 
+  # Hibernating after a flush drops the garbage of encoding it, which an idle Writer never collects.
   @impl true
-  def handle_call(:flush, _from, state), do: {:reply, :ok, flush_pending(state)}
+  def handle_call(:flush, _from, state), do: {:reply, :ok, flush_pending(state), :hibernate}
 
   @impl true
-  def handle_info(:flush, state), do: {:noreply, flush_pending(%{state | timer: nil})}
+  def handle_info(:flush, state),
+    do: {:noreply, flush_pending(%{state | timer: nil}), :hibernate}
 
   defp schedule_flush(%{timer: nil} = state),
     do: %{state | timer: Process.send_after(self(), :flush, @flush_ms)}

@@ -1453,6 +1453,27 @@ defmodule Voyager.Services.TracerTest do
     assert Repo.aggregate(TraceEvent, :count) == 2_000
   end
 
+  test "the writer holds no garbage once a saved run of large terms is saved" do
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
+
+    assert {:ok, _session} =
+             configure(%{module: "Elixir.Enum", function: "max", max_events: 600, budget: 5_000})
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    list = Enum.to_list(1..2_000)
+    for _ <- 1..600, do: Enum.max(list)
+    assert_receive {:session_entries, _session, [%{kind: :stopped, reason: :event_limit}]}, 5_000
+    # Writer.flush/0 would hibernate the Writer itself, so this waits for its timer's flush.
+    Stream.repeatedly(fn -> Repo.aggregate(TraceEvent, :count) end) |> Enum.find(&(&1 == 600))
+
+    pid = Process.whereis(Writer)
+    _ = :sys.get_state(pid)
+    {:memory, held} = Process.info(pid, :memory)
+    :erlang.garbage_collect(pid)
+    {:memory, live} = Process.info(pid, :memory)
+    assert held - live < 1_000_000
+  end
+
   test "sheds batches while the writer lags" do
     assert {:ok, _session} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
