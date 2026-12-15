@@ -57,8 +57,12 @@ defmodule Voyager.Services.DataFile do
       {:set_aside, copy}
     else
       {:error, reason} = error ->
-        _ = move(copy <> "-wal", path <> "-wal")
-        _ = move(copy <> "-shm", path <> "-shm")
+        # Only the main rename returns :enoent: another launch moved it, so the files at `copy` are its.
+        if reason != :enoent do
+          _ = move(copy <> "-wal", path <> "-wal")
+          _ = move(copy <> "-shm", path <> "-shm")
+        end
+
         Logger.error("Data file #{path} is damaged but could not be set aside: #{reason}")
         error
     end

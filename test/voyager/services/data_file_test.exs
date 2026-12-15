@@ -68,22 +68,26 @@ defmodule Voyager.Services.DataFileTest do
       assert File.exists?(copy)
     end
 
-    test "keeps the damaged file with its -wal when the -shm cannot move", %{tmp_dir: dir} do
-      path = Path.join(dir, "voyager.db")
-      File.write!(path, :crypto.strong_rand_bytes(65_536))
-      File.write!(path <> "-wal", "old wal")
-      File.write!(path <> "-shm", "")
-      now = DateTime.utc_now()
+    for blocked <- ["-shm", ""] do
+      test "keeps the damaged file with its -wal and -shm when #{inspect(blocked)} cannot move",
+           %{tmp_dir: dir} do
+        path = Path.join(dir, "voyager.db")
+        File.write!(path, :crypto.strong_rand_bytes(65_536))
+        File.write!(path <> "-wal", "old wal")
+        File.write!(path <> "-shm", "")
+        now = DateTime.utc_now()
 
-      for seconds <- 0..3 do
-        stamp = Calendar.strftime(DateTime.add(now, seconds), "%Y%m%dT%H%M%SZ")
-        File.mkdir!(path <> ".damaged-" <> stamp <> "-shm")
+        for seconds <- 0..3 do
+          stamp = Calendar.strftime(DateTime.add(now, seconds), "%Y%m%dT%H%M%SZ")
+          File.mkdir!(path <> ".damaged-" <> stamp <> unquote(blocked))
+        end
+
+        assert DataFile.set_aside_if_damaged(path) == {:error, :eisdir}
+
+        assert File.exists?(path)
+        assert File.read!(path <> "-wal") == "old wal"
+        assert File.exists?(path <> "-shm")
       end
-
-      assert {:error, _reason} = DataFile.set_aside_if_damaged(path)
-
-      assert File.exists?(path)
-      assert File.read!(path <> "-wal") == "old wal"
     end
 
     test "keeps a healthy data file when SQLite cannot open it read-only", %{tmp_dir: dir} do
