@@ -59,25 +59,35 @@ defmodule Voyager.Actions.TraceEntries do
 
   @doc """
   Keeps every session row and, in order, the trace rows that fit with them in `room` bytes.
-  Returns the chunks and the seqs of the trace rows it cut.
+  Returns the chunks, the bytes the kept rows take, and the seqs of the trace rows it cut.
   """
-  @spec fit([prepared()], integer()) :: {[prepared()], [non_neg_integer()]}
+  @spec fit([prepared()], integer()) :: {[prepared()], non_neg_integer(), [non_neg_integer()]}
   def fit(chunks, room) do
-    room = room - Enum.sum(for chunk <- chunks, row <- chunk.session, do: row_bytes(row))
+    session = Enum.sum(for chunk <- chunks, row <- chunk.session, do: row_bytes(row))
 
-    {chunks, {_room, cut_seqs}} =
-      Enum.map_reduce(chunks, {room, []}, fn chunk, acc ->
-        {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row/2)
+    {chunks, {stored, _free, cut_seqs}} =
+      Enum.map_reduce(chunks, {session, 0, []}, fn chunk, acc ->
+        {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row(&1, &2, room))
         {%{chunk | trace: rows}, acc}
       end)
 
-    {chunks, cut_seqs}
+    {chunks, stored, cut_seqs}
   end
 
-  # Once a row is cut, so is every later one of this flush; the next flush works out its room again.
-  defp fit_row(row, {room, cut_seqs}) do
-    bytes = row_bytes(row)
-    if bytes <= room, do: {[row], {room - bytes, cut_seqs}}, else: {[], {0, [row.seq | cut_seqs]}}
+  # SQLite appends a row to the table's last leaf page while its cell fits, else opens a new page
+  # and leaves the rest of the last one unused. Once a row is cut, so is every later one. The
+  # table's last page before the flush is unknown, so the Writer's measured floor charges its gap.
+  defp fit_row(row, {stored, free, cut_seqs}, room) do
+    {cell, overflow} = row |> payload_bytes() |> cell_bytes()
+
+    {bytes, left} =
+      if cell <= free,
+        do: {cell, free - cell},
+        else: {free + @leaf_header_bytes + cell, @page_bytes - @leaf_header_bytes - cell}
+
+    if cut_seqs == [] and stored + bytes + overflow <= room,
+      do: {[row], {stored + bytes + overflow, left, cut_seqs}},
+      else: {[], {stored, free, [row.seq | cut_seqs]}}
   end
 
   @doc """
@@ -155,20 +165,22 @@ defmodule Voyager.Actions.TraceEntries do
     do: %{session_id: session_id, seq: entry.seq, at: DateTime.from_unix!(entry.at, :microsecond)}
 
   defp row_bytes(row) do
+    {cell, overflow} = row |> payload_bytes() |> cell_bytes()
+    div(@page_bytes, div(@page_bytes - @leaf_header_bytes, cell)) + overflow
+  end
+
+  defp payload_bytes(row) do
     row
     |> Map.values()
     |> Enum.filter(&is_binary/1)
     |> Enum.reduce(@row_overhead_bytes + config_bytes(row), &(byte_size(&1) + &2))
-    |> page_bytes()
   end
 
-  defp page_bytes(payload) do
+  # The row's cell in its leaf page, and the bytes of its whole overflow pages.
+  defp cell_bytes(payload) do
     local = local_bytes(payload)
-
-    leaf_share =
-      div(@page_bytes, div(@page_bytes - @leaf_header_bytes, local + @cell_overhead_bytes))
-
-    leaf_share + div(payload - local + @overflow_bytes - 1, @overflow_bytes) * @page_bytes
+    overflow = div(payload - local + @overflow_bytes - 1, @overflow_bytes) * @page_bytes
+    {local + @cell_overhead_bytes, overflow}
   end
 
   defp local_bytes(payload) when payload <= @max_local, do: payload

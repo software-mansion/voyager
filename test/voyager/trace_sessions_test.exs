@@ -159,7 +159,7 @@ defmodule Voyager.TraceSessionsTest do
 
   test "insert_all/2 counts what small, page-sized and multi-page rows take in SQLite pages" do
     %{id: id} = session!(:running)
-    used_before = used_bytes()
+    used_before = TraceEntryQueries.used_bytes()
 
     map = Map.new(1..100, &{"key_#{&1}", {&1, :ok, "value #{&1}", [&1, &1 * 2]}})
 
@@ -169,7 +169,7 @@ defmodule Voyager.TraceSessionsTest do
       |> Enum.with_index(&trace(&2, %{args: [&1], truncated: false}))
 
     bytes = TraceEntryActions.insert_all(id, entries)
-    used = used_bytes() - used_before
+    used = TraceEntryQueries.used_bytes() - used_before
 
     assert_in_delta bytes, used, used * 0.03
   end
@@ -187,13 +187,32 @@ defmodule Voyager.TraceSessionsTest do
 
     room = 4_096 + TraceEntryActions.trace_bytes(small) + TraceEntryActions.trace_bytes(later)
 
-    assert {[%{session: [_], trace: [%{seq: 1}]}, %{session: [], trace: []}], cut_seqs} =
+    assert {[%{session: [_], trace: [%{seq: 1}]}, %{session: [], trace: []}], _bytes, cut_seqs} =
              TraceEntryActions.fit(chunks, room)
 
     assert Enum.sort(cut_seqs) == [2, 3]
 
     room = TraceEntryActions.trace_bytes(small)
-    assert {[%{session: [_], trace: []}], [1]} = TraceEntryActions.fit([hd(chunks)], room)
+
+    assert {[%{session: [_], trace: []}], _bytes, [1]} = TraceEntryActions.fit([hd(chunks)], room)
+  end
+
+  test "fit/2 counts the page space a row leaves unused when the next does not fit it" do
+    [half, over_half] =
+      for bytes <- [325, 425],
+          do:
+            &trace(&1, %{
+              args: [Base.encode16(:crypto.strong_rand_bytes(bytes))],
+              truncated: false
+            })
+
+    rows = for seq <- 1..6, do: if(rem(seq, 2) == 1, do: half.(seq), else: over_half.(seq))
+    assert [2_048, 4_096] = Enum.map(Enum.take(rows, 2), &TraceEntryActions.trace_bytes/1)
+
+    assert {[%{trace: kept}], _bytes, [6, 5, 4]} =
+             TraceEntryActions.fit([TraceEntryActions.prepare(1, rows)], 3 * 4_096)
+
+    assert [1, 2, 3] = Enum.map(kept, & &1.seq)
   end
 
   test "settle_stopped/2 lowers a stop row to its run's saved traces, the rest dropped" do
@@ -521,13 +540,6 @@ defmodule Voyager.TraceSessionsTest do
 
   defp row do
     %TraceSession{id: 1, origin: :ui, status: :stopped, inserted_at: ~N[2026-01-01 00:00:00]}
-  end
-
-  defp used_bytes do
-    [[page_size]] = Repo.query!("PRAGMA page_size").rows
-    [[pages]] = Repo.query!("PRAGMA page_count").rows
-    [[free]] = Repo.query!("PRAGMA freelist_count").rows
-    (pages - free) * page_size
   end
 
   defp session!(status, bytes \\ 0) do

@@ -99,11 +99,6 @@ defmodule Voyager.Services.Tracer.Session do
     }
   end
 
-  @doc "The session after the Writer took entries of `external` bytes."
-  @spec queue(t(), non_neg_integer()) :: t()
-  def queue(%__MODULE__{} = session, external),
-    do: %{session | queued: session.queued + external}
-
   @doc """
   The session after the Writer saved `external` bytes of its queue as rows, `bytes` being its new
   total. The rows refine `ratio` once an event has set it, unless the Writer `cut?` traces: their

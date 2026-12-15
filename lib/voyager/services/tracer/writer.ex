@@ -13,6 +13,7 @@ defmodule Voyager.Services.Tracer.Writer do
 
   alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Actions.TraceSessions, as: TraceSessionActions
+  alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
   alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Services.Tracer
@@ -30,7 +31,16 @@ defmodule Voyager.Services.Tracer.Writer do
   @max_pending_bytes 64_000_000
   @pending_key {__MODULE__, :pending}
 
-  defstruct [:counter, pending: [], count: 0, bytes: 0, held: 0, session: nil, timer: nil]
+  defstruct [
+    :counter,
+    pending: [],
+    count: 0,
+    bytes: 0,
+    held: 0,
+    growth: {nil, 0, 0},
+    session: nil,
+    timer: nil
+  ]
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -113,18 +123,21 @@ defmodule Voyager.Services.Tracer.Writer do
   defp flush_pending(%{session: session, pending: pending} = state) do
     entries = pending |> Enum.reverse() |> Enum.concat()
 
-    case guarded(fn -> write(session, entries) end) do
-      {:ok, {bytes, cut_seqs}} ->
-        notify({:trace_written, session.id, bytes, state.bytes, cut_seqs})
+    growth =
+      case guarded(fn -> write(session, entries, state.growth) end) do
+        {:ok, {bytes, cut_seqs, growth}} ->
+          notify({:trace_written, session.id, bytes, state.bytes, cut_seqs})
+          growth
 
-      {:error, reason} ->
-        Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
-        notify({:trace_write_failed, session.id, state.bytes})
-    end
+        {:error, reason} ->
+          Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
+          notify({:trace_write_failed, session.id, state.bytes})
+          state.growth
+      end
 
     :counters.sub(state.counter, 1, length(entries))
     :counters.sub(state.counter, 2, state.held)
-    %{state | pending: [], count: 0, bytes: 0, held: 0}
+    %{state | pending: [], count: 0, bytes: 0, held: 0, growth: growth}
   end
 
   # The Tracer is already stopped when the Writer drains on shutdown.
@@ -132,29 +145,51 @@ defmodule Voyager.Services.Tracer.Writer do
     if pid = Process.whereis(Tracer), do: send(pid, message)
   end
 
-  defp write(session, entries) do
+  defp write(session, entries, growth) do
     prepared =
       entries
       |> Enum.chunk_every(@chunk_rows)
       |> prepared_chunks(session.id)
       |> Enum.to_list()
 
-    room = Tracer.storage_limit(session.id) - TraceSessionQueries.get(session.id).bytes
-    {prepared, cut_seqs} = TraceEntryActions.fit(prepared, room)
+    recorded = TraceSessionQueries.get(session.id).bytes
+    room = Tracer.storage_limit(session.id) - recorded
+    {prepared, simulated, cut_seqs} = TraceEntryActions.fit(prepared, room)
     saved_traces = prepared |> Enum.map(&length(&1.trace)) |> Enum.sum()
 
-    {:ok, bytes} =
-      Repo.transact(fn ->
-        stored = prepared |> Enum.map(&TraceEntryActions.insert_prepared/1) |> Enum.sum()
+    # A deferred transaction that reads the page count first fails its insert as locked when
+    # another connection wrote in between, which SQLite's busy timeout does not wait out.
+    {:ok, {bytes, growth}} =
+      Repo.transact(
+        fn ->
+          used = TraceEntryQueries.used_bytes()
+          Enum.each(prepared, &TraceEntryActions.insert_prepared/1)
 
-        for %{kind: :stopped, seq: seq} <- entries,
-            do: TraceEntryActions.settle_stopped(session.id, seq)
+          for %{kind: :stopped, seq: seq} <- entries,
+              do: TraceEntryActions.settle_stopped(session.id, seq)
 
-        {:ok, TraceSessionActions.sync(session, stored, saved_traces)}
-      end)
+          measured = TraceEntryQueries.used_bytes() - used
 
-    {bytes, cut_seqs}
+          {stored, simulated, measured} =
+            grow(growth, {session.id, recorded}, simulated, measured)
+
+          bytes = TraceSessionActions.sync(session, stored, saved_traces)
+          {:ok, {bytes, {{session.id, bytes}, simulated, measured}}}
+        end,
+        mode: :immediate
+      )
+
+    {bytes, cut_seqs, growth}
   end
+
+  # The fill model leaves out SQLite's index and interior pages, so a session is charged the pages
+  # it really took whenever they outgrow the model's total since the Writer started on its row.
+  defp grow({row, simulated, measured}, row, more_simulated, more_measured) do
+    {all_simulated, all_measured} = {simulated + more_simulated, measured + more_measured}
+    {max(all_simulated, all_measured) - max(simulated, measured), all_simulated, all_measured}
+  end
+
+  defp grow(_other, row, simulated, measured), do: grow({row, 0, 0}, row, simulated, measured)
 
   # Encoding is most of the CPU cost and the insert stays serial, so rows are built ahead in parallel.
   defp prepared_chunks(chunks, session_id) do

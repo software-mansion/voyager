@@ -153,7 +153,8 @@ defmodule Voyager.Services.Tracer do
 
   @doc """
   Makes saved session `id` active, with its config and counts. Its trace summaries are read
-  in the caller. Returns `{:error, :busy}` while the active session runs.
+  in the caller, and again in the Tracer when the Writer's flush cuts the session's traces.
+  Returns `{:error, :busy}` while the active session runs.
   """
   @spec load(pos_integer()) :: {:ok, Session.t()} | {:error, :busy | :not_found}
   def load(id) when is_integer(id) do
@@ -489,6 +490,7 @@ defmodule Voyager.Services.Tracer do
 
   def handle_call({:load, id, summaries}, _from, state) do
     Writer.flush()
+    summaries = if take_cuts(id), do: TraceEntryQueries.summaries(id), else: summaries
     TraceSessionActions.interrupt_running()
 
     case TraceSessionQueries.get(id) do
@@ -751,6 +753,15 @@ defmodule Voyager.Services.Tracer do
     end
   end
 
+  # The Writer reports a flush before it returns, and the row read after it counts what it cut.
+  defp take_cuts(id, cut? \\ false) do
+    receive do
+      {:trace_written, ^id, _bytes, _external, cut_seqs} -> take_cuts(id, cut? or cut_seqs != [])
+    after
+      0 -> cut?
+    end
+  end
+
   defp startable(nil, _id), do: {:error, :no_session}
 
   defp startable(%Session{id: active}, id) when is_integer(id) and id != active,
@@ -991,10 +1002,6 @@ defmodule Voyager.Services.Tracer do
 
   defp count_cut(state, []), do: state
 
-  # A session rebuilt from its row has started no run, and the row already counts the cut.
-  defp count_cut(%{session: %{run_started_seq: nil}} = state, cut_seqs),
-    do: %{state | log: MemoryLog.cut(state.log, cut_seqs)}
-
   # The saved rows count the traces the Writer cut as dropped, in the runs they came from.
   defp count_cut(%{session: session, run: run} = state, cut_seqs) do
     own = Enum.count(cut_seqs, &(&1 > session.run_started_seq))
@@ -1076,7 +1083,9 @@ defmodule Voyager.Services.Tracer do
     session = %{session | seq: session.seq + length(entries)}
 
     session =
-      if session.save, do: Session.queue(session, Writer.append(session, entries)), else: session
+      if session.save,
+        do: %{session | queued: session.queued + Writer.append(session, entries)},
+        else: session
 
     broadcast_entries(session, entries)
 

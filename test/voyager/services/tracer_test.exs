@@ -1480,8 +1480,9 @@ defmodule Voyager.Services.TracerTest do
     assert Repo.aggregate(TraceEvent, :count) == 2_000
   end
 
-  test "a fast saved run of large terms stores no more than its storage limit" do
+  test "a fast saved run of large terms records the pages it takes, up to about its storage limit" do
     {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    used = TraceEntryQueries.used_bytes()
     assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
 
     assert {:ok, _session} =
@@ -1504,8 +1505,8 @@ defmodule Voyager.Services.TracerTest do
 
     assert %{traces: traces, dropped: dropped, bytes: bytes} = TraceSessionQueries.get(id)
     assert traces + dropped == 200
-    assert bytes <= 1_000_000
-    assert bytes > 900_000
+    assert bytes in 900_000..1_020_000
+    assert_in_delta TraceEntryQueries.used_bytes() - used, bytes, 4_096
   end
 
   test "the writer saves no trace past the storage limit when terms grow after a save" do
@@ -1592,10 +1593,7 @@ defmodule Voyager.Services.TracerTest do
     :sys.suspend(Writer)
     loader = Task.async(fn -> Tracer.load(id) end)
 
-    Stream.repeatedly(fn -> Process.info(Process.whereis(Writer), :messages) end)
-    |> Enum.find(fn {:messages, messages} ->
-      Enum.any?(messages, &match?({:"$gen_call", _, :flush}, &1))
-    end)
+    await_call(Writer, &(&1 == :flush))
 
     assert {:ok, _session} = Tracer.start(:ui)
     send_random_calls()
@@ -1607,6 +1605,59 @@ defmodule Voyager.Services.TracerTest do
     assert %{traces: traces, dropped: dropped} = TraceSessionQueries.get(id)
     assert dropped > 0
     assert %{traces: ^traces, dropped: ^dropped} = Tracer.active()
+  end
+
+  test "a saved run of small rows is charged the index pages its rows take" do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 5)
+    used = TraceEntryQueries.used_bytes()
+    id = traced_in_flushes(List.duplicate(Enum.to_list(1..500), 61))
+
+    assert %{bytes: bytes, dropped: dropped} = TraceSessionQueries.get(id)
+    assert dropped > 0
+    assert TraceEntryQueries.used_bytes() - used <= 5_000_000 + 4_096
+    assert_in_delta TraceEntryQueries.used_bytes() - used, bytes, 4_096
+  end
+
+  test "a start queued behind a load whose own flush cuts counts the cut once" do
+    id = traced_compressible()
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _entries}
+    :sys.suspend(Writer)
+    loader = Task.async(fn -> Tracer.load(id) end)
+    await_call(Writer, &(&1 == :flush))
+
+    assert {:ok, %{node: node, config: config}} = Tracer.start(:ui)
+    send_random_calls()
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped, runs: 2}, _entries}
+
+    on_exit(fn -> :sys.resume(Tracer) end)
+    :sys.suspend(Tracer)
+    :sys.resume(Writer)
+    await_call(Tracer, &match?({:load, ^id, _summaries}, &1))
+    {:ok, pids} = Voyager.Pid.resolve_all(node, config.pids)
+    start = {:start, :ui, id, node, config, {Config.to_agent(config, pids), nil}}
+    starter = Task.async(fn -> GenServer.call(Tracer, start) end)
+    await_call(Tracer, &(&1 == start))
+    :sys.resume(Tracer)
+
+    assert {:ok, _session} = Task.await(loader)
+    assert {:ok, _session} = Task.await(starter)
+    assert %{traces: traces, dropped: dropped} = TraceSessionQueries.get(id)
+    assert %{status: :running, traces: ^traces, dropped: ^dropped} = Tracer.active()
+    assert :sys.get_state(Tracer).log.summary == TraceEntryQueries.summaries(id).session
+  end
+
+  test "a saved run of mixed row sizes takes no more pages than its storage limit" do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    used = TraceEntryQueries.used_bytes()
+    args = for i <- 1..600, do: Base.encode16(:crypto.strong_rand_bytes(325 + rem(i, 2) * 100))
+    id = traced_in_flushes(Enum.chunk_every(args, 5))
+
+    assert %{bytes: bytes, dropped: dropped} = TraceSessionQueries.get(id)
+    assert dropped > 0
+    assert bytes <= 1_000_000
+    assert_in_delta TraceEntryQueries.used_bytes() - used, bytes, 3 * 4_096
   end
 
   test "the queued traces count against the storage limit before the writer saves them" do
@@ -1818,6 +1869,20 @@ defmodule Voyager.Services.TracerTest do
     {id, traces(id)}
   end
 
+  defp traced_in_flushes([first | rest]) do
+    {id, _traces} = traced(true, calls(first))
+    %{tracer: tracer} = Tracer.active()
+
+    for batch <- rest do
+      send(Tracer, {:voyager_trace_events, tracer, calls(batch), 0})
+      _ = :sys.get_state(Tracer)
+      Writer.flush()
+    end
+
+    _ = :sys.get_state(Tracer)
+    id
+  end
+
   defp stop_with_unsaved_backlog do
     id = traced_compressible()
     :sys.suspend(Writer)
@@ -1840,6 +1905,16 @@ defmodule Voyager.Services.TracerTest do
     random = for _ <- 1..30, do: :crypto.strong_rand_bytes(20_000)
     send(Tracer, {:voyager_trace_events, tracer, calls(random), 0})
     _ = :sys.get_state(Tracer)
+  end
+
+  defp await_call(name, request?) do
+    Stream.repeatedly(fn -> Process.info(Process.whereis(name), :messages) end)
+    |> Enum.find(fn {:messages, messages} ->
+      Enum.any?(messages, fn
+        {:"$gen_call", _from, request} -> request?.(request)
+        _other -> false
+      end)
+    end)
   end
 
   defp calls(args) do
