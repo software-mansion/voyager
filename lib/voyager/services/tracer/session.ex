@@ -8,6 +8,9 @@ defmodule Voyager.Services.Tracer.Session do
   - `started_at` is the first run's start and `stopped_at` the last run's end
   - `run_started_at` is the last run's start and `run_traces_before` the traces of the runs before it
   - `bytes` estimates the saved rows' size, and a run stops once it passes `storage_limit`
+  - `queued` is the term size of the traces the Writer holds unsaved, and `ratio` the stored
+    bytes and term bytes of those it saved, `nil` before the first, so `fitting/3` counts the
+    queue as stored bytes too
   """
 
   alias Voyager.Schemas.TraceSession
@@ -34,6 +37,8 @@ defmodule Voyager.Services.Tracer.Session do
     dropped: 0,
     runs: 0,
     bytes: 0,
+    queued: 0,
+    ratio: nil,
     storage_limit: 0,
     seq: 0
   ]
@@ -53,6 +58,8 @@ defmodule Voyager.Services.Tracer.Session do
           dropped: non_neg_integer(),
           runs: non_neg_integer(),
           bytes: non_neg_integer(),
+          queued: non_neg_integer(),
+          ratio: {non_neg_integer(), pos_integer()} | nil,
           storage_limit: non_neg_integer(),
           seq: non_neg_integer(),
           started_at: DateTime.t() | nil,
@@ -74,6 +81,35 @@ defmodule Voyager.Services.Tracer.Session do
         runs: session.runs + 1,
         storage_limit: storage_limit
     }
+  end
+
+  @doc """
+  How many of a batch's events, given their `:erlang.external_size/1` in order, fit what
+  `storage_limit` leaves once the saved bytes and the queue are counted, at the higher of `ratio`
+  and `sample`, one event's stored and term bytes.
+  """
+  @spec fitting(t(), [non_neg_integer()], {non_neg_integer(), pos_integer()}) ::
+          non_neg_integer()
+  def fitting(%__MODULE__{} = session, sizes, sample) do
+    ratio = session.ratio || sample
+    {stored, seen} = Enum.max_by([ratio, sample], fn {stored, seen} -> stored / seen end)
+    room = session.storage_limit - session.bytes - div(session.queued * stored, seen)
+
+    sizes
+    |> Enum.scan(&+/2)
+    |> Enum.take_while(&(div(&1 * stored, seen) <= room))
+    |> length()
+  end
+
+  @doc """
+  The session after the Writer saved traces of `size` term bytes from its queue, `bytes` being its
+  new total. A save of control entries only, with no term bytes, leaves the ratio as it was.
+  """
+  @spec saved(t(), non_neg_integer(), non_neg_integer()) :: t()
+  def saved(%__MODULE__{} = session, bytes, size) do
+    {stored, seen} = session.ratio || {0, 0}
+    ratio = if size > 0, do: {stored + bytes - session.bytes, seen + size}, else: session.ratio
+    %{session | bytes: bytes, queued: max(session.queued - size, 0), ratio: ratio}
   end
 
   @spec stopped(t(), Tracer.stop_reason(), non_neg_integer()) :: t()

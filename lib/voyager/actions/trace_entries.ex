@@ -37,6 +37,10 @@ defmodule Voyager.Actions.TraceEntries do
     }
   end
 
+  @doc "What `insert_all/2` counts for trace event `event`, encoded but not saved."
+  @spec trace_bytes(map()) :: non_neg_integer()
+  def trace_bytes(event), do: row_bytes(trace_row(0, Map.put_new(event, :seq, 0)))
+
   @doc "Inserts rows from `prepare/2`; returns what `insert_all/2` does."
   @spec insert_prepared(prepared()) :: non_neg_integer()
   def insert_prepared(%{trace: traces, session: session_events}),

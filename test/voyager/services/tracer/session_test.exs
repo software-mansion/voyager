@@ -9,6 +9,27 @@ defmodule Voyager.Services.Tracer.SessionTest do
     struct!(%Session{id: 1, origin: :ui, created_at: ~U[2026-01-01 00:00:00Z]}, fields)
   end
 
+  describe "fitting/3 and saved/3" do
+    test "counts the events that fit what the saved bytes and the queue leave, at the higher ratio" do
+      session = session(storage_limit: 1_000, bytes: 400, queued: 50, ratio: {20, 10})
+
+      assert Session.fitting(session, [100, 100, 100], {1, 1}) == 2
+      assert Session.fitting(session, [100, 100, 100], {3, 1}) == 1
+    end
+
+    test "a save moves its term bytes from the queue to the total and refines the ratio" do
+      assert %Session{bytes: 400, queued: 20, ratio: {300, 60}} =
+               Session.saved(session(bytes: 100, queued: 80), 400, 60)
+    end
+
+    test "a save of control entries only keeps the ratio" do
+      assert %Session{bytes: 4_096, ratio: {10, 5}} =
+               Session.saved(session(ratio: {10, 5}), 4_096, 0)
+
+      assert %Session{ratio: nil} = Session.saved(session(), 4_096, 0)
+    end
+  end
+
   describe "running/3" do
     test "marks the session running with its tracer and limit" do
       tracer = self()

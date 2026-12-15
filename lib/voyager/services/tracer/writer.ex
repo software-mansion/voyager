@@ -3,8 +3,8 @@ defmodule Voyager.Services.Tracer.Writer do
   Saves the entries of a saved `Voyager.Services.Tracer` session, so encoding and
   database writes never run in the Tracer's mailbox. Appends are coalesced into one
   transaction per flush interval. After each flush the Tracer gets
-  `{:trace_written, session_id, bytes}`, or `{:trace_write_failed, session_id, reason}`
-  when the entries were dropped.
+  `{:trace_written, session_id, bytes, size}`, with the session's new total and the `append/3`
+  size of the entries saved, or `{:trace_write_failed, session_id, reason}` when they were dropped.
   """
 
   use GenServer
@@ -28,16 +28,19 @@ defmodule Voyager.Services.Tracer.Writer do
   @max_memory 96_000_000
   @pending_key {__MODULE__, :pending}
 
-  defstruct [:counter, :totals, pending: [], count: 0, session: nil, timer: nil]
+  defstruct [:counter, :totals, pending: [], count: 0, size: 0, session: nil, timer: nil]
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
 
-  @doc "Queues numbered `entries`; `session` is its state after them."
-  @spec append(Session.t(), [Entry.t()]) :: :ok
-  def append(session, entries) do
+  @doc """
+  Queues numbered `entries`; `session` is its state after them and `size` the term bytes of their
+  traces, which the Writer reports back once they are saved.
+  """
+  @spec append(Session.t(), [Entry.t()], non_neg_integer()) :: :ok
+  def append(session, entries, size \\ 0) do
     :counters.add(:persistent_term.get(@pending_key), 1, length(entries))
-    GenServer.cast(__MODULE__, {:append, session, entries})
+    GenServer.cast(__MODULE__, {:append, session, entries, size})
   end
 
   @doc "Blocks until everything appended so far is in the database."
@@ -88,14 +91,16 @@ defmodule Voyager.Services.Tracer.Writer do
   end
 
   @impl true
-  def handle_cast({:append, session, entries}, state) do
+  def handle_cast({:append, session, entries, size}, state) do
     state =
       if state.session && state.session.id != session.id, do: flush_pending(state), else: state
 
     state = %{state | session: session, pending: [entries | state.pending]}
-    state = %{state | count: state.count + length(entries)}
+    state = %{state | count: state.count + length(entries), size: state.size + size}
 
-    if state.count >= @flush_rows,
+    # Until a save gives the Tracer the session's stored-to-term ratio, it admits traces by an
+    # estimate that leaves out SQLite's page overhead, so they are saved at once.
+    if state.count >= @flush_rows or session.ratio == nil,
       do: {:noreply, flush_pending(state), :hibernate},
       else: {:noreply, schedule_flush(state)}
   end
@@ -132,7 +137,7 @@ defmodule Voyager.Services.Tracer.Writer do
     totals =
       case guarded(fn -> write(session, entries, totals) end) do
         {:ok, {bytes, totals}} ->
-          notify({:trace_written, session.id, bytes})
+          notify({:trace_written, session.id, bytes, state.size})
           totals
 
         {:error, reason} ->
@@ -142,7 +147,7 @@ defmodule Voyager.Services.Tracer.Writer do
       end
 
     :counters.sub(state.counter, 1, length(entries))
-    %{state | pending: [], count: 0, totals: totals}
+    %{state | pending: [], count: 0, size: 0, totals: totals}
   end
 
   # The Tracer is already stopped when the Writer drains on shutdown.

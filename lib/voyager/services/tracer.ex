@@ -31,6 +31,7 @@ defmodule Voyager.Services.Tracer do
 
   use GenServer
 
+  alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Actions.TraceSessions, as: TraceSessionActions
   alias Voyager.Agent
   alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
@@ -672,10 +673,19 @@ defmodule Voyager.Services.Tracer do
         {:voyager_trace_events, tracer, events, agent_dropped},
         %{session: %{tracer: tracer, status: :running} = session, run: run} = state
       ) do
-    {entries, session, run} =
-      Run.absorb(run, session, events, agent_dropped, overloaded?(session))
+    sizes = if session.save, do: Enum.map(events, &:erlang.external_size/1), else: []
+    fitting = fit_storage(session, events, sizes)
+    keep = if overloaded?(session), do: 0, else: fitting
+    {kept, shed} = Enum.split(events, keep)
 
-    state = append(%{state | session: session, run: run}, entries)
+    # The kept events pair against the drops before them, then shedding the rest resets the pairing.
+    {entries, session, run} =
+      Run.absorb(run, session, kept, agent_dropped, kept == [])
+
+    {_none, session, run} = Run.absorb(run, session, shed, agent_dropped, true)
+    size = sizes |> Enum.take(keep) |> Enum.sum()
+    state = append(%{state | session: session, run: run}, entries, size)
+    state = if fitting < length(events), do: request_stop(state, :storage_limit), else: state
     {:noreply, stop_over_limit(state)}
   end
 
@@ -693,13 +703,13 @@ defmodule Voyager.Services.Tracer do
     {:noreply, end_run(state, down_reason(reason), session.dropped), :hibernate}
   end
 
-  def handle_info({:trace_written, id, bytes}, %{session: %{id: id} = session} = state) do
-    session = %{session | bytes: bytes}
+  def handle_info({:trace_written, id, bytes, size}, %{session: %{id: id} = session} = state) do
+    session = Session.saved(session, bytes, size)
     broadcast_entries(session, [])
     {:noreply, stop_over_limit(%{state | session: session})}
   end
 
-  def handle_info({:trace_written, other, _bytes}, state) do
+  def handle_info({:trace_written, other, _bytes, _size}, state) do
     broadcast({:session_written, other})
     {:noreply, refresh_storage_limit(state)}
   end
@@ -983,19 +993,27 @@ defmodule Voyager.Services.Tracer do
   defp down_reason(reason), do: {:tracer_down, reason}
 
   # Batches are dropped here too, so a flood cannot grow this process' mailbox either.
+  # The Writer saves what it has queued, so the limit counts the queue too, at the stored-to-term
+  # ratio of the saved traces or of the batch's first event, whichever is higher.
+  defp fit_storage(%Session{save: true} = session, [event | _], [size | _] = sizes),
+    do: Session.fitting(session, sizes, {TraceEntryActions.trace_bytes(event), size})
+
+  defp fit_storage(_session, events, _sizes), do: length(events)
+
   defp overloaded?(session) do
     {:message_queue_len, len} = Process.info(self(), :message_queue_len)
     len > @max_mailbox or (session.save and Writer.overloaded?())
   end
 
-  @spec append(state(), [Entry.unnumbered()]) :: state()
-  defp append(state, []), do: state
+  @spec append(state(), [Entry.unnumbered()], non_neg_integer()) :: state()
+  defp append(state, entries, size \\ 0)
+  defp append(state, [], _size), do: state
 
-  defp append(%__MODULE__{session: session} = state, entries) do
+  defp append(%__MODULE__{session: session} = state, entries, size) do
     {entries, log} = MemoryLog.append(state.log, entries, session.seq)
-    session = %{session | seq: session.seq + length(entries)}
+    session = %{session | seq: session.seq + length(entries), queued: session.queued + size}
 
-    if session.save, do: Writer.append(session, entries)
+    if session.save, do: Writer.append(session, entries, size)
     broadcast_entries(session, entries)
 
     %{state | session: session, log: log}

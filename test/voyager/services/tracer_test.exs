@@ -188,7 +188,7 @@ defmodule Voyager.Services.TracerTest do
     assert {:ok, %{entries: [%{seq: 1}]}} = Tracer.entries(id, before: 2, limit: 1)
   end
 
-  test "stops a saved run once its entries pass the storage limit, and refuses to resume it" do
+  test "drops what passes the storage limit, stops the saved run and refuses to resume it" do
     assert {:ok, %{id: id}} = Tracer.create(:mcp, save: true)
     assert {:ok, _session} = configure()
     Writer.flush()
@@ -201,13 +201,14 @@ defmodule Voyager.Services.TracerTest do
 
     Date.leap_year?(~D[2024-01-01])
 
-    assert_receive {:session_entries, _session, [%{kind: :stopped, reason: :storage_limit}]},
+    assert_receive {:session_entries, _session,
+                    [%{kind: :dropped, count: 1}, %{kind: :stopped, reason: :storage_limit}]},
                    1_000
 
     Writer.flush()
     _ = :sys.get_state(Tracer)
 
-    assert %{status: :stopped, stop_reason: :storage_limit, bytes: full} =
+    assert %{status: :stopped, stop_reason: :storage_limit, traces: 0, dropped: 1, bytes: full} =
              TraceSessionQueries.get(id)
 
     assert {:error, :storage_limit} = Tracer.start(:ui)
@@ -1433,8 +1434,31 @@ defmodule Voyager.Services.TracerTest do
     assert_receive {:session_updated, %{id: ^id, bytes: ^bytes}}
   end
 
+  test "the writer saves a session's first traces at once, then waits for its timer" do
+    assert {:ok, session} = Tracer.create(:ui, save: true)
+
+    entry = %{
+      seq: 0,
+      kind: :trace,
+      at: 1,
+      type: :call,
+      pid: self(),
+      process: nil,
+      mfa: {Date, :leap_year?, 1}
+    }
+
+    Writer.append(session, [entry], 100)
+    _ = :sys.get_state(Writer)
+    assert Repo.aggregate(TraceEvent, :count) == 1
+
+    Writer.append(%{session | ratio: {1, 1}}, [%{entry | seq: 1}], 100)
+    _ = :sys.get_state(Writer)
+    assert Repo.aggregate(TraceEvent, :count) == 1
+  end
+
   test "the writer saves a full queue without waiting for its timer" do
     assert {:ok, session} = Tracer.create(:ui, save: true)
+    session = %{session | ratio: {1, 1}}
 
     entries =
       for seq <- 0..1_999 do
@@ -1452,6 +1476,34 @@ defmodule Voyager.Services.TracerTest do
     Writer.append(session, entries)
     _ = :sys.get_state(Writer)
     assert Repo.aggregate(TraceEvent, :count) == 2_000
+  end
+
+  test "a fast saved run of large terms stores no more than its storage limit" do
+    {:ok, _setting} = Voyager.Settings.put(:trace_storage_limit_mb, 1)
+    assert {:ok, %{id: id}} = Tracer.create(:ui, save: true)
+
+    assert {:ok, _session} =
+             configure(%{
+               module: "Elixir.Enum",
+               function: "max",
+               max_events: 1_000,
+               budget: 5_000
+             })
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    list = Enum.to_list(1..2_000)
+    for _ <- 1..200, do: Enum.max(list)
+
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _entries},
+                   5_000
+
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+
+    assert %{traces: traces, dropped: dropped, bytes: bytes} = TraceSessionQueries.get(id)
+    assert traces + dropped == 200
+    assert bytes <= 1_000_000
+    assert bytes > 900_000
   end
 
   test "the writer charges a session the pages its rows take" do
