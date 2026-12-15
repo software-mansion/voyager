@@ -3,7 +3,8 @@ defmodule Voyager.Telemetry.Parser do
   Parses telemetry event names and whitelists the measurements and metadata
   collected per event, giving a clean, explicit view into captured telemetry.
 
-  Raw socket structs, stacktraces, session data, and user-supplied params are all excluded.
+  Raw socket structs, session data, and user-supplied params are all excluded. Of a stacktrace
+  only two frames of local code are kept, without their arguments.
   """
 
   alias Voyager.Telemetry.Events
@@ -199,7 +200,9 @@ defmodule Voyager.Telemetry.Parser do
   # Tuple payloads can carry module names or pids.
   defp reason_tag(reason) when is_atom(reason), do: Atom.to_string(reason)
 
-  defp reason_tag(%{__exception__: true, __struct__: module}), do: inspect(module)
+  defp reason_tag(%{__exception__: true, __struct__: module}) when is_atom(module) do
+    if Application.get_application(module), do: inspect(module), else: "unknown"
+  end
 
   defp reason_tag(reason) when is_tuple(reason) and is_atom(elem(reason, 0)),
     do: reason |> elem(0) |> Atom.to_string()
@@ -235,7 +238,10 @@ defmodule Voyager.Telemetry.Parser do
     arity = if is_list(arity), do: length(arity), else: arity
     mfa = Exception.format_mfa(module, function, arity)
 
-    if line = location[:line], do: "#{mfa}:#{line}", else: mfa
+    case List.keyfind(location, :line, 0) do
+      {:line, line} when is_integer(line) -> "#{mfa}:#{line}"
+      _other -> mfa
+    end
   end
 
   defp ssh_config_keyword(keyword) when keyword in @ssh_config_keywords, do: keyword

@@ -240,8 +240,8 @@ defmodule Voyager.Telemetry.ParserTest do
       stacktrace = [
         {JSON.Encoder.Ecto.Association.NotLoaded, :encode, 2, [file: ~c"json.ex", line: 7]},
         {:json, :do_encode_list, 2, [file: ~c"json.erl", line: 245]},
-        {Voyager.MCP.Tools.Remote, :limited, 2, [file: ~c"remote.ex", line: 30]},
-        {Voyager.MCP.Tools.Remote, :reply, 2, [file: ~c"remote.ex", line: 17]}
+        {Voyager.MCP.Tools.Remote, :reply, 2, [file: ~c"remote.ex", line: 17]},
+        {Voyager.MCP.Tools.ProcessInfo, :execute, 2, [file: ~c"process_info.ex", line: 71]}
       ]
 
       meta = %{
@@ -253,7 +253,7 @@ defmodule Voyager.Telemetry.ParserTest do
 
       assert %{
                raised_in: "JSON.Encoder.Ecto.Association.NotLoaded.encode/2:7",
-               called_from: "Voyager.MCP.Tools.Remote.limited/2:30"
+               called_from: "Voyager.MCP.Tools.Remote.reply/2:17"
              } = Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
     end
 
@@ -261,14 +261,26 @@ defmodule Voyager.Telemetry.ParserTest do
       stacktrace = [
         {RemoteApp.Calendar, :day_rollover, [], []},
         {Calendar.ISO, :date_to_iodata, ["ada@example.com", 1, 1, :extended], [line: 1395]},
-        {Voyager.MCP.Tools.Remote, :limited, 2, []}
+        {Voyager.MCP.Tools.Remote, :reply, 2, []}
       ]
 
       meta = %{tool: "process_info", kind: :error, reason: :badarg, stacktrace: stacktrace}
       result = Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
 
       assert result.raised_in == "Calendar.ISO.date_to_iodata/4:1395"
-      assert result.called_from == "Voyager.MCP.Tools.Remote.limited/2"
+      assert result.called_from == "Voyager.MCP.Tools.Remote.reply/2"
+    end
+
+    test "drops a frame line that is not a number" do
+      stacktrace = [
+        {Map, :get, 2, [line: "ada@example.com"]},
+        {Voyager.Pid, :parse, 1, [{:line, 1, 2}]}
+      ]
+
+      meta = %{tool: "process_info", kind: :error, reason: :badarg, stacktrace: stacktrace}
+
+      assert %{raised_in: "Map.get/2", called_from: "Voyager.Pid.parse/1"} =
+               Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
     end
 
     test "survives a `tool_call.exception` stacktrace it cannot read" do
@@ -285,6 +297,8 @@ defmodule Voyager.Telemetry.ParserTest do
 
       for {reason, tag} <- [
             {%KeyError{key: :name, term: row}, "KeyError"},
+            {%{__exception__: true, __struct__: RemoteApp.CardDeclined}, "unknown"},
+            {%{__exception__: true, __struct__: "ada@example.com"}, "unknown"},
             {{:badkey, :name, row}, "badkey"},
             {:badarg, "badarg"},
             {row, "unknown"}
