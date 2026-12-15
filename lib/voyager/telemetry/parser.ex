@@ -125,11 +125,7 @@ defmodule Voyager.Telemetry.Parser do
   end
 
   def parse_metadata([:phoenix, :live_view, _, :exception], %{socket: socket} = meta) do
-    %{
-      view: inspect(socket.view),
-      kind: meta[:kind],
-      reason: inspect(meta[:reason])
-    }
+    Map.put(failure(meta), :view, inspect(socket.view))
   end
 
   def parse_metadata([:voyager, :vm, :memory], _meta), do: %{}
@@ -174,7 +170,7 @@ defmodule Voyager.Telemetry.Parser do
   end
 
   def parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta) do
-    %{tool: meta[:tool], kind: meta[:kind], reason: inspect(meta[:reason])}
+    Map.put(failure(meta), :tool, meta[:tool])
   end
 
   def parse_metadata(_event, _meta), do: %{}
@@ -203,10 +199,44 @@ defmodule Voyager.Telemetry.Parser do
   # Tuple payloads can carry module names or pids.
   defp reason_tag(reason) when is_atom(reason), do: Atom.to_string(reason)
 
+  defp reason_tag(%{__exception__: true, __struct__: module}), do: inspect(module)
+
   defp reason_tag(reason) when is_tuple(reason) and is_atom(elem(reason, 0)),
     do: reason |> elem(0) |> Atom.to_string()
 
   defp reason_tag(_reason), do: "unknown"
+
+  defp failure(meta) do
+    frames = local_frames(meta[:stacktrace])
+
+    %{
+      kind: meta[:kind],
+      reason: reason_tag(meta[:reason]),
+      raised_in: format_frame(List.first(frames)),
+      called_from: format_frame(Enum.find(frames, &(frame_app(&1) == :voyager)))
+    }
+  end
+
+  defp local_frames(stacktrace) when is_list(stacktrace),
+    do: Enum.filter(stacktrace, &frame_app/1)
+
+  defp local_frames(_stacktrace), do: []
+
+  defp frame_app({module, function, arity, location})
+       when is_atom(module) and is_atom(function) and (is_integer(arity) or is_list(arity)) and
+              is_list(location),
+       do: Application.get_application(module)
+
+  defp frame_app(_frame), do: nil
+
+  defp format_frame(nil), do: nil
+
+  defp format_frame({module, function, arity, location}) do
+    arity = if is_list(arity), do: length(arity), else: arity
+    mfa = Exception.format_mfa(module, function, arity)
+
+    if line = location[:line], do: "#{mfa}:#{line}", else: mfa
+  end
 
   defp ssh_config_keyword(keyword) when keyword in @ssh_config_keywords, do: keyword
   defp ssh_config_keyword(_keyword), do: "other"
