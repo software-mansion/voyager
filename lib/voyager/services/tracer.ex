@@ -714,8 +714,10 @@ defmodule Voyager.Services.Tracer do
     {:noreply, refresh_storage_limit(state)}
   end
 
-  def handle_info({:trace_write_failed, id, _reason}, %{session: %{id: id}} = state),
-    do: {:noreply, request_stop(state, :write_failed)}
+  def handle_info({:trace_write_failed, id, size}, %{session: %{id: id} = session} = state) do
+    session = %{session | queued: max(session.queued - size, 0)}
+    {:noreply, request_stop(%{state | session: session}, :write_failed)}
+  end
 
   def handle_info({:voyager_trace_started, tracer}, %{session: %{tracer: tracer}} = state),
     do: {:noreply, state}

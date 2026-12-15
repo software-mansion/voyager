@@ -4,7 +4,8 @@ defmodule Voyager.Services.Tracer.Writer do
   database writes never run in the Tracer's mailbox. Appends are coalesced into one
   transaction per flush interval. After each flush the Tracer gets
   `{:trace_written, session_id, bytes, size}`, with the session's new total and the `append/3`
-  size of the entries saved, or `{:trace_write_failed, session_id, reason}` when they were dropped.
+  size of the entries saved, or `{:trace_write_failed, session_id, size}` with that of the entries
+  it dropped.
   """
 
   use GenServer
@@ -142,7 +143,7 @@ defmodule Voyager.Services.Tracer.Writer do
 
         {:error, reason} ->
           Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
-          notify({:trace_write_failed, session.id, reason})
+          notify({:trace_write_failed, session.id, state.size})
           totals
       end
 

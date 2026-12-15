@@ -1621,6 +1621,28 @@ defmodule Voyager.Services.TracerTest do
     assert Process.whereis(Tracer) == tracer_pid
   end
 
+  test "frees the queue of a write that fails" do
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+    Repo.delete_all(TraceSession)
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: 1}
+
+    capture_log(fn ->
+      send(Tracer, {:voyager_trace_events, tracer, [event], 0})
+
+      assert_receive {:session_entries, _session, [%{kind: :stopped, reason: :write_failed}]},
+                     1_000
+
+      Writer.flush()
+    end)
+
+    _ = :sys.get_state(Tracer)
+    assert %{queued: 0} = Tracer.active()
+  end
+
   test "returns the agent's refusal on start" do
     assert {:ok, _session} = configure(%{module: "Elixir.Voyager.NoSuchModule"})
     assert {:error, :unknown_function} = Tracer.start(:ui)
