@@ -442,6 +442,8 @@ fn elixir_command(
         command.env("DATABASE_PATH", data_dir.join("voyager.db"));
         command.env("ERL_CRASH_DUMP", log_dir.join("erl_crash.dump"));
         // A launch from Finder drops stdout, so the release writes it where "Show Log" finds it.
+        // Unlink first: a BEAM left from an earlier launch still writes at its offset in the old file.
+        let _ = std::fs::remove_file(log_dir.join(LOG_FILE));
         if let Ok(log) = std::fs::File::create(log_dir.join(LOG_FILE))
             && let Ok(stderr) = log.try_clone()
         {

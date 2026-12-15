@@ -32,11 +32,11 @@ defmodule Voyager.Services.DataFileTest do
       assert File.read!(path) == contents
     end
 
-    test "sets aside a data file with two overwritten pages in the middle", %{tmp_dir: dir} do
+    test "sets aside a data file with a wrong freelist count", %{tmp_dir: dir} do
       path = Path.join(dir, "voyager.db")
       write_data_file(path)
       {:ok, file} = :file.open(path, [:read, :write, :binary])
-      :ok = :file.pwrite(file, 40 * @page_size, :crypto.strong_rand_bytes(2 * @page_size))
+      :ok = :file.pwrite(file, 36, <<3::32>>)
       :ok = :file.close(file)
 
       assert {:set_aside, copy} = DataFile.set_aside_if_damaged(path)
@@ -68,16 +68,31 @@ defmodule Voyager.Services.DataFileTest do
       assert File.exists?(copy)
     end
 
-    test "returns the error and keeps the damaged file when it cannot be renamed",
-         %{tmp_dir: dir} do
+    test "keeps the damaged file with its -wal when the -shm cannot move", %{tmp_dir: dir} do
       path = Path.join(dir, "voyager.db")
       File.write!(path, :crypto.strong_rand_bytes(65_536))
+      File.write!(path <> "-wal", "old wal")
+      File.write!(path <> "-shm", "")
+      now = DateTime.utc_now()
+
+      for seconds <- 0..3 do
+        stamp = Calendar.strftime(DateTime.add(now, seconds), "%Y%m%dT%H%M%SZ")
+        File.mkdir!(path <> ".damaged-" <> stamp <> "-shm")
+      end
+
+      assert {:error, _reason} = DataFile.set_aside_if_damaged(path)
+
+      assert File.exists?(path)
+      assert File.read!(path <> "-wal") == "old wal"
+    end
+
+    test "keeps a healthy data file when SQLite cannot open it read-only", %{tmp_dir: dir} do
+      path = Path.join(dir, "voyager.db")
+      write_data_file(path)
       File.chmod!(dir, 0o555)
       on_exit(fn -> File.chmod!(dir, 0o755) end)
 
-      assert DataFile.set_aside_if_damaged(path) == {:error, :eacces}
-
-      assert dir_files(dir) == ["voyager.db"]
+      assert DataFile.set_aside_if_damaged(path) == :ok
     end
 
     test "does nothing when there is no data file yet", %{tmp_dir: dir} do
