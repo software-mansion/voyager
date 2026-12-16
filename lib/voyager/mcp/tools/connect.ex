@@ -280,7 +280,7 @@ defmodule Voyager.MCP.Tools.Connect do
 
   defp open_window(path) do
     if Process.whereis(ElixirKit.PubSub),
-      do: ElixirKit.PubSub.broadcast("messages", "open:" <> path),
+      do: ElixirKit.PubSub.broadcast(Voyager.Application.shell_topic(), "open:" <> path),
       else: :no_shell
   end
 end
