@@ -447,8 +447,7 @@ fn elixir_command(
         let _ = std::fs::remove_file(log_dir.join(LOG_FILE));
         if let Ok(log) = std::fs::OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .mode(0o600)
             .open(log_dir.join(LOG_FILE))
             && let Ok(stderr) = log.try_clone()
