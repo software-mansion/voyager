@@ -1002,7 +1002,7 @@ defmodule Voyager.Services.Tracer do
   # ratio of the saved traces or of a batch's first or last event, whichever is higher.
   defp fit_storage(%Session{save: true} = session, [first | rest], [size | more] = sizes) do
     Session.fitting(session, sizes, fn ->
-      [{first, size} | Enum.zip(Enum.take(rest, -1), Enum.take(more, -1))]
+      [{first, size} | Enum.take(Enum.zip(rest, more), -1)]
       |> Enum.map(fn {event, seen} -> {TraceEntryActions.trace_bytes(event), seen} end)
       |> Enum.max_by(fn {stored, seen} -> stored / seen end)
     end)

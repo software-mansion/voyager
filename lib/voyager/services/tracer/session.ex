@@ -11,8 +11,9 @@ defmodule Voyager.Services.Tracer.Session do
   - `queued` is the term size of the traces the Writer holds unsaved, and `ratio` the stored
     bytes and term bytes of those it saved, `nil` before the first, so `fitting/3` counts the
     queue as stored bytes too
-  - `sample` is a sampled event's stored and term bytes, which `fitting/3` reuses until a save or
-    until the traces queued since `sampled_at`, the queue then, price at 1/32 of `storage_limit`
+  - `sample` is a batch event's stored and term bytes with the `queued` it was taken at, which
+    `fitting/3` reuses until a save, a new run or the traces queued since price at 1/32 of
+    `storage_limit`
   """
 
   alias Voyager.Schemas.TraceSession
@@ -42,7 +43,6 @@ defmodule Voyager.Services.Tracer.Session do
     queued: 0,
     ratio: nil,
     sample: nil,
-    sampled_at: 0,
     storage_limit: 0,
     seq: 0
   ]
@@ -64,8 +64,7 @@ defmodule Voyager.Services.Tracer.Session do
           bytes: non_neg_integer(),
           queued: non_neg_integer(),
           ratio: {non_neg_integer(), pos_integer()} | nil,
-          sample: {non_neg_integer(), pos_integer()} | nil,
-          sampled_at: non_neg_integer(),
+          sample: {{non_neg_integer(), pos_integer()}, non_neg_integer()} | nil,
           storage_limit: non_neg_integer(),
           seq: non_neg_integer(),
           started_at: DateTime.t() | nil,
@@ -85,26 +84,28 @@ defmodule Voyager.Services.Tracer.Session do
         run_started_at: DateTime.utc_now(),
         run_traces_before: session.traces,
         runs: session.runs + 1,
-        storage_limit: storage_limit
+        storage_limit: storage_limit,
+        sample: nil
     }
   end
 
   @doc """
   How many of a batch's events, given their `:erlang.external_size/1` in order, fit what
   `storage_limit` leaves once the saved bytes and the queue are counted, at the higher of `ratio`
-  and `sample`, with the session. `sampler` returns a batch event's stored and term bytes, and is
-  called only when `sample` is stale, as it renders the event.
+  and `sample`, returned with the session. `sampler` returns a batch event's stored and term
+  bytes, and is called only when `sample` is stale.
   """
   @spec fitting(t(), [non_neg_integer()], (-> {non_neg_integer(), pos_integer()})) ::
           {non_neg_integer(), t()}
   def fitting(%__MODULE__{} = session, sizes, sampler) do
     session =
       if stale_sample?(session),
-        do: %{session | sample: sampler.(), sampled_at: session.queued},
+        do: %{session | sample: {sampler.(), session.queued}},
         else: session
 
-    ratio = session.ratio || session.sample
-    {stored, seen} = Enum.max_by([ratio, session.sample], fn {stored, seen} -> stored / seen end)
+    {sample, _queued} = session.sample
+    ratio = session.ratio || sample
+    {stored, seen} = Enum.max_by([ratio, sample], fn {stored, seen} -> stored / seen end)
     room = session.storage_limit - session.bytes - div(session.queued * stored, seen)
 
     fitting =
@@ -116,8 +117,8 @@ defmodule Voyager.Services.Tracer.Session do
     {fitting, session}
   end
 
-  defp stale_sample?(%{sample: {stored, seen}} = session),
-    do: (session.queued - session.sampled_at) * stored >= seen * div(session.storage_limit, 32)
+  defp stale_sample?(%{sample: {{stored, seen}, queued}} = session),
+    do: (session.queued - queued) * stored >= seen * div(session.storage_limit, 32)
 
   defp stale_sample?(_session), do: true
 

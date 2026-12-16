@@ -217,6 +217,19 @@ defmodule Voyager.Services.TracerTest do
     assert %{bytes: ^full} = TraceSessionQueries.get(id)
   end
 
+  test "prices a batch by its last event when that stores more per term byte than its first" do
+    assert {:ok, _session} = Tracer.create(:mcp, save: true)
+    assert {:ok, _session} = configure()
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: 1}
+    large = Map.put(event, :args, [:binary.copy("x", 10_000)])
+    others = Tracer.storage_limit_mb() * 1_000_000 - TraceEntryActions.trace_bytes(large)
+    Repo.insert!(%TraceSession{origin: :ui, status: :stopped, bytes: others})
+
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, [event, large, large], 0})
+    assert %{traces: 1, dropped: 2} = :sys.get_state(Tracer).session
+  end
+
   test "gives the active session its share of a new storage limit" do
     assert {:ok, %{id: id}} = Tracer.create(:mcp, save: true)
     Repo.insert!(%TraceSession{origin: :ui, status: :stopped, bytes: 10_000_000})
@@ -1563,12 +1576,32 @@ defmodule Voyager.Services.TracerTest do
     assert {:ok, _session} = Tracer.create(:ui, save: true)
     writer = trace_hibernation(Writer)
     tracer = trace_hibernation(Tracer)
+    :erlang.trace(writer, true, [:receive])
     assert {:ok, _session} = configure(%{max_events: 1})
-    assert_receive {:trace, ^writer, :call, {:gen_server, :loop_hibernate, _args}}, 1_000
+    assert hibernated_on_append?(writer)
 
     assert {:ok, _session} = Tracer.start(:ui)
     Date.leap_year?(~D[2024-01-01])
     assert_receive {:trace, ^tracer, :call, {:gen_server, :loop_hibernate, _args}}, 1_000
+  end
+
+  # An earlier test's flush timer also hibernates the Writer, so only a hibernate after an append counts.
+  defp hibernated_on_append?(pid, appended? \\ false) do
+    receive do
+      {:trace, ^pid, :receive, {:"$gen_cast", {:append, _, _, _}}} ->
+        hibernated_on_append?(pid, true)
+
+      {:trace, ^pid, :receive, :flush} ->
+        hibernated_on_append?(pid, false)
+
+      {:trace, ^pid, :call, {:gen_server, :loop_hibernate, _}} when appended? ->
+        true
+
+      {:trace, ^pid, :call, _call} ->
+        hibernated_on_append?(pid, appended?)
+    after
+      1_000 -> false
+    end
   end
 
   # A process woken by mail already waiting leaves no other trace of hibernating than this call.
