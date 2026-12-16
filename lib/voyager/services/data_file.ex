@@ -51,15 +51,16 @@ defmodule Voyager.Services.DataFile do
   defp set_aside(path) do
     copy = path <> ".damaged-" <> Calendar.strftime(DateTime.utc_now(), "%Y%m%dT%H%M%SZ")
 
-    with :ok <- move(path <> "-wal", copy <> "-wal"),
+    with :ok <- ensure_unused(copy),
+         :ok <- move(path <> "-wal", copy <> "-wal"),
          :ok <- move(path <> "-shm", copy <> "-shm"),
          :ok <- File.rename(path, copy) do
       Logger.warning("Data file #{path} is damaged; set it aside as #{copy}")
       {:set_aside, copy}
     else
       {:error, reason} = error ->
-        # Only the main rename returns :enoent: the file is gone, so a -wal put back joins a new data file.
-        if reason != :enoent do
+        # :eexist moved nothing; :enoent comes only from the main rename, and a -wal put back joins a new data file.
+        if reason not in [:eexist, :enoent] do
           _ = move(copy <> "-wal", path <> "-wal")
           _ = move(copy <> "-shm", path <> "-shm")
         end
@@ -67,6 +68,13 @@ defmodule Voyager.Services.DataFile do
         Logger.error("Data file #{path} is damaged but could not be set aside: #{reason}")
         error
     end
+  end
+
+  # File.rename/2 replaces an existing file, so an earlier damaged copy with this name would be lost.
+  defp ensure_unused(copy) do
+    if Enum.any?(["", "-wal", "-shm"], &File.regular?(copy <> &1)),
+      do: {:error, :eexist},
+      else: :ok
   end
 
   defp move(from, to) do

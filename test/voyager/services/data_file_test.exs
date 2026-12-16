@@ -90,6 +90,26 @@ defmodule Voyager.Services.DataFileTest do
       end
     end
 
+    test "keeps an earlier damaged copy with the same name", %{tmp_dir: dir} do
+      path = Path.join(dir, "voyager.db")
+      File.write!(path, :crypto.strong_rand_bytes(65_536))
+      File.write!(path <> "-wal", "old wal")
+      now = DateTime.utc_now()
+
+      earlier =
+        for seconds <- 0..3, suffix <- ["", "-wal", "-shm"] do
+          stamp = Calendar.strftime(DateTime.add(now, seconds), "%Y%m%dT%H%M%SZ")
+          path <> ".damaged-" <> stamp <> suffix
+        end
+
+      Enum.each(earlier, &File.write!(&1, "earlier copy"))
+
+      assert DataFile.set_aside_if_damaged(path) == {:error, :eexist}
+
+      assert Enum.map(earlier, &File.read!/1) == List.duplicate("earlier copy", length(earlier))
+      assert File.read!(path <> "-wal") == "old wal"
+    end
+
     test "keeps a healthy data file when SQLite cannot open it read-only", %{tmp_dir: dir} do
       path = Path.join(dir, "voyager.db")
       write_data_file(path)
