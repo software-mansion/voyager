@@ -7,7 +7,7 @@ Voyager talks to your node over [Erlang distribution](https://www.erlang.org/doc
 
 On connect Voyager also compiles and loads a small helper module (`voyager_agent`) into the node's memory, so the node must run **OTP 27 or later** and have the `compiler` application available. Elixir releases always include it; for an Erlang release make sure `compiler` is part of it.
 
-If any of this is missing the connection fails. This guide covers both connection types, what each field means and what to check when it does not work.
+If any of this is missing the connection fails. This guide covers both connection types, what each field means and what to check when it does not work. For a node in a Kubernetes pod, see [Connecting to Kubernetes manually](connecting_to_kubernetes_manually.md).
 
 ## Demo node
 
