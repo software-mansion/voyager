@@ -707,13 +707,16 @@ defmodule Voyager.Services.Tracer do
   def handle_info({:DOWN, _ref, :process, pid, _reason}, %{session: %{tracer: pid}} = state),
     do: {:noreply, state, :hibernate}
 
-  def handle_info({:trace_written, id, bytes, size}, %{session: %{id: id} = session} = state) do
-    session = Session.saved(session, bytes, size)
+  def handle_info({:trace_written, id, bytes, size, cut}, %{session: %{id: id} = session} = state) do
+    session = Session.saved(session, bytes, size, cut)
     broadcast_entries(session, [])
-    {:noreply, stop_over_limit(%{state | session: session})}
+    # Run.absorb recounts the session's drops from the run's, which would undo the cut's.
+    run = state.run && %{state.run | shed: state.run.shed + cut}
+    state = %{state | session: session, run: run}
+    {:noreply, if(cut > 0, do: request_stop(state, :storage_limit), else: stop_over_limit(state))}
   end
 
-  def handle_info({:trace_written, other, _bytes, _size}, state) do
+  def handle_info({:trace_written, other, _bytes, _size, _cut}, state) do
     broadcast({:session_written, other})
     {:noreply, refresh_storage_limit(state)}
   end

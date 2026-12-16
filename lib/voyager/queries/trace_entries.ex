@@ -135,6 +135,20 @@ defmodule Voyager.Queries.TraceEntries do
     |> Repo.aggregate(:count)
   end
 
+  @doc "The saved traces of the run that the `:stopped` entry at `seq` ends."
+  @spec run_traces(integer(), non_neg_integer()) :: non_neg_integer()
+  def run_traces(session_id, seq) do
+    started =
+      from s in TraceSessionEvent,
+        where: s.session_id == ^session_id and s.kind == :started and s.seq < ^seq,
+        select: coalesce(max(s.seq), -1)
+
+    from(e in TraceEvent,
+      where: e.session_id == ^session_id and e.seq > subquery(started) and e.seq < ^seq
+    )
+    |> Repo.aggregate(:count)
+  end
+
   @doc "The `seq` after the session's last entry."
   @spec next_seq(integer()) :: non_neg_integer()
   def next_seq(session_id) do

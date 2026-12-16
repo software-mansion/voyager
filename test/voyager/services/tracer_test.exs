@@ -217,6 +217,50 @@ defmodule Voyager.Services.TracerTest do
     assert %{bytes: ^full} = TraceSessionQueries.get(id)
   end
 
+  test "saves only the traces that fit the storage limit, stops the run and counts the rest as dropped" do
+    {id, batch} = overpriced_batch()
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, batch, 0})
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _}, 1_000
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+
+    assert %{traces: 2, dropped: 3, bytes: bytes, storage_limit: limit} = Tracer.active()
+    assert %{traces: 2, dropped: 3, bytes: ^bytes} = TraceSessionQueries.get(id)
+    assert bytes <= limit
+    assert [%{traces: 2, dropped: 3}] = stopped_rows(id)
+  end
+
+  test "counts traces the writer cut after their run ended as dropped in its stopped entry" do
+    {id, batch} = overpriced_batch()
+    :ok = :sys.suspend(Writer)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, batch, 0})
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped, traces: 5}, _}, 1_000
+    :ok = :sys.resume(Writer)
+    Writer.flush()
+
+    assert %{traces: 2, dropped: 3} = TraceSessionQueries.get(id)
+    assert [%{traces: 2, dropped: 3}] = stopped_rows(id)
+  end
+
+  # The first and last events price the batch, and store far fewer bytes per term byte than the rest.
+  defp overpriced_batch do
+    assert {:ok, %{id: id}} = Tracer.create(:mcp, save: true)
+    assert {:ok, _session} = configure()
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: 1}
+    large = Map.put(event, :args, [List.duplicate(200, 4_000)])
+    room = TraceEntryActions.trace_bytes(event) + div(TraceEntryActions.trace_bytes(large) * 3, 2)
+    others = Tracer.storage_limit_mb() * 1_000_000 - Tracer.active().bytes - room
+    Repo.insert!(%TraceSession{origin: :ui, status: :stopped, bytes: others})
+    {id, [event, large, large, large, event]}
+  end
+
+  defp stopped_rows(id), do: Enum.filter(TraceEntryQueries.controls(id), &(&1.kind == :stopped))
+
   test "prices a batch by its last event when that stores more per term byte than its first" do
     assert {:ok, _session} = Tracer.create(:mcp, save: true)
     assert {:ok, _session} = configure()

@@ -2,10 +2,11 @@ defmodule Voyager.Services.Tracer.Writer do
   @moduledoc """
   Saves the entries of a saved `Voyager.Services.Tracer` session, so encoding and
   database writes never run in the Tracer's mailbox. Appends are coalesced into one
-  transaction per flush interval. After each flush the Tracer gets
-  `{:trace_written, session_id, bytes, size}`, with the session's new total and the `append/3`
-  size of the entries saved, or `{:trace_write_failed, session_id, size}` with that of the entries
-  it dropped.
+  transaction per flush interval, which saves only the traces that fit the session's
+  `storage_limit`. After each flush the Tracer gets `{:trace_written, session_id, bytes, size,
+  cut}`, with the session's new total, the `append/3` size of the entries flushed and how many
+  traces it cut, or `{:trace_write_failed, session_id, size}` with the size of the entries it
+  dropped.
   """
 
   use GenServer
@@ -13,6 +14,7 @@ defmodule Voyager.Services.Tracer.Writer do
   alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Actions.TraceSessions, as: TraceSessionActions
   alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
+  alias Voyager.Queries.TraceSessions, as: TraceSessionQueries
   alias Voyager.Repo
   alias Voyager.Services.Tracer
   alias Voyager.Services.Tracer.Entry
@@ -140,8 +142,8 @@ defmodule Voyager.Services.Tracer.Writer do
 
     totals =
       case guarded(fn -> write(session, entries, totals) end) do
-        {:ok, {bytes, totals}} ->
-          notify({:trace_written, session.id, bytes, state.size})
+        {:ok, {bytes, totals, cut}} ->
+          notify({:trace_written, session.id, bytes, state.size, cut})
           totals
 
         {:error, reason} ->
@@ -171,10 +173,18 @@ defmodule Voyager.Services.Tracer.Writer do
     Repo.transact(
       fn ->
         used = TraceEntryQueries.used_bytes()
+        row = TraceSessionQueries.get(session.id)
+        {prepared, cut} = TraceEntryActions.fit(prepared, session.storage_limit - row.bytes)
         more_estimated = prepared |> Enum.map(&TraceEntryActions.insert_prepared/1) |> Enum.sum()
         more_measured = TraceEntryQueries.used_bytes() - used
+
+        for %{kind: :stopped, seq: seq} <- entries,
+            do: TraceEntryActions.settle_stopped(session.id, seq)
+
         totals = {id, estimated + more_estimated, measured + more_measured}
-        {:ok, {TraceSessionActions.sync(session, charge(totals, estimated, measured)), totals}}
+        traces = row.traces + Enum.sum_by(prepared, &length(&1.trace))
+        bytes = TraceSessionActions.sync(session, charge(totals, estimated, measured), traces)
+        {:ok, {bytes, totals, cut}}
       end,
       mode: :immediate
     )

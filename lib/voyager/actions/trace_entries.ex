@@ -4,6 +4,9 @@ defmodule Voyager.Actions.TraceEntries do
   as `Voyager.Schemas.TraceEvent` rows, the rest as `Voyager.Schemas.TraceSessionEvent` rows.
   """
 
+  import Ecto.Query
+
+  alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
   alias Voyager.Repo
   alias Voyager.Schemas.TraceEvent
   alias Voyager.Schemas.TraceSessionEvent
@@ -45,6 +48,47 @@ defmodule Voyager.Actions.TraceEntries do
   @spec insert_prepared(prepared()) :: non_neg_integer()
   def insert_prepared(%{trace: traces, session: session_events}),
     do: insert(TraceEvent, traces) + insert(TraceSessionEvent, session_events)
+
+  @doc """
+  Keeps every session row and, in order, the trace rows that fit with them in `room` bytes as
+  `insert_prepared/1` counts them. Returns the chunks and how many trace rows it cut.
+  """
+  @spec fit([prepared()], integer()) :: {[prepared()], non_neg_integer()}
+  def fit(chunks, room) do
+    room = room - Enum.sum(for chunk <- chunks, row <- chunk.session, do: row_bytes(row))
+
+    {chunks, {_room, cut}} =
+      Enum.map_reduce(chunks, {room, 0}, fn chunk, acc ->
+        {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row/2)
+        {%{chunk | trace: rows}, acc}
+      end)
+
+    {chunks, cut}
+  end
+
+  # Once a row is cut, so is every later one, so the saved traces stay a prefix of the run.
+  defp fit_row(row, {room, cut}) do
+    bytes = row_bytes(row)
+    if cut == 0 and bytes <= room, do: {[row], {room - bytes, 0}}, else: {[], {room, cut + 1}}
+  end
+
+  @doc """
+  Lowers the saved `:stopped` entry at `seq` to count only its run's saved traces, and the rest
+  as dropped, as the Writer can cut traces the Tracer already counted for the run.
+  """
+  @spec settle_stopped(integer(), non_neg_integer()) :: :ok
+  def settle_stopped(session_id, seq) do
+    saved = TraceEntryQueries.run_traces(session_id, seq)
+
+    # Only lowers: a `:started` entry lost to a failed write widens the run to the one before.
+    from(e in TraceSessionEvent,
+      where: e.session_id == ^session_id and e.seq == ^seq and e.traces > ^saved,
+      update: [set: [traces: ^saved, dropped: e.dropped + e.traces - ^saved]]
+    )
+    |> Repo.update_all([])
+
+    :ok
+  end
 
   defp insert(_schema, []), do: 0
 

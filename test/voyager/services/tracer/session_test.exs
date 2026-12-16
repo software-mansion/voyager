@@ -33,18 +33,25 @@ defmodule Voyager.Services.Tracer.SessionTest do
 
     test "a save moves its term bytes from the queue to the total, refines the ratio and resamples" do
       assert %Session{bytes: 400, queued: 20, ratio: {300, 60}, sample: nil} =
-               Session.saved(session(bytes: 100, queued: 80, sample: {{1, 1}, 0}), 400, 60)
+               Session.saved(session(bytes: 100, queued: 80, sample: {{1, 1}, 0}), 400, 60, 0)
     end
 
     test "a save of more than the queue holds, sent before a reload, empties it and keeps the ratio" do
-      assert %Session{queued: 0, ratio: nil} = Session.saved(session(queued: 10), 400, 20)
+      assert %Session{queued: 0, ratio: nil} = Session.saved(session(queued: 10), 400, 20, 0)
     end
 
     test "a save of control entries only keeps the ratio" do
       assert %Session{bytes: 4_096, ratio: {10, 5}} =
-               Session.saved(session(ratio: {10, 5}), 4_096, 0)
+               Session.saved(session(ratio: {10, 5}), 4_096, 0, 0)
 
-      assert %Session{ratio: nil} = Session.saved(session(), 4_096, 0)
+      assert %Session{ratio: nil} = Session.saved(session(), 4_096, 0, 0)
+    end
+
+    test "a save that cut traces counts them as dropped and keeps the ratio" do
+      session = session(traces: 5, dropped: 1, queued: 80, ratio: {10, 5})
+
+      assert %Session{traces: 3, dropped: 3, queued: 20, ratio: {10, 5}} =
+               Session.saved(session, 400, 60, 2)
     end
   end
 

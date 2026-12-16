@@ -124,15 +124,17 @@ defmodule Voyager.Services.Tracer.Session do
 
   @doc """
   The session after the Writer saved traces of `size` term bytes from its queue, `bytes` being its
-  new total. A save of control entries only, or one sent before a reload emptied the queue, leaves
-  the ratio as it was.
+  new total, and cut `cut` of them, which count as dropped. A save of control entries only, one
+  that cut traces, or one sent before a reload emptied the queue, leaves the ratio as it was.
   """
-  @spec saved(t(), non_neg_integer(), non_neg_integer()) :: t()
-  def saved(%__MODULE__{} = session, bytes, size) do
+  @spec saved(t(), non_neg_integer(), non_neg_integer(), non_neg_integer()) :: t()
+  def saved(%__MODULE__{} = session, bytes, size, cut) do
     {stored, seen} = session.ratio || {0, 0}
-    refine? = size > 0 and size <= session.queued
+    refine? = size > 0 and size <= session.queued and cut == 0
     ratio = if refine?, do: {stored + bytes - session.bytes, seen + size}, else: session.ratio
-    %{session | bytes: bytes, queued: max(session.queued - size, 0), ratio: ratio, sample: nil}
+
+    session = %{session | bytes: bytes, queued: max(session.queued - size, 0), ratio: ratio}
+    %{session | sample: nil, traces: session.traces - cut, dropped: session.dropped + cut}
   end
 
   @spec stopped(t(), Tracer.stop_reason(), non_neg_integer()) :: t()
