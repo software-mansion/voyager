@@ -165,12 +165,12 @@ pub fn run() {
 
                 std::fs::create_dir_all(&log_dir).expect("failed to create app log directory");
 
-                let mut command = elixir_command(&rel_dir, &data_dir, &log_dir, port);
+                let (mut command, log) = elixir_command(&rel_dir, &data_dir, &log_dir, port);
                 command.env("ELIXIRKIT_PUBSUB", pubsub.url());
                 let status = command.status().expect("failed to start Elixir");
 
                 if !status.success() && app_handle.try_state::<ServerPort>().is_none() {
-                    show_start_failure(&app_handle, &log_dir.join(LOG_FILE));
+                    show_start_failure(&app_handle, log.as_deref());
                 }
 
                 app_handle.exit(status.code().unwrap_or(1));
@@ -368,19 +368,21 @@ fn create_window(app_handle: &tauri::AppHandle, port: u16, path: &str) {
     }
 }
 
-fn show_start_failure(app_handle: &tauri::AppHandle, log: &std::path::Path) {
+fn show_start_failure(app_handle: &tauri::AppHandle, log: Option<&std::path::Path>) {
     let dialog = app_handle
         .dialog()
         .message("Voyager stopped before its window opened.")
         .title("Voyager couldn't start")
         .kind(MessageDialogKind::Error);
 
-    // Debug builds print to the terminal and write no log.
-    if cfg!(debug_assertions) {
+    let Some(log) = log else {
         dialog
             .buttons(MessageDialogButtons::OkCustom("Quit".into()))
             .blocking_show();
-    } else if dialog
+        return;
+    };
+
+    if dialog
         .buttons(MessageDialogButtons::OkCancelCustom(
             "Show Log".into(),
             "Quit".into(),
@@ -427,13 +429,13 @@ fn elixir_command(
     data_dir: &std::path::Path,
     log_dir: &std::path::Path,
     port: u16,
-) -> std::process::Command {
+) -> (std::process::Command, Option<std::path::PathBuf>) {
     if cfg!(debug_assertions) {
         let mut command = elixirkit::mix("phx.server", &[]);
         command.current_dir("../../../");
         command.env("PORT", port.to_string());
         set_telemetry_env_dev(&mut command);
-        command
+        (command, None)
     } else {
         let mut command = elixirkit::release(rel_dir, "voyager");
         command.env("PHX_SERVER", "true");
@@ -444,18 +446,21 @@ fn elixir_command(
         command.env("ERL_CRASH_DUMP", log_dir.join("erl_crash.dump"));
         // A launch from Finder drops stdout, so the release writes it where "Show Log" finds it.
         // Unlink first: a BEAM left from an earlier launch still writes at its offset in the old file.
-        let _ = std::fs::remove_file(log_dir.join(LOG_FILE));
-        if let Ok(log) = std::fs::OpenOptions::new()
+        let log = log_dir.join(LOG_FILE);
+        let _ = std::fs::remove_file(&log);
+        let mut written_log = None;
+        if let Ok(file) = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(log_dir.join(LOG_FILE))
-            && let Ok(stderr) = log.try_clone()
+            .open(&log)
+            && let Ok(stderr) = file.try_clone()
         {
-            command.stdout(log).stderr(stderr);
+            command.stdout(file).stderr(stderr);
+            written_log = Some(log);
         }
         set_telemetry_env_prod(&mut command);
-        command
+        (command, written_log)
     }
 }
 
