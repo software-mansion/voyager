@@ -674,7 +674,7 @@ defmodule Voyager.Services.Tracer do
         %{session: %{tracer: tracer, status: :running} = session, run: run} = state
       ) do
     sizes = if session.save, do: Enum.map(events, &:erlang.external_size/1), else: []
-    fitting = fit_storage(session, events, sizes)
+    {fitting, session} = fit_storage(session, events, sizes)
     keep = if overloaded?(session), do: 0, else: fitting
     {kept, shed} = Enum.split(events, keep)
 
@@ -702,6 +702,10 @@ defmodule Voyager.Services.Tracer do
       ) do
     {:noreply, end_run(state, down_reason(reason), session.dropped), :hibernate}
   end
+
+  # The run's end usually finds this :DOWN already queued, so gen_server skipped hibernating then.
+  def handle_info({:DOWN, _ref, :process, pid, _reason}, %{session: %{tracer: pid}} = state),
+    do: {:noreply, state, :hibernate}
 
   def handle_info({:trace_written, id, bytes, size}, %{session: %{id: id} = session} = state) do
     session = Session.saved(session, bytes, size)
@@ -994,14 +998,19 @@ defmodule Voyager.Services.Tracer do
   defp down_reason(:noconnection), do: :node_down
   defp down_reason(reason), do: {:tracer_down, reason}
 
-  # Batches are dropped here too, so a flood cannot grow this process' mailbox either.
   # The Writer saves what it has queued, so the limit counts the queue too, at the stored-to-term
-  # ratio of the saved traces or of the batch's first event, whichever is higher.
-  defp fit_storage(%Session{save: true} = session, [event | _], [size | _] = sizes),
-    do: Session.fitting(session, sizes, {TraceEntryActions.trace_bytes(event), size})
+  # ratio of the saved traces or of a batch's first or last event, whichever is higher.
+  defp fit_storage(%Session{save: true} = session, [first | rest], [size | more] = sizes) do
+    Session.fitting(session, sizes, fn ->
+      [{first, size} | Enum.zip(Enum.take(rest, -1), Enum.take(more, -1))]
+      |> Enum.map(fn {event, seen} -> {TraceEntryActions.trace_bytes(event), seen} end)
+      |> Enum.max_by(fn {stored, seen} -> stored / seen end)
+    end)
+  end
 
-  defp fit_storage(_session, events, _sizes), do: length(events)
+  defp fit_storage(session, events, _sizes), do: {length(events), session}
 
+  # Batches are dropped here too, so a flood cannot grow this process' mailbox either.
   defp overloaded?(session) do
     {:message_queue_len, len} = Process.info(self(), :message_queue_len)
     len > @max_mailbox or (session.save and Writer.overloaded?())

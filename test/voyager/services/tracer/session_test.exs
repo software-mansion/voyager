@@ -13,13 +13,27 @@ defmodule Voyager.Services.Tracer.SessionTest do
     test "counts the events that fit what the saved bytes and the queue leave, at the higher ratio" do
       session = session(storage_limit: 1_000, bytes: 400, queued: 50, ratio: {20, 10})
 
-      assert Session.fitting(session, [100, 100, 100], {1, 1}) == 2
-      assert Session.fitting(session, [100, 100, 100], {3, 1}) == 1
+      assert {2, %Session{sample: {1, 1}}} =
+               Session.fitting(session, [100, 100, 100], fn -> {1, 1} end)
+
+      assert {1, _session} = Session.fitting(session, [100, 100, 100], fn -> {3, 1} end)
+      assert {2, _session} = Session.fitting(session, [100, 150, 100], fn -> {1, 1} end)
     end
 
-    test "a save moves its term bytes from the queue to the total and refines the ratio" do
-      assert %Session{bytes: 400, queued: 20, ratio: {300, 60}} =
-               Session.saved(session(bytes: 100, queued: 80), 400, 60)
+    test "reuses the sample until the traces queued since price at 1/32 of the limit" do
+      session = session(storage_limit: 3_200, queued: 199, sample: {1, 1}, sampled_at: 100)
+      assert {_fitting, %{sample: {1, 1}}} = Session.fitting(session, [1], fn -> {2, 1} end)
+      resampled = Session.fitting(%{session | queued: 200}, [1], fn -> {2, 1} end)
+      assert {_fitting, %{sample: {2, 1}, sampled_at: 200}} = resampled
+    end
+
+    test "a save moves its term bytes from the queue to the total, refines the ratio and resamples" do
+      assert %Session{bytes: 400, queued: 20, ratio: {300, 60}, sample: nil} =
+               Session.saved(session(bytes: 100, queued: 80, sample: {1, 1}), 400, 60)
+    end
+
+    test "a save of more than the queue holds, sent before a reload, empties it and keeps the ratio" do
+      assert %Session{queued: 0, ratio: nil} = Session.saved(session(queued: 10), 400, 20)
     end
 
     test "a save of control entries only keeps the ratio" do

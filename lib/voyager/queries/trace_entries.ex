@@ -20,9 +20,8 @@ defmodule Voyager.Queries.TraceEntries do
   @doc "The bytes of the database's pages in use, free-list pages excluded."
   @spec used_bytes() :: non_neg_integer()
   def used_bytes do
-    [[page_size]] = Repo.query!("PRAGMA page_size").rows
-    [[pages]] = Repo.query!("PRAGMA page_count").rows
-    [[free]] = Repo.query!("PRAGMA freelist_count").rows
+    sql = "SELECT * FROM pragma_page_size(), pragma_page_count(), pragma_freelist_count()"
+    [[page_size, pages, free]] = Repo.query!(sql).rows
     (pages - free) * page_size
   end
 

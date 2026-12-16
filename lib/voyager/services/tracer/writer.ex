@@ -39,8 +39,10 @@ defmodule Voyager.Services.Tracer.Writer do
   traces, which the Writer reports back once they are saved.
   """
   @spec append(Session.t(), [Entry.t()], non_neg_integer()) :: :ok
-  def append(session, entries, size \\ 0) do
-    :counters.add(:persistent_term.get(@pending_key), 1, length(entries))
+  def append(session, entries, size) do
+    counter = :persistent_term.get(@pending_key)
+    :counters.add(counter, 1, length(entries))
+    :counters.add(counter, 2, size)
     GenServer.cast(__MODULE__, {:append, session, entries, size})
   end
 
@@ -49,8 +51,8 @@ defmodule Voyager.Services.Tracer.Writer do
   def flush(timeout \\ 5_000), do: GenServer.call(__MODULE__, :flush, timeout)
 
   @doc """
-  True while too many entries wait to be saved, or the Writer holds too much memory, so the caller
-  sheds instead of queueing more.
+  True while too many entries wait to be saved, or the Writer holds too much memory with the appends
+  it has not received yet, so the caller sheds instead of queueing more.
   """
   @spec overloaded?() :: boolean()
   def overloaded? do
@@ -60,13 +62,14 @@ defmodule Voyager.Services.Tracer.Writer do
 
       counter ->
         :counters.get(counter, 1) > @max_pending or
-          memory(Process.whereis(__MODULE__)) > @max_memory
+          memory(Process.whereis(__MODULE__)) + :counters.get(counter, 2) > @max_memory
     end
   end
 
-  # `:memory` leaves out refc binaries, which traced strings and binaries mostly are.
-  defp memory(pid) when is_pid(pid) do
-    case Process.info(pid, [:memory, :binary]) do
+  # `:memory` leaves out refc binaries, which traced strings and binaries mostly are, and messages
+  # not yet received while the Writer waits on its encoders or the database.
+  defp memory(pid) do
+    case pid && Process.info(pid, [:memory, :binary]) do
       [memory: heap, binary: binaries] ->
         heap + Enum.sum(for {_id, size, _refs} <- binaries, do: size)
 
@@ -75,11 +78,9 @@ defmodule Voyager.Services.Tracer.Writer do
     end
   end
 
-  defp memory(nil), do: 0
-
   @impl true
   def init(nil) do
-    counter = :counters.new(1, [:atomics])
+    counter = :counters.new(2, [:atomics])
     :persistent_term.put(@pending_key, counter)
     Process.flag(:trap_exit, true)
     {:ok, %__MODULE__{counter: counter}}
@@ -93,6 +94,8 @@ defmodule Voyager.Services.Tracer.Writer do
 
   @impl true
   def handle_cast({:append, session, entries, size}, state) do
+    :counters.sub(state.counter, 2, size)
+
     state =
       if state.session && state.session.id != session.id, do: flush_pending(state), else: state
 

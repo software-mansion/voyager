@@ -194,21 +194,22 @@ defmodule Voyager.Services.TracerTest do
     Writer.flush()
     _ = :sys.get_state(Tracer)
     %{bytes: configured} = Tracer.active()
-    others = Tracer.storage_limit_mb() * 1_000_000 - configured - 1
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: 1}
+    room = div(TraceEntryActions.trace_bytes(event) * 3, 2)
+    others = Tracer.storage_limit_mb() * 1_000_000 - configured - room
     Repo.insert!(%TraceSession{origin: :ui, status: :stopped, bytes: others})
 
-    assert {:ok, _session} = Tracer.start(:ui)
-
-    Date.leap_year?(~D[2024-01-01])
-
-    assert_receive {:session_entries, _session,
-                    [%{kind: :dropped, count: 1}, %{kind: :stopped, reason: :storage_limit}]},
-                   1_000
-
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, List.duplicate(event, 3), 0})
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _}, 1_000
     Writer.flush()
     _ = :sys.get_state(Tracer)
 
-    assert %{status: :stopped, stop_reason: :storage_limit, traces: 0, dropped: 1, bytes: full} =
+    # Only the kept event's term bytes were queued, and its save freed them.
+    assert %{queued: 0, ratio: {_stored, seen}} = Tracer.active()
+    assert seen == :erlang.external_size(event)
+
+    assert %{status: :stopped, stop_reason: :storage_limit, traces: 1, dropped: 2, bytes: full} =
              TraceSessionQueries.get(id)
 
     assert {:error, :storage_limit} = Tracer.start(:ui)
@@ -262,7 +263,7 @@ defmodule Voyager.Services.TracerTest do
       mfa: {Date, :leap_year?, 1}
     }
 
-    Writer.append(previous, [entry])
+    Writer.append(previous, [entry], 0)
     assert {:ok, %{id: id, storage_limit: 1_000_000}} = Tracer.create(:mcp, save: true)
 
     :sys.resume(Writer)
@@ -1248,7 +1249,7 @@ defmodule Voyager.Services.TracerTest do
       mfa: {Date, :leap_year?, 1}
     }
 
-    Writer.append(session, [entry])
+    Writer.append(session, [entry], 0)
     old = Process.whereis(Writer)
     GenServer.stop(old)
     assert Repo.aggregate(TraceEvent, :count) == 1
@@ -1404,7 +1405,7 @@ defmodule Voyager.Services.TracerTest do
       mfa: {Date, :leap_year?, 1}
     }
 
-    Writer.append(saved, for(seq <- 0..10_000, do: %{entry | seq: seq}))
+    Writer.append(saved, for(seq <- 0..10_000, do: %{entry | seq: seq}), 0)
     assert Writer.overloaded?()
 
     assert {:ok, _session} = Tracer.create(:ui)
@@ -1473,7 +1474,7 @@ defmodule Voyager.Services.TracerTest do
         }
       end
 
-    Writer.append(session, entries)
+    Writer.append(session, entries, 0)
     _ = :sys.get_state(Writer)
     assert Repo.aggregate(TraceEvent, :count) == 2_000
   end
@@ -1529,7 +1530,7 @@ defmodule Voyager.Services.TracerTest do
         }
       end
 
-    Writer.append(session, entries)
+    Writer.append(session, entries, 0)
     Writer.flush()
     # The session row's own update can take a page after the Writer measures.
     assert_in_delta TraceSessionQueries.get(id).bytes,
@@ -1558,7 +1559,37 @@ defmodule Voyager.Services.TracerTest do
     assert held - live < 1_000_000
   end
 
-  test "the writer counts a backlog of few but large entries as overloaded" do
+  test "hibernates the writer after a first save and the tracer when a run ends" do
+    assert {:ok, _session} = Tracer.create(:ui, save: true)
+    writer = trace_hibernation(Writer)
+    tracer = trace_hibernation(Tracer)
+    assert {:ok, _session} = configure(%{max_events: 1})
+    assert_receive {:trace, ^writer, :call, {:gen_server, :loop_hibernate, _args}}, 1_000
+
+    assert {:ok, _session} = Tracer.start(:ui)
+    Date.leap_year?(~D[2024-01-01])
+    assert_receive {:trace, ^tracer, :call, {:gen_server, :loop_hibernate, _args}}, 1_000
+  end
+
+  # A process woken by mail already waiting leaves no other trace of hibernating than this call.
+  # Its trace flags go when this test's process exits, so only the pattern is undone.
+  defp trace_hibernation(name) do
+    pid = Process.whereis(name)
+    :erlang.trace_pattern({:gen_server, :loop_hibernate, 4}, true, [:local])
+    on_exit(fn -> :erlang.trace_pattern({:gen_server, :loop_hibernate, 4}, false, [:local]) end)
+    :erlang.trace(pid, true, [:call])
+    pid
+  end
+
+  test "counts the pages in use without the free list" do
+    Repo.query!("CREATE TABLE scratch_blobs (data BLOB)")
+    Repo.query!("INSERT INTO scratch_blobs VALUES (zeroblob(100000))")
+    held = TraceEntryQueries.used_bytes()
+    Repo.query!("DELETE FROM scratch_blobs")
+    assert TraceEntryQueries.used_bytes() < held
+  end
+
+  test "the writer counts a backlog of few but large entries as overloaded, received or not" do
     on_exit(fn ->
       :sys.resume(Writer)
       Writer.flush(:infinity)
@@ -1578,11 +1609,17 @@ defmodule Voyager.Services.TracerTest do
       args: [:binary.copy("x", 1_000_000)]
     }
 
-    Writer.append(session, [entry])
+    Writer.append(session, [entry], 0)
     refute Writer.overloaded?()
+    Writer.append(session, [%{entry | seq: 1}], 96_000_000)
+    assert Writer.overloaded?()
+    :sys.resume(Writer)
+    Writer.flush()
+    refute Writer.overloaded?()
+    :sys.suspend(Writer)
 
-    for seq <- 1..100,
-        do: Writer.append(session, [%{entry | seq: seq, args: [:binary.copy("x", 1_000_000)]}])
+    for seq <- 2..101,
+        do: Writer.append(session, [%{entry | seq: seq, args: [:binary.copy("x", 1_000_000)]}], 0)
 
     assert Writer.overloaded?()
   end

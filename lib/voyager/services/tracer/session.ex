@@ -11,6 +11,8 @@ defmodule Voyager.Services.Tracer.Session do
   - `queued` is the term size of the traces the Writer holds unsaved, and `ratio` the stored
     bytes and term bytes of those it saved, `nil` before the first, so `fitting/3` counts the
     queue as stored bytes too
+  - `sample` is a sampled event's stored and term bytes, which `fitting/3` reuses until a save or
+    until the traces queued since `sampled_at`, the queue then, price at 1/32 of `storage_limit`
   """
 
   alias Voyager.Schemas.TraceSession
@@ -39,6 +41,8 @@ defmodule Voyager.Services.Tracer.Session do
     bytes: 0,
     queued: 0,
     ratio: nil,
+    sample: nil,
+    sampled_at: 0,
     storage_limit: 0,
     seq: 0
   ]
@@ -60,6 +64,8 @@ defmodule Voyager.Services.Tracer.Session do
           bytes: non_neg_integer(),
           queued: non_neg_integer(),
           ratio: {non_neg_integer(), pos_integer()} | nil,
+          sample: {non_neg_integer(), pos_integer()} | nil,
+          sampled_at: non_neg_integer(),
           storage_limit: non_neg_integer(),
           seq: non_neg_integer(),
           started_at: DateTime.t() | nil,
@@ -86,30 +92,46 @@ defmodule Voyager.Services.Tracer.Session do
   @doc """
   How many of a batch's events, given their `:erlang.external_size/1` in order, fit what
   `storage_limit` leaves once the saved bytes and the queue are counted, at the higher of `ratio`
-  and `sample`, one event's stored and term bytes.
+  and `sample`, with the session. `sampler` returns a batch event's stored and term bytes, and is
+  called only when `sample` is stale, as it renders the event.
   """
-  @spec fitting(t(), [non_neg_integer()], {non_neg_integer(), pos_integer()}) ::
-          non_neg_integer()
-  def fitting(%__MODULE__{} = session, sizes, sample) do
-    ratio = session.ratio || sample
-    {stored, seen} = Enum.max_by([ratio, sample], fn {stored, seen} -> stored / seen end)
+  @spec fitting(t(), [non_neg_integer()], (-> {non_neg_integer(), pos_integer()})) ::
+          {non_neg_integer(), t()}
+  def fitting(%__MODULE__{} = session, sizes, sampler) do
+    session =
+      if stale_sample?(session),
+        do: %{session | sample: sampler.(), sampled_at: session.queued},
+        else: session
+
+    ratio = session.ratio || session.sample
+    {stored, seen} = Enum.max_by([ratio, session.sample], fn {stored, seen} -> stored / seen end)
     room = session.storage_limit - session.bytes - div(session.queued * stored, seen)
 
-    sizes
-    |> Enum.scan(&+/2)
-    |> Enum.take_while(&(div(&1 * stored, seen) <= room))
-    |> length()
+    fitting =
+      sizes
+      |> Enum.scan(&+/2)
+      |> Enum.take_while(&(div(&1 * stored, seen) <= room))
+      |> length()
+
+    {fitting, session}
   end
+
+  defp stale_sample?(%{sample: {stored, seen}} = session),
+    do: (session.queued - session.sampled_at) * stored >= seen * div(session.storage_limit, 32)
+
+  defp stale_sample?(_session), do: true
 
   @doc """
   The session after the Writer saved traces of `size` term bytes from its queue, `bytes` being its
-  new total. A save of control entries only, with no term bytes, leaves the ratio as it was.
+  new total. A save of control entries only, or one sent before a reload emptied the queue, leaves
+  the ratio as it was.
   """
   @spec saved(t(), non_neg_integer(), non_neg_integer()) :: t()
   def saved(%__MODULE__{} = session, bytes, size) do
     {stored, seen} = session.ratio || {0, 0}
-    ratio = if size > 0, do: {stored + bytes - session.bytes, seen + size}, else: session.ratio
-    %{session | bytes: bytes, queued: max(session.queued - size, 0), ratio: ratio}
+    refine? = size > 0 and size <= session.queued
+    ratio = if refine?, do: {stored + bytes - session.bytes, seen + size}, else: session.ratio
+    %{session | bytes: bytes, queued: max(session.queued - size, 0), ratio: ratio, sample: nil}
   end
 
   @spec stopped(t(), Tracer.stop_reason(), non_neg_integer()) :: t()
