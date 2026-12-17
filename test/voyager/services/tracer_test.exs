@@ -243,6 +243,62 @@ defmodule Voyager.Services.TracerTest do
 
     assert %{traces: 2, dropped: 3} = TraceSessionQueries.get(id)
     assert [%{traces: 2, dropped: 3}] = stopped_rows(id)
+    assert {:ok, %{runs: [%{traces: 2, dropped: 3}]}} = Tracer.overview(id)
+  end
+
+  test "counts traces the writer cut from an ended run against that run, not the next one" do
+    {id, batch} = overpriced_batch()
+    :ok = :sys.suspend(Writer)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, batch, 0})
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _}, 1_000
+    assert {:ok, _session} = Tracer.start(:ui)
+    :ok = :sys.resume(Writer)
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _}, 1_000
+    Writer.flush()
+
+    assert %{traces: 2, dropped: 3} = TraceSessionQueries.get(id)
+    assert [%{traces: 0, dropped: 0}, %{traces: 2, dropped: 3}] = stopped_rows(id)
+  end
+
+  test "counts traces the writer cut from a run before the last one against that run" do
+    {_id, batch} = overpriced_batch()
+    :ok = :sys.suspend(Writer)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, batch, 0})
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped}, _}, 1_000
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, [hd(batch)], 0})
+    assert :ok = Tracer.stop(:ui)
+    assert_receive {:session_entries, %{status: :stopped, traces: 6}, _}, 1_000
+    :ok = :sys.resume(Writer)
+    Writer.flush()
+
+    assert %{traces: 3, dropped: 3, run_traces_before: 2} = Tracer.active()
+  end
+
+  test "leaves the counts alone for a cut sent before a reload emptied the queue" do
+    assert {:ok, %{id: id}} = Tracer.create(:mcp, save: true)
+    assert {:ok, _session} = configure()
+    assert {:ok, _session} = Tracer.start(:ui)
+    %{bytes: bytes} = Tracer.active()
+    send(Tracer, {:trace_written, id, bytes, 100, [1, 2]})
+    assert %{status: :running, traces: 0, dropped: 0, run_traces_before: 0} = Tracer.active()
+  end
+
+  test "fits what it saves to the storage limit when it saves" do
+    {id, batch} = overpriced_batch()
+    :ok = :sys.suspend(Writer)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, batch, 0})
+    assert :ok = Tracer.put_storage_limit_mb(Tracer.storage_limit_mb() + 1)
+    _ = :sys.get_state(Tracer)
+    :ok = :sys.resume(Writer)
+    Writer.flush()
+
+    assert %{traces: 5, dropped: 0} = TraceSessionQueries.get(id)
   end
 
   # The first and last events price the batch, and store far fewer bytes per term byte than the rest.

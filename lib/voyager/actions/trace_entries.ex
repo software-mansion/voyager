@@ -51,25 +51,31 @@ defmodule Voyager.Actions.TraceEntries do
 
   @doc """
   Keeps every session row and, in order, the trace rows that fit with them in `room` bytes as
-  `insert_prepared/1` counts them. Returns the chunks and how many trace rows it cut.
+  `insert_prepared/1` counts them. Returns the chunks and the seqs of the trace rows it cut.
   """
-  @spec fit([prepared()], integer()) :: {[prepared()], non_neg_integer()}
+  @spec fit([prepared()], integer()) :: {[prepared()], [non_neg_integer()]}
   def fit(chunks, room) do
-    room = room - Enum.sum(for chunk <- chunks, row <- chunk.session, do: row_bytes(row))
+    session_rows = for chunk <- chunks, row <- chunk.session, do: row
+    room = room - Enum.sum_by(session_rows, &row_bytes/1)
+    starts = for %{kind: :started, seq: seq} <- session_rows, do: seq
 
     {chunks, {_room, cut}} =
-      Enum.map_reduce(chunks, {room, 0}, fn chunk, acc ->
-        {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row/2)
+      Enum.map_reduce(chunks, {room, []}, fn chunk, acc ->
+        {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row(&1, &2, starts))
         {%{chunk | trace: rows}, acc}
       end)
 
     {chunks, cut}
   end
 
-  # Once a row is cut, so is every later one, so the saved traces stay a prefix of the run.
-  defp fit_row(row, {room, cut}) do
+  # Once a row is cut, so is every later one until a run starts, so a run's saved traces stay a prefix.
+  defp fit_row(row, {room, cut}, starts) do
     bytes = row_bytes(row)
-    if cut == 0 and bytes <= room, do: {[row], {room - bytes, 0}}, else: {[], {room, cut + 1}}
+    open? = cut == [] or Enum.any?(starts, &(&1 > hd(cut) and &1 < row.seq))
+
+    if open? and bytes <= room,
+      do: {[row], {room - bytes, cut}},
+      else: {[], {room, [row.seq | cut]}}
   end
 
   @doc """

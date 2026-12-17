@@ -6,7 +6,8 @@ defmodule Voyager.Services.Tracer.Session do
     so the two never collide
   - `seq` numbers the next log entry
   - `started_at` is the first run's start and `stopped_at` the last run's end
-  - `run_started_at` is the last run's start and `run_traces_before` the traces of the runs before it
+  - `run_started_at` is the last run's start, `run_started_seq` its `:started` entry's seq and
+    `run_traces_before` the traces of the runs before it
   - `bytes` estimates the saved rows' size, and a run stops once it passes `storage_limit`
   - `queued` is the term size of the traces the Writer holds unsaved, and `ratio` the stored
     bytes and term bytes of those it saved, `nil` before the first, so `fitting/3` counts the
@@ -37,6 +38,7 @@ defmodule Voyager.Services.Tracer.Session do
     status: :idle,
     traces: 0,
     run_traces_before: 0,
+    run_started_seq: 0,
     dropped: 0,
     runs: 0,
     bytes: 0,
@@ -59,6 +61,7 @@ defmodule Voyager.Services.Tracer.Session do
           stop_reason: Tracer.stop_reason() | nil,
           traces: non_neg_integer(),
           run_traces_before: non_neg_integer(),
+          run_started_seq: non_neg_integer(),
           dropped: non_neg_integer(),
           runs: non_neg_integer(),
           bytes: non_neg_integer(),
@@ -83,6 +86,7 @@ defmodule Voyager.Services.Tracer.Session do
         stopped_at: nil,
         run_started_at: DateTime.utc_now(),
         run_traces_before: session.traces,
+        run_started_seq: session.seq,
         runs: session.runs + 1,
         storage_limit: storage_limit,
         sample: nil

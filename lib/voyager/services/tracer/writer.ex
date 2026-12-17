@@ -4,8 +4,8 @@ defmodule Voyager.Services.Tracer.Writer do
   database writes never run in the Tracer's mailbox. Appends are coalesced into one
   transaction per flush interval, which saves only the traces that fit the session's
   `storage_limit`. After each flush the Tracer gets `{:trace_written, session_id, bytes, size,
-  cut}`, with the session's new total, the `append/3` size of the entries flushed and how many
-  traces it cut, or `{:trace_write_failed, session_id, size}` with the size of the entries it
+  cut}`, with the session's new total, the `append/3` size of the entries flushed and the seqs of
+  the traces it cut, or `{:trace_write_failed, session_id, size}` with the size of the entries it
   dropped.
   """
 
@@ -174,7 +174,10 @@ defmodule Voyager.Services.Tracer.Writer do
       fn ->
         used = TraceEntryQueries.used_bytes()
         row = TraceSessionQueries.get(session.id)
-        {prepared, cut} = TraceEntryActions.fit(prepared, session.storage_limit - row.bytes)
+
+        {prepared, cut} =
+          TraceEntryActions.fit(prepared, Tracer.storage_limit(session.id) - row.bytes)
+
         more_estimated = prepared |> Enum.map(&TraceEntryActions.insert_prepared/1) |> Enum.sum()
         more_measured = TraceEntryQueries.used_bytes() - used
 

@@ -9,7 +9,7 @@ defmodule Voyager.Services.Tracer.SessionTest do
     struct!(%Session{id: 1, origin: :ui, created_at: ~U[2026-01-01 00:00:00Z]}, fields)
   end
 
-  describe "fitting/3 and saved/3" do
+  describe "fitting/3 and saved/4" do
     test "counts the events that fit what the saved bytes and the queue leave, at the higher ratio" do
       session = session(storage_limit: 1_000, bytes: 400, queued: 50, ratio: {20, 10})
 
@@ -27,8 +27,9 @@ defmodule Voyager.Services.Tracer.SessionTest do
       assert {_fitting, %{sample: {{2, 1}, 200}}} = resampled
     end
 
-    test "a new run resamples" do
-      assert %Session{sample: nil} = Session.running(session(sample: {{1, 1}, 0}), self(), 0)
+    test "a new run resamples and starts at the next seq" do
+      assert %Session{sample: nil, run_started_seq: 7} =
+               Session.running(session(sample: {{1, 1}, 0}, seq: 7), self(), 0)
     end
 
     test "a save moves its term bytes from the queue to the total, refines the ratio and resamples" do

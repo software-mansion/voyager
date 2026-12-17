@@ -708,12 +708,11 @@ defmodule Voyager.Services.Tracer do
     do: {:noreply, state, :hibernate}
 
   def handle_info({:trace_written, id, bytes, size, cut}, %{session: %{id: id} = session} = state) do
-    session = Session.saved(session, bytes, size, cut)
+    # A save sent before a reload emptied the queue cut traces the reloaded row already counts.
+    cut = if size > session.queued, do: [], else: cut
+    session = Session.saved(session, bytes, size, length(cut))
     broadcast_entries(session, [])
-    # Run.absorb recounts the session's drops from the run's, which would undo the cut's.
-    run = state.run && %{state.run | shed: state.run.shed + cut}
-    state = %{state | session: session, run: run}
-    {:noreply, if(cut > 0, do: request_stop(state, :storage_limit), else: stop_over_limit(state))}
+    {:noreply, charge_cut(%{state | session: session}, cut)}
   end
 
   def handle_info({:trace_written, other, _bytes, _size, _cut}, state) do
@@ -874,8 +873,8 @@ defmodule Voyager.Services.Tracer do
          last_run_summary: last_run_summary,
          live: live
        }) do
-    # The Writer may still hold this activation's newest controls; the log keeps them all.
-    controls = Enum.uniq_by(kept_controls ++ TraceEntryQueries.controls(id), & &1.seq)
+    # Saved controls win, as the Writer lowers a stopped entry after a cut; the log keeps the rest.
+    controls = Enum.uniq_by(TraceEntryQueries.controls(id) ++ kept_controls, & &1.seq)
     {runs, max_ats} = saved_runs(id, controls, session)
 
     %{
@@ -962,6 +961,19 @@ defmodule Voyager.Services.Tracer do
       metadata: %{origin: run.origin, reason: reason}
     )
   end
+
+  # Run.absorb recounts the session's drops from the run's, so the run sheds its own cut traces;
+  # an earlier run's count as dropped before it, and leave its trace count.
+  defp charge_cut(%{session: session, run: run} = state, [_ | _] = cut) do
+    own = Enum.count(cut, &(&1 > session.run_started_seq))
+    earlier = length(cut) - own
+    session = %{session | run_traces_before: session.run_traces_before - earlier}
+    run = run && %{run | shed: run.shed + own, dropped_before: run.dropped_before + earlier}
+    run = run && %{run | dropped_logged: run.dropped_logged + earlier}
+    request_stop(%{state | session: session, run: run}, :storage_limit)
+  end
+
+  defp charge_cut(state, _cut), do: stop_over_limit(state)
 
   defp stop_over_limit(%{session: session} = state) when session.bytes > session.storage_limit,
     do: request_stop(state, :storage_limit)
