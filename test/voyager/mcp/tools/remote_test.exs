@@ -7,6 +7,7 @@ defmodule Voyager.MCP.Tools.RemoteTest do
   alias Voyager.Fakes
   alias Voyager.MCP.Tools.Remote
   alias Voyager.Pid
+  alias Voyager.Services.NodeInfo.RunningApplication
   alias Voyager.Services.NodeInfo.Snapshot
   alias Voyager.Services.RateLimiter
 
@@ -108,6 +109,38 @@ defmodule Voyager.MCP.Tools.RemoteTest do
 
       assert {:ok, _, _} = DateTime.from_iso8601(payload["collected_at"])
       refute Map.has_key?(payload, "__struct__")
+    end
+
+    test "flattens an Ecto schema struct with an unloaded association" do
+      post = %{
+        __struct__: RemoteApp.Post,
+        __meta__: %Ecto.Schema.Metadata{state: :loaded, source: "posts"},
+        title: "Hello",
+        user: %Ecto.Association.NotLoaded{__field__: :user, __owner__: RemoteApp.Post}
+      }
+
+      assert %{
+               "__struct__" => "RemoteApp.Post",
+               "title" => "Hello",
+               "__meta__" => %{"__struct__" => "Ecto.Schema.Metadata", "source" => "posts"},
+               "user" => %{"__struct__" => "Ecto.Association.NotLoaded", "__field__" => "user"}
+             } = run(fn _node -> {:ok, post} end)
+    end
+
+    test "flattens a struct the remote budget cut" do
+      cut = Map.put(~U[2026-01-01 00:00:00Z], :year, :"$voyager_truncated")
+
+      assert %{"__struct__" => "DateTime", "year" => "$voyager_truncated", "month" => 1} =
+               run(fn _node -> {:ok, cut} end)
+    end
+
+    test "sanitises a struct whose encoder fails on its content" do
+      app = %RunningApplication{name: :app, description: <<255>>, version: "1"}
+
+      assert %{
+               "__struct__" => "Voyager.Services.NodeInfo.RunningApplication",
+               "description" => "<<255>>"
+             } = run(fn _node -> {:ok, app} end)
     end
   end
 

@@ -47,7 +47,7 @@ defmodule Voyager.MCP.Tools.Remote do
   defp jsonable(term) when is_bitstring(term), do: inspect(term)
 
   defp jsonable(%module{} = term) do
-    if JSON.Encoder.impl_for(term) do
+    if encodable?(term) do
       term
     else
       term
@@ -74,6 +74,12 @@ defmodule Voyager.MCP.Tools.Remote do
   end
 
   defp jsonable(term), do: term
+
+  defp encodable?(term) do
+    JSON.Encoder.impl_for(term) != nil and is_binary(JSON.encode!(term))
+  rescue
+    _error -> false
+  end
 
   # An empty list is ascii-printable, and rendering `[]` as `""` would be worse
   # than the integer array this clause exists to avoid.
