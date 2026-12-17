@@ -9,6 +9,53 @@ defmodule Voyager.Services.Tracer.SessionTest do
     struct!(%Session{id: 1, origin: :ui, created_at: ~U[2026-01-01 00:00:00Z]}, fields)
   end
 
+  describe "fitting/3 and saved/4" do
+    test "counts the events that fit what the saved bytes and the queue leave, at the higher ratio" do
+      session = session(storage_limit: 1_000, bytes: 400, queued: 50, ratio: {20, 10})
+
+      assert {2, %Session{sample: {{1, 1}, 50}}} =
+               Session.fitting(session, [100, 100, 100], fn -> {1, 1} end)
+
+      assert {1, _session} = Session.fitting(session, [100, 100, 100], fn -> {3, 1} end)
+      assert {2, _session} = Session.fitting(session, [100, 150, 100], fn -> {1, 1} end)
+    end
+
+    test "reuses the sample until the traces queued since price at 1/32 of the limit" do
+      session = session(storage_limit: 3_200, queued: 199, sample: {{1, 1}, 100})
+      assert {_fitting, ^session} = Session.fitting(session, [1], fn -> {2, 1} end)
+      resampled = Session.fitting(%{session | queued: 200}, [1], fn -> {2, 1} end)
+      assert {_fitting, %{sample: {{2, 1}, 200}}} = resampled
+    end
+
+    test "a new run resamples and starts at the next seq" do
+      assert %Session{sample: nil, run_started_seq: 7} =
+               Session.running(session(sample: {{1, 1}, 0}, seq: 7), self(), 0)
+    end
+
+    test "a save moves its term bytes from the queue to the total, refines the ratio and resamples" do
+      assert %Session{bytes: 400, queued: 20, ratio: {300, 60}, sample: nil} =
+               Session.saved(session(bytes: 100, queued: 80, sample: {{1, 1}, 0}), 400, 60, 0)
+    end
+
+    test "a save of more than the queue holds, sent before a reload, empties it and keeps the ratio" do
+      assert %Session{queued: 0, ratio: nil} = Session.saved(session(queued: 10), 400, 20, 0)
+    end
+
+    test "a save of control entries only keeps the ratio" do
+      assert %Session{bytes: 4_096, ratio: {10, 5}} =
+               Session.saved(session(ratio: {10, 5}), 4_096, 0, 0)
+
+      assert %Session{ratio: nil} = Session.saved(session(), 4_096, 0, 0)
+    end
+
+    test "a save that cut traces counts them as dropped and keeps the ratio" do
+      session = session(traces: 5, dropped: 1, queued: 80, ratio: {10, 5})
+
+      assert %Session{traces: 3, dropped: 3, queued: 20, ratio: {10, 5}} =
+               Session.saved(session, 400, 60, 2)
+    end
+  end
+
   describe "running/3" do
     test "marks the session running with its tracer and limit" do
       tracer = self()
