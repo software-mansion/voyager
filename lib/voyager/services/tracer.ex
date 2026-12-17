@@ -673,9 +673,10 @@ defmodule Voyager.Services.Tracer do
         {:voyager_trace_events, tracer, events, agent_dropped},
         %{session: %{tracer: tracer, status: :running} = session, run: run} = state
       ) do
-    sizes = if session.save, do: Enum.map(events, &:erlang.external_size/1), else: []
+    shed_all? = overloaded?(session)
+    sizes = for event <- events, session.save and not shed_all?, do: :erlang.external_size(event)
     {fitting, session} = fit_storage(session, events, sizes)
-    keep = if overloaded?(session), do: 0, else: fitting
+    keep = if shed_all?, do: 0, else: fitting
     {kept, shed} = Enum.split(events, keep)
 
     # The kept events pair against the drops before them, then shedding the rest resets the pairing.
@@ -710,9 +711,9 @@ defmodule Voyager.Services.Tracer do
   def handle_info({:trace_written, id, bytes, size, cut}, %{session: %{id: id} = session} = state) do
     # A save sent before a reload emptied the queue cut traces the reloaded row already counts.
     cut = if size > session.queued, do: [], else: cut
-    session = Session.saved(session, bytes, size, length(cut))
-    broadcast_entries(session, [])
-    {:noreply, charge_cut(%{state | session: session}, cut)}
+    state = charge_cut(%{state | session: Session.saved(session, bytes, size, length(cut))}, cut)
+    broadcast_entries(state.session, [])
+    {:noreply, state}
   end
 
   def handle_info({:trace_written, other, _bytes, _size, _cut}, state) do

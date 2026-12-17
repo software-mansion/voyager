@@ -51,21 +51,24 @@ defmodule Voyager.Actions.TraceEntries do
 
   @doc """
   Keeps every session row and, in order, the trace rows that fit with them in `room` bytes as
-  `insert_prepared/1` counts them. Returns the chunks and the seqs of the trace rows it cut.
+  `insert_prepared/1` counts them, cutting every trace after `cut_seq` until a run starts.
+  Returns the chunks, the seqs of the trace rows it cut and the `cut_seq` for the next call.
   """
-  @spec fit([prepared()], integer()) :: {[prepared()], [non_neg_integer()]}
-  def fit(chunks, room) do
+  @spec fit([prepared()], integer(), non_neg_integer() | nil) ::
+          {[prepared()], [non_neg_integer()], non_neg_integer() | nil}
+  def fit(chunks, room, cut_seq) do
     session_rows = for chunk <- chunks, row <- chunk.session, do: row
     room = room - Enum.sum_by(session_rows, &row_bytes/1)
     starts = for %{kind: :started, seq: seq} <- session_rows, do: seq
 
     {chunks, {_room, cut}} =
-      Enum.map_reduce(chunks, {room, []}, fn chunk, acc ->
+      Enum.map_reduce(chunks, {room, List.wrap(cut_seq)}, fn chunk, acc ->
         {rows, acc} = Enum.flat_map_reduce(chunk.trace, acc, &fit_row(&1, &2, starts))
         {%{chunk | trace: rows}, acc}
       end)
 
-    {chunks, cut}
+    last = List.first(cut)
+    {chunks, cut -- List.wrap(cut_seq), if(last && Enum.all?(starts, &(&1 < last)), do: last)}
   end
 
   # Once a row is cut, so is every later one until a run starts, so a run's saved traces stay a prefix.

@@ -31,7 +31,7 @@ defmodule Voyager.Services.Tracer.Writer do
   @max_memory 96_000_000
   @pending_key {__MODULE__, :pending}
 
-  defstruct [:counter, :totals, pending: [], count: 0, size: 0, session: nil, timer: nil]
+  defstruct [:counter, :totals, :cut_seq, :session, :timer, pending: [], count: 0, size: 0]
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(_opts), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
@@ -130,30 +130,31 @@ defmodule Voyager.Services.Tracer.Writer do
     entries = pending |> Enum.reverse() |> Enum.concat()
 
     # A session's totals start over at its first entry too, as a rolled-back test session's id comes back.
-    totals =
+    {totals, cut_seq} =
       case {state.totals, entries} do
         {{id, _estimated, _measured} = totals, [%{seq: seq} | _]}
         when id == session.id and seq > 0 ->
-          totals
+          # A reload numbers from the last saved seq, below a cut whose run saved nothing after it.
+          {totals, if(state.cut_seq && seq > state.cut_seq, do: state.cut_seq)}
 
         _new ->
-          {session.id, 0, 0}
+          {{session.id, 0, 0}, nil}
       end
 
-    totals =
-      case guarded(fn -> write(session, entries, totals) end) do
-        {:ok, {bytes, totals, cut}} ->
+    {totals, cut_seq} =
+      case guarded(fn -> write(session, entries, totals, cut_seq) end) do
+        {:ok, {bytes, totals, cut, cut_seq}} ->
           notify({:trace_written, session.id, bytes, state.size, cut})
-          totals
+          {totals, cut_seq}
 
         {:error, reason} ->
           Logger.error("Saving trace session #{session.id} failed: #{inspect(reason)}")
           notify({:trace_write_failed, session.id, state.size})
-          totals
+          {totals, cut_seq}
       end
 
     :counters.sub(state.counter, 1, length(entries))
-    %{state | pending: [], count: 0, size: 0, totals: totals}
+    %{state | pending: [], count: 0, size: 0, totals: totals, cut_seq: cut_seq}
   end
 
   # The Tracer is already stopped when the Writer drains on shutdown.
@@ -161,7 +162,7 @@ defmodule Voyager.Services.Tracer.Writer do
     if pid = Process.whereis(Tracer), do: send(pid, message)
   end
 
-  defp write(session, entries, {id, estimated, measured}) do
+  defp write(session, entries, {id, estimated, measured}, cut_seq) do
     prepared =
       entries
       |> Enum.chunk_every(@chunk_rows)
@@ -175,8 +176,8 @@ defmodule Voyager.Services.Tracer.Writer do
         used = TraceEntryQueries.used_bytes()
         row = TraceSessionQueries.get(session.id)
 
-        {prepared, cut} =
-          TraceEntryActions.fit(prepared, Tracer.storage_limit(session.id) - row.bytes)
+        {prepared, cut, cut_seq} =
+          TraceEntryActions.fit(prepared, Tracer.storage_limit(session.id) - row.bytes, cut_seq)
 
         more_estimated = prepared |> Enum.map(&TraceEntryActions.insert_prepared/1) |> Enum.sum()
         more_measured = TraceEntryQueries.used_bytes() - used
@@ -187,7 +188,7 @@ defmodule Voyager.Services.Tracer.Writer do
         totals = {id, estimated + more_estimated, measured + more_measured}
         traces = row.traces + Enum.sum_by(prepared, &length(&1.trace))
         bytes = TraceSessionActions.sync(session, charge(totals, estimated, measured), traces)
-        {:ok, {bytes, totals, cut}}
+        {:ok, {bytes, totals, cut, cut_seq}}
       end,
       mode: :immediate
     )

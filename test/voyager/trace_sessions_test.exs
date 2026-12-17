@@ -157,7 +157,7 @@ defmodule Voyager.TraceSessionsTest do
              64 + terms + byte_size(text) + byte_size("Elixir.Date") + byte_size("leap_year?")
   end
 
-  test "fit/2 cuts a run's traces from the first that passes the room until the next run starts" do
+  test "fit/3 cuts a run's traces from the first that passes the room until the next run starts" do
     large = trace(1, %{args: [List.duplicate(200, 4_000)]})
     small = trace(4, %{})
     started = %{seq: 3, kind: :started, at: 3, origin: :ui}
@@ -165,8 +165,10 @@ defmodule Voyager.TraceSessionsTest do
     room = TraceEntryActions.trace_bytes(large) + TraceEntryActions.trace_bytes(small) + 1_000
     prepared = TraceEntryActions.prepare(1, entries)
 
-    assert {[%{trace: kept}], [5, 2]} = TraceEntryActions.fit([prepared], room)
+    assert {[%{trace: kept}], [5, 2], 5} = TraceEntryActions.fit([prepared], room, nil)
     assert Enum.map(kept, & &1.seq) == [1, 4]
+    assert {[%{trace: kept}], [2, 1], nil} = TraceEntryActions.fit([prepared], 10 * room, 0)
+    assert Enum.map(kept, & &1.seq) == [4, 5]
   end
 
   test "insert_all/2 counts a configured entry's config bytes" do

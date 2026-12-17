@@ -277,6 +277,27 @@ defmodule Voyager.Services.TracerTest do
     Writer.flush()
 
     assert %{traces: 3, dropped: 3, run_traces_before: 2} = Tracer.active()
+    refute_received {:session_entries, %{traces: 3, run_traces_before: 5}, _}
+  end
+
+  test "cuts the rest of a run the writer cut in an earlier save" do
+    {id, [event | _] = batch} = overpriced_batch()
+    :ok = :sys.suspend(Writer)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, batch, 0})
+    _ = :sys.get_state(Tracer)
+    :ok = :sys.suspend(Tracer)
+    :ok = :sys.resume(Writer)
+    Writer.flush()
+    send(Tracer, {:voyager_trace_events, tracer, [event], 0})
+    :ok = :sys.resume(Tracer)
+    assert_receive {:session_entries, %{status: :stopped, stop_reason: :storage_limit}, _}, 1_000
+    Writer.flush()
+    _ = :sys.get_state(Tracer)
+
+    assert %{traces: 2, dropped: 4} = Tracer.active()
+    assert %{traces: 2, dropped: 4} = TraceSessionQueries.get(id)
+    assert [%{traces: 2, dropped: 4}] = stopped_rows(id)
   end
 
   test "leaves the counts alone for a cut sent before a reload emptied the queue" do
@@ -1757,6 +1778,49 @@ defmodule Voyager.Services.TracerTest do
     assert Writer.overloaded?()
   end
 
+  test "saves the run started after a reload that numbers from below the last cut" do
+    {id, [event | _] = batch} = overpriced_batch()
+    :ok = :sys.suspend(Writer)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, batch, 0})
+    _ = :sys.get_state(Tracer)
+    old = Process.whereis(Tracer)
+    :ok = :sys.suspend(old)
+    :ok = :sys.resume(Writer)
+    Writer.flush()
+    Process.exit(old, :kill)
+
+    _ =
+      :sys.get_state(
+        Enum.find(Stream.repeatedly(fn -> Process.whereis(Tracer) end), &(&1 && &1 != old))
+      )
+
+    assert {:ok, %{seq: 4}} = Tracer.load(id)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, [event], 0})
+    _ = :sys.get_state(Tracer)
+    Writer.flush()
+
+    assert %{traces: 3, dropped: 3} = TraceSessionQueries.get(id)
+  end
+
+  test "sheds a batch while the writer lags without pricing it" do
+    on_exit(fn ->
+      :sys.resume(Writer)
+      Writer.flush(:infinity)
+    end)
+
+    assert {:ok, session} = Tracer.create(:ui, save: true)
+    assert {:ok, _session} = configure()
+    :sys.suspend(Writer)
+    event = %{type: :call, pid: self(), process: nil, mfa: {Date, :leap_year?, 1}, at: 1}
+    Writer.append(session, [Map.merge(event, %{seq: 1_000, kind: :trace})], 96_000_000)
+    assert {:ok, %{tracer: tracer}} = Tracer.start(:ui)
+    send(Tracer, {:voyager_trace_events, tracer, [event], 0})
+
+    assert %{sample: nil, traces: 0, dropped: 1} = Tracer.active()
+  end
+
   test "sheds batches while the writer lags" do
     assert {:ok, _session} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
@@ -1778,8 +1842,10 @@ defmodule Voyager.Services.TracerTest do
     assert {:ok, _session} = Tracer.create(:ui, save: true)
     assert {:ok, _session} = configure()
     Writer.flush()
+    :ok = :sys.suspend(Writer)
     assert {:ok, _session} = Tracer.start(:ui)
     Repo.delete_all(TraceSession)
+    :ok = :sys.resume(Writer)
 
     capture_log(fn ->
       assert_receive {:session_entries, _session, [%{kind: :stopped, reason: :write_failed}]},
