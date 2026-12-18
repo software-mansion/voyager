@@ -116,9 +116,7 @@ defmodule Voyager.TermFormatter.Erlang do
     end
   end
 
-  # Since OTP 29.2, :erl_parse.abstract/1 turns <<>> into <<"">>.
-  defp leaf("", _mode), do: {:bin, anno(), []}
-  defp leaf(other, _mode), do: :erl_parse.abstract(other)
+  defp leaf(other, _mode), do: literal(other)
 
   # :limit is one budget for the whole term, spent depth-first one item at a time.
   defp abstract_each(items, mode, fun, acc \\ [])
@@ -185,16 +183,17 @@ defmodule Voyager.TermFormatter.Erlang do
   end
 
   defp bytes(bitstring, limit) when limit == :infinity or byte_size(bitstring) <= limit do
-    :erl_parse.abstract(bitstring)
+    literal(bitstring)
   end
-
-  defp bytes(_bitstring, 0), do: {:bin, anno(), elision_element(true)}
 
   defp bytes(bitstring, limit) do
     <<head::binary-size(^limit), _rest::bitstring>> = bitstring
-    {:bin, anno, elements} = :erl_parse.abstract(head)
+    {:bin, anno, elements} = literal(head)
     {:bin, anno, elements ++ elision_element(true)}
   end
+
+  # Since OTP 29.2, :erl_parse.abstract/1 turns printable binaries, <<>> included, into strings.
+  defp literal(term), do: :erl_parse.abstract(term, encoding: :none)
 
   defp text(chardata), do: {:text, :unicode.characters_to_list(chardata)}
 
