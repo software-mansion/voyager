@@ -84,6 +84,7 @@ defmodule Voyager.TermFormatterTest do
       assert erlang({{1, 2}, {3, 4}}, limit: 3) == "{{1, 2}, ...}"
       assert erlang(%{1 => [1, 2], 2 => [3, 4]}, limit: 3) == "\#{1 => [1, 2], ... => ...}"
       assert erlang([<<1, 2, 3>>, <<4>>], limit: 3) == "[<<1,2,...>> | ...]"
+      assert erlang([<<1, 2>>], limit: 1) == "[<<...>>]"
       assert erlang(["abcdef", [1, 2]], limit: 2) == ~S|[<<"abcdef">>, [...]]|
       assert erlang([1, 2 | {3, 4}], limit: 3) == "[1, 2 | {...}]"
     end
@@ -104,6 +105,10 @@ defmodule Voyager.TermFormatterTest do
     test "prints a UTF-8 binary as text" do
       assert erlang("zażółć") == ~S|<<"zażółć"/utf8>>|
       assert erlang(<<"ab", 255>>) == "<<97,98,255>>"
+    end
+
+    test "prints an empty binary as the shell does" do
+      assert erlang("") == "<<>>"
     end
 
     test "prints refs and local funs as the shell shows them" do
