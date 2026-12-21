@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2 (2026-12-21)
+
+#### Bug fixes
+
+* A damaged `voyager.db` no longer stops the desktop app from starting in [#436](https://github.com/software-mansion/voyager/pull/436)
+* Saved tracing sessions no longer exceed the trace storage limit in [#438](https://github.com/software-mansion/voyager/pull/438)
+* MCP tools no longer fail on results holding Ecto structs or invalid UTF-8 text in [#437](https://github.com/software-mansion/voyager/pull/437)
+
+#### Dependencies
+
+* Erlang/OTP 29.2, Phoenix 1.8.19, Phoenix LiveView 1.2.18 (fixes GHSA-2q9v-377w-w77r, GHSA-f9gv-6744-g3xg, CVE-2026-134907), Mint 1.12.1, Tauri 2.13.1
+
 ## 0.3.1 (2026-12-14)
 
 #### Bug fixes
