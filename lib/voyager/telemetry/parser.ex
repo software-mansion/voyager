@@ -3,9 +3,11 @@ defmodule Voyager.Telemetry.Parser do
   Parses telemetry event names and whitelists the measurements and metadata
   collected per event, giving a clean, explicit view into captured telemetry.
 
-  Raw socket structs, stacktraces, session data, and user-supplied params are all excluded.
+  Raw socket structs, session data, and user-supplied params are all excluded. Of a stacktrace
+  only two frames of local code are kept, without their arguments.
   """
 
+  alias Voyager.MCP.Server
   alias Voyager.Telemetry.Events
 
   # Connection-failure reasons that carry no sensitive data — safe to export verbatim.
@@ -125,11 +127,7 @@ defmodule Voyager.Telemetry.Parser do
   end
 
   def parse_metadata([:phoenix, :live_view, _, :exception], %{socket: socket} = meta) do
-    %{
-      view: inspect(socket.view),
-      kind: meta[:kind],
-      reason: inspect(meta[:reason])
-    }
+    Map.put(failure(meta), :view, inspect(socket.view))
   end
 
   def parse_metadata([:voyager, :vm, :memory], _meta), do: %{}
@@ -166,15 +164,15 @@ defmodule Voyager.Telemetry.Parser do
   end
 
   def parse_metadata([:anubis_mcp, :server, :tool_call, :start], meta) do
-    %{tool: meta[:tool]}
+    %{tool: tool_name(meta[:tool])}
   end
 
   def parse_metadata([:anubis_mcp, :server, :tool_call, :stop], meta) do
-    %{tool: meta[:tool]}
+    %{tool: tool_name(meta[:tool])}
   end
 
   def parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta) do
-    %{tool: meta[:tool], kind: meta[:kind], reason: inspect(meta[:reason])}
+    Map.put(failure(meta), :tool, tool_name(meta[:tool]))
   end
 
   def parse_metadata(_event, _meta), do: %{}
@@ -203,10 +201,44 @@ defmodule Voyager.Telemetry.Parser do
   # Tuple payloads can carry module names or pids.
   defp reason_tag(reason) when is_atom(reason), do: Atom.to_string(reason)
 
+  defp reason_tag(%{__exception__: true, __struct__: module}) when is_atom(module) do
+    if Application.get_application(module), do: inspect(module), else: "unknown"
+  end
+
   defp reason_tag(reason) when is_tuple(reason) and is_atom(elem(reason, 0)),
     do: reason |> elem(0) |> Atom.to_string()
 
   defp reason_tag(_reason), do: "unknown"
+
+  defp tool_name(name) do
+    if Enum.any?(Server.__components__(:tool), &(&1.name == name)), do: name, else: "unknown"
+  end
+
+  defp failure(meta) do
+    %{
+      kind: meta[:kind],
+      reason: reason_tag(meta[:reason]),
+      raised_in: meta[:stacktrace] |> Enum.find(&frame_app/1) |> format_frame(),
+      called_from: meta[:stacktrace] |> Enum.find(&(frame_app(&1) == :voyager)) |> format_frame()
+    }
+  end
+
+  defp frame_app({module, _function, arity, _location}) when is_integer(arity) or is_list(arity),
+    do: Application.get_application(module)
+
+  defp frame_app(_frame), do: nil
+
+  defp format_frame(nil), do: nil
+
+  defp format_frame({module, function, arity, location}) do
+    arity = if is_list(arity), do: length(arity), else: arity
+    mfa = Exception.format_mfa(module, function, arity)
+
+    case List.keyfind(location, :line, 0) do
+      {:line, line} when is_integer(line) -> "#{mfa}:#{line}"
+      _other -> mfa
+    end
+  end
 
   defp ssh_config_keyword(keyword) when keyword in @ssh_config_keywords, do: keyword
   defp ssh_config_keyword(_keyword), do: "other"

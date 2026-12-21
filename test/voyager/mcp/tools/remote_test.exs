@@ -7,6 +7,7 @@ defmodule Voyager.MCP.Tools.RemoteTest do
   alias Voyager.Fakes
   alias Voyager.MCP.Tools.Remote
   alias Voyager.Pid
+  alias Voyager.Services.NodeInfo.RunningApplication
   alias Voyager.Services.NodeInfo.Snapshot
   alias Voyager.Services.RateLimiter
 
@@ -27,8 +28,18 @@ defmodule Voyager.MCP.Tools.RemoteTest do
       assert error(fn _node -> {:error, :dead} end) == "fetch failed: :dead"
     end
 
+    test "renders a fetch failure that is not valid UTF-8 as bytes" do
+      bad = %{~U[2026-01-01 00:00:00Z] | time_zone: <<255>>}
+
+      assert "fetch failed: <<" <> _ = error(fn _node -> {:error, {:remote_exit, bad}} end)
+    end
+
     test "passes a message reason through as is" do
       assert error(fn _node -> {:error, "Pick another module."} end) == "Pick another module."
+    end
+
+    test "renders a message reason that is not valid UTF-8 as bytes" do
+      assert error(fn _node -> {:error, <<255>>} end) == "<<255>>"
     end
 
     test "returns an error when no node is connected" do
@@ -96,6 +107,15 @@ defmodule Voyager.MCP.Tools.RemoteTest do
       assert run(fn _node -> {:ok, %{{:a, 1} => :value}} end) == %{"{:a, 1}" => "value"}
     end
 
+    test "renders an inspected term that is not valid UTF-8 as bytes" do
+      bad = %{~U[2026-01-01 00:00:00Z] | time_zone: <<255>>}
+
+      assert %{"improper" => "<<" <> _, "keyed" => keyed} =
+               run(fn _node -> {:ok, %{improper: [:a | bad], keyed: %{bad => 1}}} end)
+
+      assert [{"<<" <> _, 1}] = Map.to_list(keyed)
+    end
+
     test "flattens a struct that has no encoder" do
       assert run(fn _node -> {:ok, %{set: MapSet.new([1])}} end) ==
                %{"set" => %{"__struct__" => "MapSet", "map" => %{"1" => []}}}
@@ -108,6 +128,38 @@ defmodule Voyager.MCP.Tools.RemoteTest do
 
       assert {:ok, _, _} = DateTime.from_iso8601(payload["collected_at"])
       refute Map.has_key?(payload, "__struct__")
+    end
+
+    test "flattens an Ecto schema struct with an unloaded association" do
+      post = %{
+        __struct__: RemoteApp.Post,
+        __meta__: %Ecto.Schema.Metadata{state: :loaded, source: "posts"},
+        title: "Hello",
+        user: %Ecto.Association.NotLoaded{__field__: :user, __owner__: RemoteApp.Post}
+      }
+
+      assert %{
+               "__struct__" => "RemoteApp.Post",
+               "title" => "Hello",
+               "__meta__" => %{"__struct__" => "Ecto.Schema.Metadata", "source" => "posts"},
+               "user" => %{"__struct__" => "Ecto.Association.NotLoaded", "__field__" => "user"}
+             } = run(fn _node -> {:ok, post} end)
+    end
+
+    test "flattens a struct the remote budget cut" do
+      cut = Map.put(~U[2026-01-01 00:00:00Z], :year, :"$voyager_truncated")
+
+      assert %{"__struct__" => "DateTime", "year" => "$voyager_truncated", "month" => 1} =
+               run(fn _node -> {:ok, cut} end)
+    end
+
+    test "sanitises a struct whose encoder fails on its content" do
+      app = %RunningApplication{name: :app, description: <<255>>, version: "1"}
+
+      assert %{
+               "__struct__" => "Voyager.Services.NodeInfo.RunningApplication",
+               "description" => "<<255>>"
+             } = run(fn _node -> {:ok, app} end)
     end
   end
 
