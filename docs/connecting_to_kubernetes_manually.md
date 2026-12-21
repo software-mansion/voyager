@@ -1,15 +1,15 @@
 # Connecting to Kubernetes manually
 
 A pod is not reachable from your machine by default. Voyager's **Direct** and **SSH Tunnel** modes
-can still reach a node in a pod through a tunnel you open yourself:
+can still reach a node in a pod:
 
 - [Port-forward and Direct](#port-forward-and-direct): `kubectl`. Unless the node name ends in
   `@127.0.0.1`, you also need `sudo` on your machine for one command, which points the node's
   address at your machine.
 - [SSH Tunnel through an SSH host](#ssh-tunnel-through-an-ssh-host): an SSH login to a machine that
   reaches the pods.
-- [SSH Tunnel to `sshd` in the pod](#ssh-tunnel-to-sshd-in-the-pod): an `sshd` container next to
-  your app.
+- [SSH Tunnel to `sshd` in the pod](#ssh-tunnel-to-sshd-in-the-pod): `kubectl` and an `sshd`
+  container that already runs next to your app.
 
 The requirements from [Connecting to a node](connecting_to_a_node.md) still apply: the node is
 distributed, you know its cookie, and it runs OTP 27 or later with the `compiler` application.
@@ -245,8 +245,8 @@ The SSH host must:
 - resolve the address after `@` in the node name, if that is a DNS name;
 - allow TCP forwarding (`AllowTcpForwarding yes` in its `sshd` config).
 
-It works when the address after `@` is a pod IP or a cluster DNS name. A name without dots after
-`@`, or `127.0.0.1`, leads to the node only inside its own pod: use
+It works when the address after `@` is a pod IP, or a cluster DNS name that the SSH host resolves.
+A name without dots after `@`, or `127.0.0.1`, leads to the node only inside its own pod: use
 [Port-forward and Direct](#port-forward-and-direct) for those.
 
 ### How it works
@@ -267,7 +267,7 @@ host, not from your machine.
 | A VM in the cluster's network | Pod IPs, when pods get addresses in that network (EKS by default, VPC-native GKE). |
 
 Run these checks on the SSH host before you connect. The variables from section 1 are not set there,
-so set `NODE_HOST` again:
+so set `NODE_HOST` there, to the part of the node name after `@`:
 
 ```sh
 NODE_HOST=<node-host>
@@ -340,8 +340,8 @@ For example, on a VPN that routes pod IPs to your machine, Direct needs no tunne
 - **"Could not reach epmd on the host"**: the forward is not running, or the pod runs without
   `epmd`. Without `epmd`, `kubectl port-forward` stops with `error: lost connection to pod`.
 - **"Node unreachable"**, **"Connection timed out"** or **"Host not found"**: the address after `@`
-  does not lead to the node. Check that the loopback alias exists and the forward is running, or
-  pick an SSH approach.
+  does not lead to the node. Check that the loopback alias or the `/etc/hosts` line exists and
+  the forward is running, or pick an SSH approach.
 - **"Node not found"**: the forward targets a different pod, or the part of the name before `@` is
   wrong.
 - **"Connection refused"**: the distribution port is not forwarded, or the node restarted on a new
@@ -352,8 +352,8 @@ For example, on a VPN that routes pod IPs to your machine, Direct needs no tunne
 
 **SSH Tunnel**
 
-- **"Connection refused — check the SSH host and port"**: the forward to `sshd` is not running, or
-  **SSH Port** is wrong.
+- **"Connection refused — check the SSH host and port"**: **SSH Host** or **SSH Port** is wrong,
+  or, with `sshd` in the pod, the forward is not running.
 - **"SSH authentication failed"**: the SSH user is wrong, or the server does not accept your key.
 - **"Unexpected response from remote epmd"**: the SSH host could not reach `epmd` in the pod, or
   the pod runs without `epmd`. See [Choose an SSH host](#choose-an-ssh-host) for the checks. With
