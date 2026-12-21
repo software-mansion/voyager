@@ -32,8 +32,9 @@ Namespace: <namespace>. Pod: <pod>.
 3. Give me every `sudo` command to run myself, with the command that undoes it.
 4. Run `kubectl port-forward` in the background and keep it running.
 5. Call Voyager's `connect` tool with the node name and name type, and for an SSH approach also
-   `ssh_host`, `ssh_user` and `ssh_port`. When it returns `awaiting_user`, ask me to enter the
-   cookie in Voyager, then call it again.
+   `ssh_host`, `ssh_user` and `ssh_port`. When it returns `awaiting_user`, give me a filled-in
+   command that prints only the cookie, to run in my own terminal, and ask me to enter the cookie
+   in Voyager. Then call it again.
 6. If it fails, use "When it does not connect". When I am done, stop the forward and list what is
    left to clean up.
 ```
@@ -263,7 +264,7 @@ host, not from your machine.
 | A VM in the cluster's network | Pod IPs, when pods get addresses in that network (EKS by default, VPC-native GKE). |
 | A pod running `sshd`, reached with `kubectl port-forward` | Pod IPs and cluster DNS names. Works wherever `kubectl` does. |
 
-Run these checks on the SSH host before you connect. The variables from step 1 are not set there,
+Run these checks on the SSH host before you connect. The variables from section 1 are not set there,
 so set `NODE_HOST` again:
 
 ```sh
@@ -326,7 +327,8 @@ forwarding (`AllowTcpForwarding yes`), which some images turn off. These pages c
 The `linuxserver/openssh-server` image runs as root, so a namespace that enforces the "restricted"
 Pod Security level rejects it and needs a non-root `sshd` image instead.
 
-Adding the container replaces the pod, so do step 1 again afterwards. Then:
+Adding the container replaces the pod, so repeat
+[section 1](#1-find-the-node-name-cookie-and-distribution-port) afterwards. Then:
 
 1. Forward the `sshd` port. `<sshd-port>` is the port `sshd` listens on in the pod:
 
