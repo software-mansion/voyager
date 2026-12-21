@@ -280,21 +280,12 @@ when the node name holds a DNS name. The third must print `allowtcpforwarding ye
 
 ### Connect
 
-1. If the SSH host is a pod, forward its `sshd` port first. `<ssh-pod>` is the pod that runs
-   `sshd`:
-
-   ```sh
-   kubectl port-forward -n <namespace> pod/<ssh-pod> 2222:<sshd-port>
-   ```
-
-   In the next steps, use `127.0.0.1` as **SSH Host** and `2222` as **SSH Port**.
-
-2. Choose **SSH Tunnel**.
-3. Enter the address of the SSH host as **SSH Host** and your login as **SSH User**, then the node
+1. Choose **SSH Tunnel**.
+2. Enter the address of the SSH host as **SSH Host** and your login as **SSH User**, then the node
    name and the cookie. **SSH Port** is under **Advanced**.
-4. Under **Authentication**, keep **SSH Agent** if `ssh-add -l` lists your key. Otherwise choose
+3. Under **Authentication**, keep **SSH Agent** if `ssh-add -l` lists your key. Otherwise choose
    **Key file** or **Password**.
-5. Connect. The first time, Voyager shows **Unknown host key**: choose **Trust and connect**.
+4. Connect. The first time, Voyager shows **Unknown host key**: choose **Trust and connect**.
 
 Jump hosts (`ProxyJump`) are not supported: Voyager has to connect to the SSH host directly.
 
