@@ -41,6 +41,10 @@ Namespace: <namespace>. Pod: <pod>.
 
 ## 1. Find the node name, cookie and distribution port
 
+Without `kubectl` access, ask whoever deploys the app for the node name and the cookie, and use
+[SSH Tunnel through an SSH host](#ssh-tunnel-through-an-ssh-host): it needs neither `kubectl` nor
+the distribution port.
+
 Set the namespace, the pod and the release name. Replace each `<…>`, including the angle brackets:
 
 ```sh
@@ -126,11 +130,10 @@ cookie in Voyager without the single quotes.
 | Approach | Node names | Needs |
 | --- | --- | --- |
 | [Port-forward and Direct](#port-forward-and-direct) | any | `kubectl`; `sudo` for one local command, unless the name ends in `@127.0.0.1` |
-| [SSH Tunnel through an SSH host](#ssh-tunnel-through-an-ssh-host) | a pod IP or a cluster DNS name after `@` | an SSH login to a machine that reaches the pods |
+| [SSH Tunnel through an SSH host](#ssh-tunnel-through-an-ssh-host) | a pod IP or a cluster DNS name after `@` | an SSH login to a machine that reaches the pods; no `kubectl` |
 | [SSH Tunnel to `sshd` in the pod](#ssh-tunnel-to-sshd-in-the-pod) | any | `kubectl`, an `sshd` container in the pod |
 
-Prefer the first two approaches. The third adds an SSH server to your app's pod, so use it only
-when neither of the others is possible.
+The third approach applies only when the pod already runs an `sshd` container.
 
 **Why the node name decides.** Direct connects to the address after `@` in the node name, and the
 name you enter must be exactly the node's own name, so you cannot enter `127.0.0.1` instead. A
@@ -231,9 +234,9 @@ Continue with step 3, and choose `--sname` for a short name.
 
 ## SSH Tunnel through an SSH host
 
-The SSH host is a machine that accepts your SSH login and has network access to the pods. Voyager
-logs in to it, and the SSH host opens the connections to the node. You change nothing in the
-cluster.
+The SSH host is a machine you already have, such as a bastion, that accepts your SSH login and has
+network access to the pods. Voyager logs in to it, and the SSH host opens the connections to the
+node. You change nothing in the cluster.
 
 The SSH host must:
 
@@ -262,7 +265,6 @@ host, not from your machine.
 | --- | --- |
 | A cluster node (k3s, kubeadm, on-premises) | Pod IPs. Usually not cluster DNS names. |
 | A VM in the cluster's network | Pod IPs, when pods get addresses in that network (EKS by default, VPC-native GKE). |
-| A pod running `sshd`, reached with `kubectl port-forward` | Pod IPs and cluster DNS names. Works wherever `kubectl` does. |
 
 Run these checks on the SSH host before you connect. The variables from section 1 are not set there,
 so set `NODE_HOST` again:
@@ -296,30 +298,13 @@ Jump hosts (`ProxyJump`) are not supported: Voyager has to connect to the SSH ho
 
 ## SSH Tunnel to `sshd` in the pod
 
-Use this approach only when the other two are not possible. It adds an SSH server to your app's
-pod, and anyone with its private key can reach the node and run code on it.
+If the pod already runs an `sshd` container next to your app, Voyager can connect through it for
+any node name: containers in a pod share one network, so `sshd` reaches `epmd` and the node on
+`127.0.0.1`. The container must accept your SSH key and allow TCP forwarding
+(`AllowTcpForwarding yes`).
 
-An `sshd` container next to the app's container works for any node name. Containers in a pod share
-one network, so `sshd` reaches `epmd` and the node on `127.0.0.1`, and Voyager connects through it
-as through any other SSH host.
-
-This page does not cover building the container. It must accept your SSH key and allow TCP
-forwarding (`AllowTcpForwarding yes`), which some images turn off. These pages cover the setup:
-
-- [Sidecar containers](https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/) in
-  the Kubernetes docs: how to add a second container to a pod.
-- [`linuxserver/openssh-server`](https://docs.linuxserver.io/images/docker-openssh-server/): a
-  ready `sshd` image, with the settings for the user, the public key and the port.
-- [`openssh-server-ssh-tunnel`](https://github.com/linuxserver/docker-mods/tree/openssh-server-ssh-tunnel):
-  the add-on for that image that turns TCP forwarding on.
-- [`sshd_config`](https://man.openbsd.org/sshd_config#AllowTcpForwarding) in the OpenSSH manual:
-  every `sshd` setting, for an image you build yourself.
-
-The `linuxserver/openssh-server` image runs as root, so a namespace that enforces the "restricted"
-Pod Security level rejects it and needs a non-root `sshd` image instead.
-
-Adding the container replaces the pod, so repeat
-[section 1](#1-find-the-node-name-cookie-and-distribution-port) afterwards. Then:
+This page does not cover adding one: it puts an SSH server in your app's pod, and anyone with its
+private key can reach the node and run code on it.
 
 1. Forward the `sshd` port. `<sshd-port>` is the port `sshd` listens on in the pod:
 
