@@ -475,8 +475,7 @@ defmodule VoyagerWeb.ConnectComponents do
 
         <p class="text-base-content/70 mt-4 text-sm">
           The fingerprint for the {@mismatch.key_type} key sent by
-          <span class="font-mono text-base-content break-words">{@host}</span>
-          is
+          <span class="font-mono text-base-content break-words">{@host}</span> is
         </p>
         <.copy_field
           id={"#{@id}-fingerprint"}

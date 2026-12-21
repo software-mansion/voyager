@@ -228,8 +228,7 @@ defmodule VoyagerWeb.Components.EtsPeekComponents do
           id="ets-search-hint-settings"
           href={Helpers.mcp_settings_path()}
           class="text-primary font-medium underline-offset-2 hover:underline"
-        >Settings</.link>
-        to search records by key prefix, value or match spec with an AI agent.
+        >Settings</.link> to search records by key prefix, value or match spec with an AI agent.
       </span>
       <span id="ets-search-prompt" class="hidden">{@prompt}</span>
       <.copy_button

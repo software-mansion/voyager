@@ -680,8 +680,7 @@ defmodule VoyagerWeb.Components.TracingComponents do
           id="session-start-prompt-settings"
           href={Helpers.mcp_settings_path()}
           class="text-primary font-medium underline-offset-2 hover:underline"
-        >Settings</.link>
-        to set this session up with an AI agent.
+        >Settings</.link> to set this session up with an AI agent.
       </p>
     </div>
     """
