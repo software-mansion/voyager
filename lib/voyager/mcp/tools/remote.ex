@@ -30,10 +30,10 @@ defmodule Voyager.MCP.Tools.Remote do
         Response.json(Response.tool(), jsonable(payload))
 
       {:ok, {:error, message}, _elapsed_us} when is_binary(message) ->
-        Response.error(Response.tool(), message)
+        Response.error(Response.tool(), jsonable(message))
 
       {:ok, {:error, reason}, _elapsed_us} ->
-        Response.error(Response.tool(), "fetch failed: #{inspect(reason)}")
+        Response.error(Response.tool(), "fetch failed: #{reason |> inspect() |> jsonable()}")
 
       {:error, :rate_limited, retry_after_ms} ->
         Response.error(Response.tool(), "rate limited, retry in #{retry_after_ms}ms")
@@ -47,7 +47,7 @@ defmodule Voyager.MCP.Tools.Remote do
   defp jsonable(term) when is_bitstring(term), do: inspect(term)
 
   defp jsonable(%module{} = term) do
-    if JSON.Encoder.impl_for(term) do
+    if encodable?(term) do
       term
     else
       term
@@ -63,7 +63,7 @@ defmodule Voyager.MCP.Tools.Remote do
 
   defp jsonable(term) when is_list(term) do
     cond do
-      List.improper?(term) -> inspect(term)
+      List.improper?(term) -> term |> inspect() |> jsonable()
       printable_charlist?(term) -> List.to_string(term)
       true -> Enum.map(term, &jsonable/1)
     end
@@ -75,6 +75,12 @@ defmodule Voyager.MCP.Tools.Remote do
 
   defp jsonable(term), do: term
 
+  defp encodable?(term) do
+    JSON.Encoder.impl_for(term) != nil and is_binary(JSON.encode!(term))
+  rescue
+    _error -> false
+  end
+
   # An empty list is ascii-printable, and rendering `[]` as `""` would be worse
   # than the integer array this clause exists to avoid.
   defp printable_charlist?([]), do: false
@@ -82,5 +88,5 @@ defmodule Voyager.MCP.Tools.Remote do
 
   defp jsonable_key(key) when is_atom(key), do: key
   defp jsonable_key(key) when is_binary(key), do: jsonable(key)
-  defp jsonable_key(key), do: inspect(key)
+  defp jsonable_key(key), do: key |> inspect() |> jsonable()
 end

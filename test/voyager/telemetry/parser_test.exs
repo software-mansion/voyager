@@ -28,14 +28,36 @@ defmodule Voyager.Telemetry.ParserTest do
     end
 
     test "includes kind and reason for `:exception` events", %{socket: socket} do
-      meta = %{socket: socket, kind: :error, reason: %RuntimeError{message: "boom"}}
+      meta = %{
+        socket: socket,
+        kind: :error,
+        reason: %RuntimeError{message: "boom"},
+        stacktrace: []
+      }
+
       result = Parser.parse_metadata([:phoenix, :live_view, :mount, :exception], meta)
 
       assert result == %{
                view: "MyApp.SomeLive",
                kind: :error,
-               reason: "%RuntimeError{message: \"boom\"}"
+               reason: "RuntimeError",
+               raised_in: nil,
+               called_from: nil
              }
+    end
+
+    test "names where an `:exception` was raised", %{socket: socket} do
+      stacktrace = [
+        {Map, :fetch!, 2, [file: ~c"lib/map.ex", line: 607]},
+        {VoyagerWeb.ProcessesLive, :handle_event, 3, [file: ~c"processes_live.ex", line: 120]}
+      ]
+
+      meta = %{socket: socket, kind: :error, reason: :badarg, stacktrace: stacktrace}
+
+      assert %{
+               raised_in: "Map.fetch!/2:607",
+               called_from: "VoyagerWeb.ProcessesLive.handle_event/3:120"
+             } = Parser.parse_metadata([:phoenix, :live_view, :handle_event, :exception], meta)
     end
   end
 
@@ -207,15 +229,113 @@ defmodule Voyager.Telemetry.ParserTest do
              }) == %{tool: "node_info"}
     end
 
+    test "keeps a tool name the server does not have out of every `tool_call` event" do
+      meta = %{tool: "ada@example.com", kind: :error, reason: :badarg, stacktrace: []}
+
+      for event <- [:start, :stop, :exception] do
+        assert %{tool: "unknown"} =
+                 Parser.parse_metadata([:anubis_mcp, :server, :tool_call, event], meta)
+      end
+    end
+
     test "includes tool name, kind and reason for `tool_call.exception`" do
-      meta = %{tool: "node_info", kind: :error, reason: %RuntimeError{message: "boom"}}
+      meta = %{
+        tool: "node_info",
+        kind: :error,
+        reason: %RuntimeError{message: "boom"},
+        stacktrace: []
+      }
+
       result = Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
 
       assert result == %{
                tool: "node_info",
                kind: :error,
-               reason: "%RuntimeError{message: \"boom\"}"
+               reason: "RuntimeError",
+               raised_in: nil,
+               called_from: nil
              }
+    end
+
+    test "names where a `tool_call.exception` was raised and which Voyager code called it" do
+      stacktrace = [
+        {JSON.Encoder.Ecto.Association.NotLoaded, :encode, 2, [file: ~c"json.ex", line: 7]},
+        {:json, :do_encode_list, 2, [file: ~c"json.erl", line: 245]},
+        {Voyager.MCP.Tools.Remote, :reply, 2, [file: ~c"remote.ex", line: 17]},
+        {Voyager.MCP.Tools.ProcessInfo, :execute, 2, [file: ~c"process_info.ex", line: 71]}
+      ]
+
+      meta = %{
+        tool: "ets_read_table_chunk",
+        kind: :error,
+        reason: :badarg,
+        stacktrace: stacktrace
+      }
+
+      assert %{
+               raised_in: "JSON.Encoder.Ecto.Association.NotLoaded.encode/2:7",
+               called_from: "Voyager.MCP.Tools.Remote.reply/2:17"
+             } = Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
+    end
+
+    test "keeps the inspected node out of the frames of a `tool_call.exception`" do
+      stacktrace = [
+        {RemoteApp.Calendar, :day_rollover, [], []},
+        {Calendar.ISO, :date_to_iodata, ["ada@example.com", 1, 1, :extended], [line: 1395]},
+        {Voyager.MCP.Tools.Remote, :reply, 2, []}
+      ]
+
+      meta = %{tool: "process_info", kind: :error, reason: :badarg, stacktrace: stacktrace}
+      result = Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
+
+      assert result.raised_in == "Calendar.ISO.date_to_iodata/4:1395"
+      assert result.called_from == "Voyager.MCP.Tools.Remote.reply/2"
+    end
+
+    test "drops a frame line that is not a number" do
+      stacktrace = [
+        {Map, :get, 2, [line: "ada@example.com"]},
+        {Voyager.Pid, :parse, 1, [{:line, 1, 2}]}
+      ]
+
+      meta = %{tool: "process_info", kind: :error, reason: :badarg, stacktrace: stacktrace}
+
+      assert %{raised_in: "Map.get/2", called_from: "Voyager.Pid.parse/1"} =
+               Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
+    end
+
+    test "survives a `tool_call.exception` stacktrace it cannot read" do
+      stacktrace = [{fn -> :ok end, [], []}]
+      meta = %{tool: "node_info", kind: :exit, reason: :killed, stacktrace: stacktrace}
+
+      assert %{raised_in: nil, called_from: nil} =
+               Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
+    end
+
+    test "skips a frame whose arity is not a number" do
+      stacktrace = [{Map, :get, :two, []}, {Voyager.Pid, :parse, 1, []}]
+      meta = %{tool: "node_info", kind: :error, reason: :badarg, stacktrace: stacktrace}
+
+      assert %{raised_in: "Voyager.Pid.parse/1", called_from: "Voyager.Pid.parse/1"} =
+               Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
+    end
+
+    test "keeps remote data out of a `tool_call.exception` reason" do
+      row = %{email: "ada@example.com"}
+
+      for {reason, tag} <- [
+            {%KeyError{key: :name, term: row}, "KeyError"},
+            {%{__exception__: true, __struct__: RemoteApp.CardDeclined}, "unknown"},
+            {%{__exception__: true, __struct__: "ada@example.com"}, "unknown"},
+            {{:badkey, :name, row}, "badkey"},
+            {:badarg, "badarg"},
+            {row, "unknown"}
+          ] do
+        meta = %{tool: "process_info", kind: :error, reason: reason, stacktrace: []}
+
+        assert %{reason: ^tag} =
+                 Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
+      end
     end
   end
 
