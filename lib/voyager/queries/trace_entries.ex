@@ -17,6 +17,14 @@ defmodule Voyager.Queries.TraceEntries do
   alias Voyager.Services.Tracer.Summary
   alias Voyager.StoredTerm
 
+  @doc "The bytes of the database's pages in use, free-list pages excluded."
+  @spec used_bytes() :: non_neg_integer()
+  def used_bytes do
+    sql = "SELECT * FROM pragma_page_size(), pragma_page_count(), pragma_freelist_count()"
+    [[page_size, pages, free]] = Repo.query!(sql).rows
+    (pages - free) * page_size
+  end
+
   @doc """
   Up to `:limit` entries with `seq` in `[:since, :before)`, `:order` (default `:desc`) by `seq`.
   A `:configured` entry carries the config it replaced as `previous`, nil for the first.
@@ -123,6 +131,20 @@ defmodule Voyager.Queries.TraceEntries do
     # A session never started has a NULL `max`, which no `seq` is below.
     from(e in TraceEvent,
       where: e.session_id == ^session_id and e.seq < subquery(last_start(session_id))
+    )
+    |> Repo.aggregate(:count)
+  end
+
+  @doc "The saved traces of the run that the `:stopped` entry at `seq` ends."
+  @spec run_traces(integer(), non_neg_integer()) :: non_neg_integer()
+  def run_traces(session_id, seq) do
+    started =
+      from s in TraceSessionEvent,
+        where: s.session_id == ^session_id and s.kind == :started and s.seq < ^seq,
+        select: coalesce(max(s.seq), -1)
+
+    from(e in TraceEvent,
+      where: e.session_id == ^session_id and e.seq > subquery(started) and e.seq < ^seq
     )
     |> Repo.aggregate(:count)
   end

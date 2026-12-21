@@ -31,6 +31,7 @@ defmodule Voyager.Services.Tracer do
 
   use GenServer
 
+  alias Voyager.Actions.TraceEntries, as: TraceEntryActions
   alias Voyager.Actions.TraceSessions, as: TraceSessionActions
   alias Voyager.Agent
   alias Voyager.Queries.TraceEntries, as: TraceEntryQueries
@@ -672,10 +673,20 @@ defmodule Voyager.Services.Tracer do
         {:voyager_trace_events, tracer, events, agent_dropped},
         %{session: %{tracer: tracer, status: :running} = session, run: run} = state
       ) do
-    {entries, session, run} =
-      Run.absorb(run, session, events, agent_dropped, overloaded?(session))
+    shed_all? = overloaded?(session)
+    sizes = for event <- events, session.save and not shed_all?, do: :erlang.external_size(event)
+    {fitting, session} = fit_storage(session, events, sizes)
+    keep = if shed_all?, do: 0, else: fitting
+    {kept, shed} = Enum.split(events, keep)
 
-    state = append(%{state | session: session, run: run}, entries)
+    # The kept events pair against the drops before them, then shedding the rest resets the pairing.
+    {entries, session, run} =
+      Run.absorb(run, session, kept, agent_dropped, kept == [])
+
+    {_none, session, run} = Run.absorb(run, session, shed, agent_dropped, true)
+    size = sizes |> Enum.take(keep) |> Enum.sum()
+    state = append(%{state | session: session, run: run}, entries, size)
+    state = if fitting < length(events), do: request_stop(state, :storage_limit), else: state
     {:noreply, stop_over_limit(state)}
   end
 
@@ -683,29 +694,37 @@ defmodule Voyager.Services.Tracer do
         {:voyager_trace_done, tracer, reason, %{dropped: agent_dropped}},
         %{session: %{tracer: tracer, status: :running}, run: run} = state
       ) do
-    {:noreply, end_run(state, reason, Run.total_dropped(run, agent_dropped))}
+    {:noreply, end_run(state, reason, Run.total_dropped(run, agent_dropped)), :hibernate}
   end
 
   def handle_info(
         {:DOWN, _ref, :process, tracer, reason},
         %{session: %{tracer: tracer, status: :running} = session} = state
       ) do
-    {:noreply, end_run(state, down_reason(reason), session.dropped)}
+    {:noreply, end_run(state, down_reason(reason), session.dropped), :hibernate}
   end
 
-  def handle_info({:trace_written, id, bytes}, %{session: %{id: id} = session} = state) do
-    session = %{session | bytes: bytes}
-    broadcast_entries(session, [])
-    {:noreply, stop_over_limit(%{state | session: session})}
+  # The run's end usually finds this :DOWN already queued, so gen_server skipped hibernating then.
+  def handle_info({:DOWN, _ref, :process, pid, _reason}, %{session: %{tracer: pid}} = state),
+    do: {:noreply, state, :hibernate}
+
+  def handle_info({:trace_written, id, bytes, size, cut}, %{session: %{id: id} = session} = state) do
+    # A save sent before a reload emptied the queue cut traces the reloaded row already counts.
+    cut = if size > session.queued, do: [], else: cut
+    state = charge_cut(%{state | session: Session.saved(session, bytes, size, length(cut))}, cut)
+    broadcast_entries(state.session, [])
+    {:noreply, state}
   end
 
-  def handle_info({:trace_written, other, _bytes}, state) do
+  def handle_info({:trace_written, other, _bytes, _size, _cut}, state) do
     broadcast({:session_written, other})
     {:noreply, refresh_storage_limit(state)}
   end
 
-  def handle_info({:trace_write_failed, id, _reason}, %{session: %{id: id}} = state),
-    do: {:noreply, request_stop(state, :write_failed)}
+  def handle_info({:trace_write_failed, id, size}, %{session: %{id: id} = session} = state) do
+    session = %{session | queued: max(session.queued - size, 0)}
+    {:noreply, request_stop(%{state | session: session}, :write_failed)}
+  end
 
   def handle_info({:voyager_trace_started, tracer}, %{session: %{tracer: tracer}} = state),
     do: {:noreply, state}
@@ -855,8 +874,8 @@ defmodule Voyager.Services.Tracer do
          last_run_summary: last_run_summary,
          live: live
        }) do
-    # The Writer may still hold this activation's newest controls; the log keeps them all.
-    controls = Enum.uniq_by(kept_controls ++ TraceEntryQueries.controls(id), & &1.seq)
+    # Saved controls win, as the Writer lowers a stopped entry after a cut; the log keeps the rest.
+    controls = Enum.uniq_by(TraceEntryQueries.controls(id) ++ kept_controls, & &1.seq)
     {runs, max_ats} = saved_runs(id, controls, session)
 
     %{
@@ -944,14 +963,26 @@ defmodule Voyager.Services.Tracer do
     )
   end
 
+  # Run.absorb recounts the session's drops from the run's, so the run sheds its own cut traces;
+  # an earlier run's count as dropped before it, and leave its trace count.
+  defp charge_cut(%{session: session, run: run} = state, [_ | _] = cut) do
+    own = Enum.count(cut, &(&1 > session.run_started_seq))
+    earlier = length(cut) - own
+    session = %{session | run_traces_before: session.run_traces_before - earlier}
+    run = run && %{run | shed: run.shed + own, dropped_before: run.dropped_before + earlier}
+    run = run && %{run | dropped_logged: run.dropped_logged + earlier}
+    request_stop(%{state | session: session, run: run}, :storage_limit)
+  end
+
+  defp charge_cut(state, _cut), do: stop_over_limit(state)
+
   defp stop_over_limit(%{session: session} = state) when session.bytes > session.storage_limit,
     do: request_stop(state, :storage_limit)
 
   defp stop_over_limit(state), do: state
 
-  # A run is only stopped after a write passes the limit, so each start on a full session grows it.
-  defp check_storage(%Session{save: true, id: id, bytes: bytes}) do
-    if bytes >= storage_limit(id), do: {:error, :storage_limit}, else: :ok
+  defp check_storage(%Session{save: true, id: id} = session) do
+    if Session.full?(session, storage_limit(id)), do: {:error, :storage_limit}, else: :ok
   end
 
   defp check_storage(_session), do: :ok
@@ -982,20 +1013,33 @@ defmodule Voyager.Services.Tracer do
   defp down_reason(:noconnection), do: :node_down
   defp down_reason(reason), do: {:tracer_down, reason}
 
+  # The Writer saves what it has queued, so the limit counts the queue too, at the stored-to-term
+  # ratio of the saved traces or of a batch's first or last event, whichever is higher.
+  defp fit_storage(%Session{save: true} = session, [first | rest], [size | more] = sizes) do
+    Session.fitting(session, sizes, fn ->
+      [{first, size} | Enum.take(Enum.zip(rest, more), -1)]
+      |> Enum.map(fn {event, seen} -> {TraceEntryActions.trace_bytes(event), seen} end)
+      |> Enum.max_by(fn {stored, seen} -> stored / seen end)
+    end)
+  end
+
+  defp fit_storage(session, events, _sizes), do: {length(events), session}
+
   # Batches are dropped here too, so a flood cannot grow this process' mailbox either.
   defp overloaded?(session) do
     {:message_queue_len, len} = Process.info(self(), :message_queue_len)
     len > @max_mailbox or (session.save and Writer.overloaded?())
   end
 
-  @spec append(state(), [Entry.unnumbered()]) :: state()
-  defp append(state, []), do: state
+  @spec append(state(), [Entry.unnumbered()], non_neg_integer()) :: state()
+  defp append(state, entries, size \\ 0)
+  defp append(state, [], _size), do: state
 
-  defp append(%__MODULE__{session: session} = state, entries) do
+  defp append(%__MODULE__{session: session} = state, entries, size) do
     {entries, log} = MemoryLog.append(state.log, entries, session.seq)
-    session = %{session | seq: session.seq + length(entries)}
+    session = %{session | seq: session.seq + length(entries), queued: session.queued + size}
 
-    if session.save, do: Writer.append(session, entries)
+    if session.save, do: Writer.append(session, entries, size)
     broadcast_entries(session, entries)
 
     %{state | session: session, log: log}
