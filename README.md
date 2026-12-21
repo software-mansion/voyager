@@ -75,7 +75,7 @@ Over SSH, Voyager can import hosts from your SSH config and log in with an SSH a
 
 No node at hand? Click **Start demo** on the connect page, or **Start demo node** under **Settings → Demo node**, to try Voyager on a bundled local node with sample supervision trees, ETS tables and a running tracing session.
 
-Check out the [connection guide](docs/connecting_to_a_node.md) for other setups or if the connection fails.
+Check out the [connection guide](docs/connecting_to_a_node.md) for other setups or if the connection fails, and [Connecting to Kubernetes manually](docs/connecting_to_kubernetes_manually.md) for a node in a pod.
 
 ## MCP server
 
