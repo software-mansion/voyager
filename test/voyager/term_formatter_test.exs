@@ -72,6 +72,7 @@ defmodule Voyager.TermFormatterTest do
       assert erlang({1, 2, 3, 4}, limit: 2) == "{1, 2, ...}"
       assert erlang(%{1 => :a, 2 => :b}, limit: 1) == "\#{1 => a, ... => ...}"
       assert erlang(<<200, 1, 2>>, limit: 2) == "<<200,1,...>>"
+      assert erlang(<<"abcdef", 0>>, limit: 2) == "<<97,98,...>>"
     end
 
     test "reads a negative limit as zero" do
@@ -84,6 +85,7 @@ defmodule Voyager.TermFormatterTest do
       assert erlang({{1, 2}, {3, 4}}, limit: 3) == "{{1, 2}, ...}"
       assert erlang(%{1 => [1, 2], 2 => [3, 4]}, limit: 3) == "\#{1 => [1, 2], ... => ...}"
       assert erlang([<<1, 2, 3>>, <<4>>], limit: 3) == "[<<1,2,...>> | ...]"
+      assert erlang([<<1, 2>>], limit: 1) == "[<<...>>]"
       assert erlang(["abcdef", [1, 2]], limit: 2) == ~S|[<<"abcdef">>, [...]]|
       assert erlang([1, 2 | {3, 4}], limit: 3) == "[1, 2 | {...}]"
     end
@@ -104,6 +106,10 @@ defmodule Voyager.TermFormatterTest do
     test "prints a UTF-8 binary as text" do
       assert erlang("zażółć") == ~S|<<"zażółć"/utf8>>|
       assert erlang(<<"ab", 255>>) == "<<97,98,255>>"
+    end
+
+    test "prints an empty binary as the shell does" do
+      assert erlang("") == "<<>>"
     end
 
     test "prints refs and local funs as the shell shows them" do
@@ -130,6 +136,11 @@ defmodule Voyager.TermFormatterTest do
   end
 
   describe "copy_string/2 with the Erlang syntax" do
+    test "prints an empty binary as the shell does" do
+      assert erlang_copy("") == "<<>>"
+      assert erlang_copy([""]) == "[<<>>]"
+    end
+
     test "evaluates back to the same term when wrapped" do
       for term <- @data do
         assert erl_eval(erlang_copy(term, width: 20)) === term
