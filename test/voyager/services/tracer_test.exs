@@ -229,6 +229,10 @@ defmodule Voyager.Services.TracerTest do
     assert %{traces: 2, dropped: 3, bytes: ^bytes} = TraceSessionQueries.get(id)
     assert bytes <= limit
     assert [%{traces: 2, dropped: 3}] = stopped_rows(id)
+    assert {:ok, _session} = configure()
+    assert {:error, :storage_limit} = Tracer.start(:ui)
+    assert :ok = Tracer.put_storage_limit_mb(Tracer.storage_limit_mb() + 1)
+    assert {:ok, %{status: :running}} = Tracer.start(:ui)
   end
 
   test "counts traces the writer cut after their run ended as dropped in its stopped entry" do

@@ -981,9 +981,8 @@ defmodule Voyager.Services.Tracer do
 
   defp stop_over_limit(state), do: state
 
-  # A run is only stopped after a write passes the limit, so each start on a full session grows it.
-  defp check_storage(%Session{save: true, id: id, bytes: bytes}) do
-    if bytes >= storage_limit(id), do: {:error, :storage_limit}, else: :ok
+  defp check_storage(%Session{save: true, id: id} = session) do
+    if Session.full?(session, storage_limit(id)), do: {:error, :storage_limit}, else: :ok
   end
 
   defp check_storage(_session), do: :ok

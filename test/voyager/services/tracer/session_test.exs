@@ -9,15 +9,27 @@ defmodule Voyager.Services.Tracer.SessionTest do
     struct!(%Session{id: 1, origin: :ui, created_at: ~U[2026-01-01 00:00:00Z]}, fields)
   end
 
+  test "full?/2 counts a session as full while its average trace does not fit" do
+    assert Session.full?(session(bytes: 1_000), 1_000)
+    refute Session.full?(session(bytes: 900), 1_000)
+    assert Session.full?(session(bytes: 900, traces: 9), 1_000)
+    refute Session.full?(session(bytes: 900, traces: 9), 1_001)
+  end
+
   describe "fitting/3 and saved/4" do
     test "counts the events that fit what the saved bytes and the queue leave, at the higher ratio" do
-      session = session(storage_limit: 1_000, bytes: 400, queued: 50, ratio: {20, 10})
+      session = session(storage_limit: 1_000, bytes: 400, queued: 50, ratio: {524_288, 262_144})
 
       assert {2, %Session{sample: {{1, 1}, 50}}} =
                Session.fitting(session, [100, 100, 100], fn -> {1, 1} end)
 
       assert {1, _session} = Session.fitting(session, [100, 100, 100], fn -> {3, 1} end)
       assert {2, _session} = Session.fitting(session, [100, 150, 100], fn -> {1, 1} end)
+    end
+
+    test "prices at the sample while fewer than 64 pages stand behind the ratio" do
+      session = session(storage_limit: 1_000, bytes: 400, queued: 50, ratio: {4_096, 154})
+      assert {3, _session} = Session.fitting(session, [100, 100, 100], fn -> {1, 1} end)
     end
 
     test "reuses the sample until the traces queued since price at 1/32 of the limit" do

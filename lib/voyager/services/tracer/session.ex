@@ -22,6 +22,9 @@ defmodule Voyager.Services.Tracer.Session do
   alias Voyager.Services.Tracer.Config
   alias Voyager.Services.Tracer.Entry
 
+  # A save is charged whole SQLite pages, which outweigh its rows until about 64 of them are stored.
+  @min_ratio_bytes 64 * 4_096
+
   @enforce_keys [:id, :origin, :created_at]
   defstruct [
     :id,
@@ -95,8 +98,8 @@ defmodule Voyager.Services.Tracer.Session do
 
   @doc """
   How many of a batch's events, given their `:erlang.external_size/1` in order, fit what
-  `storage_limit` leaves once the saved bytes and the queue are counted, at the higher of `ratio`
-  and `sample`, returned with the session. `sampler` returns a batch event's stored and term
+  `storage_limit` leaves once the saved bytes and the queue are counted, at the higher of `ratio`,
+  once enough stored bytes stand behind it, and `sample`, returned with the session. `sampler` returns a batch event's stored and term
   bytes, and is called only when `sample` is stale.
   """
   @spec fitting(t(), [non_neg_integer()], (-> {non_neg_integer(), pos_integer()})) ::
@@ -108,7 +111,8 @@ defmodule Voyager.Services.Tracer.Session do
         else: session
 
     {sample, _queued} = session.sample
-    ratio = session.ratio || sample
+    trusted? = match?({stored, _seen} when stored >= @min_ratio_bytes, session.ratio)
+    ratio = if trusted?, do: session.ratio, else: sample
     {stored, seen} = Enum.max_by([ratio, sample], fn {stored, seen} -> stored / seen end)
     room = session.storage_limit - session.bytes - div(session.queued * stored, seen)
 
@@ -139,6 +143,16 @@ defmodule Voyager.Services.Tracer.Session do
 
     session = %{session | bytes: bytes, queued: max(session.queued - size, 0), ratio: ratio}
     %{session | sample: nil, traces: session.traces - cut, dropped: session.dropped + cut}
+  end
+
+  @doc """
+  Whether `storage_limit` leaves no more room than the session's average saved trace, as a run
+  stops before its saves pass the limit.
+  """
+  @spec full?(t(), non_neg_integer()) :: boolean()
+  def full?(%__MODULE__{bytes: bytes, traces: traces}, storage_limit) do
+    room = storage_limit - bytes
+    room <= 0 or (traces > 0 and room <= div(bytes, traces))
   end
 
   @spec stopped(t(), Tracer.stop_reason(), non_neg_integer()) :: t()
