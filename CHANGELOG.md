@@ -4,9 +4,9 @@
 
 #### Bug fixes
 
-* A damaged `voyager.db` no longer makes the desktop app exit without a window or show HTTP 500 on every page: Voyager moves it aside as `voyager.db.damaged-<time>`, starts with a new data file and shows a warning with **Show in Finder** / **Show in Folder**. When Voyager still can't start, a "Voyager couldn't start" dialog offers **Show Log**, and release builds write their output to `voyager.log` in the log folder in [#436](https://github.com/software-mansion/voyager/pull/436)
-* Saved tracing sessions stay within the trace storage limit; events queued for saving now count against it, where a 10 MB limit could previously store hundreds of MB. Voyager also frees the memory held after a tracing run in [#438](https://github.com/software-mansion/voyager/pull/438)
-* MCP tools no longer fail on results holding Ecto schema structs (e.g. with an unloaded association) or text that is not valid UTF-8, and crash telemetry now reports only the exception's module and where it was raised, not the inspected error in [#437](https://github.com/software-mansion/voyager/pull/437)
+* A damaged `voyager.db` no longer stops the desktop app from starting in [#436](https://github.com/software-mansion/voyager/pull/436)
+* Saved tracing sessions no longer exceed the trace storage limit in [#438](https://github.com/software-mansion/voyager/pull/438)
+* MCP tools no longer fail on results holding Ecto structs or invalid UTF-8 text in [#437](https://github.com/software-mansion/voyager/pull/437)
 
 #### Dependencies
 
