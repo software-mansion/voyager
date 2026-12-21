@@ -28,7 +28,13 @@ defmodule Voyager.Telemetry.ParserTest do
     end
 
     test "includes kind and reason for `:exception` events", %{socket: socket} do
-      meta = %{socket: socket, kind: :error, reason: %RuntimeError{message: "boom"}}
+      meta = %{
+        socket: socket,
+        kind: :error,
+        reason: %RuntimeError{message: "boom"},
+        stacktrace: []
+      }
+
       result = Parser.parse_metadata([:phoenix, :live_view, :mount, :exception], meta)
 
       assert result == %{
@@ -223,8 +229,23 @@ defmodule Voyager.Telemetry.ParserTest do
              }) == %{tool: "node_info"}
     end
 
+    test "keeps a tool name the server does not have out of every `tool_call` event" do
+      meta = %{tool: "ada@example.com", kind: :error, reason: :badarg, stacktrace: []}
+
+      for event <- [:start, :stop, :exception] do
+        assert %{tool: "unknown"} =
+                 Parser.parse_metadata([:anubis_mcp, :server, :tool_call, event], meta)
+      end
+    end
+
     test "includes tool name, kind and reason for `tool_call.exception`" do
-      meta = %{tool: "node_info", kind: :error, reason: %RuntimeError{message: "boom"}}
+      meta = %{
+        tool: "node_info",
+        kind: :error,
+        reason: %RuntimeError{message: "boom"},
+        stacktrace: []
+      }
+
       result = Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
 
       assert result == %{
@@ -284,12 +305,19 @@ defmodule Voyager.Telemetry.ParserTest do
     end
 
     test "survives a `tool_call.exception` stacktrace it cannot read" do
-      for stacktrace <- [:none, [{fn -> :ok end, [], []}, :frame, {Map, "fetch!", 2, []}]] do
-        meta = %{tool: "node_info", kind: :exit, reason: :killed, stacktrace: stacktrace}
+      stacktrace = [{fn -> :ok end, [], []}]
+      meta = %{tool: "node_info", kind: :exit, reason: :killed, stacktrace: stacktrace}
 
-        assert %{raised_in: nil, called_from: nil} =
-                 Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
-      end
+      assert %{raised_in: nil, called_from: nil} =
+               Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
+    end
+
+    test "skips a frame whose arity is not a number" do
+      stacktrace = [{Map, :get, :two, []}, {Voyager.Pid, :parse, 1, []}]
+      meta = %{tool: "node_info", kind: :error, reason: :badarg, stacktrace: stacktrace}
+
+      assert %{raised_in: "Voyager.Pid.parse/1", called_from: "Voyager.Pid.parse/1"} =
+               Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)
     end
 
     test "keeps remote data out of a `tool_call.exception` reason" do
@@ -303,7 +331,7 @@ defmodule Voyager.Telemetry.ParserTest do
             {:badarg, "badarg"},
             {row, "unknown"}
           ] do
-        meta = %{tool: "process_info", kind: :error, reason: reason}
+        meta = %{tool: "process_info", kind: :error, reason: reason, stacktrace: []}
 
         assert %{reason: ^tag} =
                  Parser.parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta)

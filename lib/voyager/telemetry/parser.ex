@@ -7,6 +7,7 @@ defmodule Voyager.Telemetry.Parser do
   only two frames of local code are kept, without their arguments.
   """
 
+  alias Voyager.MCP.Server
   alias Voyager.Telemetry.Events
 
   # Connection-failure reasons that carry no sensitive data — safe to export verbatim.
@@ -163,15 +164,15 @@ defmodule Voyager.Telemetry.Parser do
   end
 
   def parse_metadata([:anubis_mcp, :server, :tool_call, :start], meta) do
-    %{tool: meta[:tool]}
+    %{tool: tool_name(meta[:tool])}
   end
 
   def parse_metadata([:anubis_mcp, :server, :tool_call, :stop], meta) do
-    %{tool: meta[:tool]}
+    %{tool: tool_name(meta[:tool])}
   end
 
   def parse_metadata([:anubis_mcp, :server, :tool_call, :exception], meta) do
-    Map.put(failure(meta), :tool, meta[:tool])
+    Map.put(failure(meta), :tool, tool_name(meta[:tool]))
   end
 
   def parse_metadata(_event, _meta), do: %{}
@@ -209,26 +210,21 @@ defmodule Voyager.Telemetry.Parser do
 
   defp reason_tag(_reason), do: "unknown"
 
-  defp failure(meta) do
-    frames = local_frames(meta[:stacktrace])
+  defp tool_name(name) do
+    if Enum.any?(Server.__components__(:tool), &(&1.name == name)), do: name, else: "unknown"
+  end
 
+  defp failure(meta) do
     %{
       kind: meta[:kind],
       reason: reason_tag(meta[:reason]),
-      raised_in: format_frame(List.first(frames)),
-      called_from: format_frame(Enum.find(frames, &(frame_app(&1) == :voyager)))
+      raised_in: meta[:stacktrace] |> Enum.find(&frame_app/1) |> format_frame(),
+      called_from: meta[:stacktrace] |> Enum.find(&(frame_app(&1) == :voyager)) |> format_frame()
     }
   end
 
-  defp local_frames(stacktrace) when is_list(stacktrace),
-    do: Enum.filter(stacktrace, &frame_app/1)
-
-  defp local_frames(_stacktrace), do: []
-
-  defp frame_app({module, function, arity, location})
-       when is_atom(module) and is_atom(function) and (is_integer(arity) or is_list(arity)) and
-              is_list(location),
-       do: Application.get_application(module)
+  defp frame_app({module, _function, arity, _location}) when is_integer(arity) or is_list(arity),
+    do: Application.get_application(module)
 
   defp frame_app(_frame), do: nil
 

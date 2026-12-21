@@ -28,8 +28,18 @@ defmodule Voyager.MCP.Tools.RemoteTest do
       assert error(fn _node -> {:error, :dead} end) == "fetch failed: :dead"
     end
 
+    test "renders a fetch failure that is not valid UTF-8 as bytes" do
+      bad = %{~U[2026-01-01 00:00:00Z] | time_zone: <<255>>}
+
+      assert "fetch failed: <<" <> _ = error(fn _node -> {:error, {:remote_exit, bad}} end)
+    end
+
     test "passes a message reason through as is" do
       assert error(fn _node -> {:error, "Pick another module."} end) == "Pick another module."
+    end
+
+    test "renders a message reason that is not valid UTF-8 as bytes" do
+      assert error(fn _node -> {:error, <<255>>} end) == "<<255>>"
     end
 
     test "returns an error when no node is connected" do
@@ -95,6 +105,15 @@ defmodule Voyager.MCP.Tools.RemoteTest do
 
     test "inspects a key JSON cannot hold" do
       assert run(fn _node -> {:ok, %{{:a, 1} => :value}} end) == %{"{:a, 1}" => "value"}
+    end
+
+    test "renders an inspected term that is not valid UTF-8 as bytes" do
+      bad = %{~U[2026-01-01 00:00:00Z] | time_zone: <<255>>}
+
+      assert %{"improper" => "<<" <> _, "keyed" => keyed} =
+               run(fn _node -> {:ok, %{improper: [:a | bad], keyed: %{bad => 1}}} end)
+
+      assert [{"<<" <> _, 1}] = Map.to_list(keyed)
     end
 
     test "flattens a struct that has no encoder" do
