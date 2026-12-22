@@ -5,6 +5,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
 
   alias Anubis.Server.Frame
   alias Anubis.Server.Response
+  alias Voyager.EtsFakes
   alias Voyager.Fakes
   alias Voyager.MCP.Tools.EtsSearchTable
 
@@ -46,6 +47,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
 
     test "sends the spec with its atoms encoded" do
       stub_intern()
+      EtsFakes.expect_readable_table()
 
       expect(Voyager.ErpcMock, :call, fn _node, _agent, :ets_select_spec, args, _t ->
         assert [_table, [{{:"$1", {:"$voyager_atom", "active"}}, [], [:"$1"]}] | _rest] = args
@@ -141,6 +143,7 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
 
     test "reports an atom the node does not have" do
       stub_intern()
+      EtsFakes.expect_readable_table()
 
       expect(Voyager.ErpcMock, :call, fn _node, _agent, :ets_select_spec, _args, _t ->
         {:error, {:unknown_atom, "ghost"}}
@@ -203,6 +206,8 @@ defmodule Voyager.MCP.Tools.EtsSearchTableTest do
       continuation: Keyword.get(opts, :continuation, :"$end_of_table"),
       truncated: false
     }
+
+    EtsFakes.expect_readable_table()
 
     expect(Voyager.ErpcMock, :call, fn _node, @agent_module, :ets_select_spec, args, _timeout ->
       if cont = opts[:cont], do: assert(List.last(args) == cont)

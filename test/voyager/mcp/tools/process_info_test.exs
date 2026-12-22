@@ -2,6 +2,8 @@ defmodule Voyager.MCP.Tools.ProcessInfoTest do
   # async: false because the tool reads the global `Voyager.NodeSession`.
   use ExUnit.Case, async: false
 
+  import Mox
+
   alias Anubis.Server.Frame
   alias Anubis.Server.Response
   alias Voyager.Fakes
@@ -139,7 +141,50 @@ defmodule Voyager.MCP.Tools.ProcessInfoTest do
     end
 
     test "rejects a malformed pid before touching the node" do
-      assert error(%{"pid" => "not-a-pid"}) == "Malformed pid: not-a-pid"
+      assert error(%{"pid" => "not-a-pid"}) == "Not a pid of the connected node: not-a-pid"
+    end
+
+    test "rejects a pid of another node before touching the node" do
+      name = "other@localhost"
+
+      pid =
+        :erlang.binary_to_term(
+          <<131, 88, 119, byte_size(name), name::binary, 64::32, 0::32, 1::32>>
+        )
+
+      pid = inspect(pid)
+
+      assert error(%{"pid" => pid, "section" => "state"}) ==
+               "Not a pid of the connected node: #{pid}"
+    end
+
+    test "reports a malformed local pid the node could not parse" do
+      stub(Voyager.ErpcMock, :call, fn _node, :erlang, :list_to_pid, _args, _timeout ->
+        :erlang.error({:exception, :badarg, []})
+      end)
+
+      assert error(%{"pid" => "<0.bad>"}) == "Not a pid of the connected node: <0.bad>"
+    end
+  end
+
+  describe "hidden processes" do
+    @hidden "Hidden from MCP: it holds the node's cookies"
+
+    test "refuses every section of the auth process without reading it" do
+      Fakes.stub_erpc(%{registered: %{auth: Pid.parse(@pid)}})
+
+      for section <- ~w(info links monitors monitored_by dictionary label state messages) do
+        assert error(%{"pid" => @pid, "section" => section}) == @hidden
+      end
+    end
+
+    test "reads nothing when the auth process could not be looked up" do
+      stub(Voyager.ErpcMock, :call, fn
+        _node, :erlang, :list_to_pid, [chars], _timeout -> :erlang.list_to_pid(chars)
+        _node, :lists, :map, _args, _timeout -> :erlang.error({:erpc, :timeout})
+      end)
+
+      assert error(%{"pid" => @pid, "section" => "state"}) == "fetch failed: :timeout"
     end
   end
 

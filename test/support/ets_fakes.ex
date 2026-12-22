@@ -71,6 +71,19 @@ defmodule Voyager.EtsFakes do
     :ok
   end
 
+  @doc "Expects the owner lookup an MCP tool makes before it reads a table, for one it may read."
+  @spec expect_readable_table() :: :ok
+  def expect_readable_table do
+    owner = self()
+
+    expect(Voyager.ErpcMock, :call, 2, fn
+      _node, :ets, :info, [_table, :owner], _timeout -> owner
+      _node, :lists, :map, [_whereis, names], _timeout -> Enum.map(names, fn _ -> :undefined end)
+    end)
+
+    :ok
+  end
+
   @doc "Stubs every remote call to fail the way `:erpc` reports `reason`."
   @spec stub_error(term()) :: :ok
   def stub_error(reason) do

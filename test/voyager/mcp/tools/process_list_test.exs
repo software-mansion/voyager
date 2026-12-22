@@ -107,6 +107,27 @@ defmodule Voyager.MCP.Tools.ProcessListTest do
     end
   end
 
+  describe "hidden processes" do
+    test "drops the auth process and still fills the limit", %{data: data} do
+      {[big | _rest], _total} = data.proc_top
+      data = Map.put(data, :registered, %{auth: big.pid})
+
+      assert [_attrs, _sort_by, 3, _direction, _search] = proc_top_args(data, %{"limit" => 2})
+
+      Fakes.stub_erpc(data)
+      assert pids(run(%{"limit" => 2})) == ["<0.302.0>", "<0.303.0>"]
+    end
+
+    test "returns no more than the limit when the auth process ranks below it", %{data: data} do
+      {entries, _total} = data.proc_top
+      Fakes.stub_erpc(Map.put(data, :registered, %{auth: List.last(entries).pid}))
+
+      assert pids(run(%{"limit" => 1})) == ["<0.301.0>"]
+    end
+  end
+
+  defp pids(result), do: Enum.map(result["processes"], & &1["pid"])
+
   @agent_module Voyager.Agent.module()
 
   defp run(params) do
@@ -121,9 +142,13 @@ defmodule Voyager.MCP.Tools.ProcessListTest do
   defp proc_top_args(data, params) do
     test = self()
 
-    expect(Voyager.ErpcMock, :call, fn _node, @agent_module, :proc_top, args, _timeout ->
-      send(test, {:proc_top, args})
-      data.proc_top
+    expect(Voyager.ErpcMock, :call, 2, fn
+      _node, @agent_module, :proc_top, args, _timeout ->
+        send(test, {:proc_top, args})
+        data.proc_top
+
+      _node, mod, fun, args, _timeout ->
+        Fakes.erpc_reply(mod, fun, args, data)
     end)
 
     run(params)

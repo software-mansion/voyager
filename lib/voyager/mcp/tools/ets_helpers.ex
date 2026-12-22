@@ -2,17 +2,26 @@ defmodule Voyager.MCP.Tools.EtsHelpers do
   @moduledoc false
 
   alias Voyager.Erpc
+  alias Voyager.MCP.Tools.HiddenProcesses
   alias Voyager.Services.Ets.TableId
 
   @cursor_salt "ets cursor"
   @max_cursor_bytes 16_384
   @secret_key {__MODULE__, :cursor_secret}
 
+  @doc "Refuses a table owned by a hidden process, so every tool reading a table is covered."
+  @spec parse_table(node(), String.t()) :: {:ok, TableId.t()} | {:error, term()}
+  def parse_table(node, string) when is_binary(string) do
+    with {:ok, table} <- table_id(node, string),
+         :ok <- HiddenProcesses.check_table(node, table) do
+      {:ok, table}
+    end
+  end
+
   # Refs are rebuilt with :erlang.list_to_ref/1 instead of TableId.resolve/4 to
   # avoid an ets:all round-trip per read; a stale ref fails on the target as
   # :cannot_read.
-  @spec parse_table(node(), String.t()) :: {:ok, TableId.t()} | {:error, term()}
-  def parse_table(_node, "#Ref" <> _ = ref_str) do
+  defp table_id(_node, "#Ref" <> _ = ref_str) do
     ref =
       ref_str
       |> String.replace_prefix("#Reference<", "#Ref<")
@@ -24,7 +33,7 @@ defmodule Voyager.MCP.Tools.EtsHelpers do
     ArgumentError -> {:error, :invalid_table_ref}
   end
 
-  def parse_table(node, name) when is_binary(name) do
+  defp table_id(node, name) do
     case TableId.existing_atom(node, name, Erpc.default_timeout()) do
       {:ok, atom} -> {:ok, atom}
       {:error, e} when e in [:not_found, :invalid_name] -> {:error, :invalid_table_name}

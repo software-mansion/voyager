@@ -116,7 +116,8 @@ defmodule Voyager.Fakes do
 
   `:process_info` is the `:erlang.process_info/2` keyword list; pass
   `process_info: [status: :running]` to override single attributes of it, or a
-  bare `:undefined` for a dead process. Every other key is the verbatim reply of
+  bare `:undefined` for a dead process. `:registered` maps the names the node has
+  registered to their pids. Every other key is the verbatim reply of
   the agent function it is named after, so a test can hand back
   `proc_links: {:error, :dead}` as easily as a bounded map. Drop a key to assert
   the call is never made -- `erpc_reply/4` raises on a section the fixture does
@@ -160,10 +161,16 @@ defmodule Voyager.Fakes do
   arguments the collectors issue.
   """
   def erpc_reply(:lists, :map, [fun, list], data) do
-    if fun == (&:application_controller.get_master/1) do
-      Enum.map(list, &application_master_reply(&1, data))
-    else
-      Enum.map(list, &system_value(&1, data))
+    cond do
+      fun == (&:application_controller.get_master/1) ->
+        Enum.map(list, &application_master_reply(&1, data))
+
+      fun == (&:erlang.whereis/1) ->
+        registered = Map.get(data, :registered, %{})
+        Enum.map(list, &Map.get(registered, &1, :undefined))
+
+      true ->
+        Enum.map(list, &system_value(&1, data))
     end
   end
 
@@ -189,6 +196,8 @@ defmodule Voyager.Fakes do
   def erpc_reply(:erlang, :process_info, [_pid, _keys], data), do: data.process_info
 
   def erpc_reply(:erlang, :system_info, [:wordsize], data), do: data.wordsize
+
+  def erpc_reply(:erlang, :list_to_pid, [chars], _data), do: :erlang.list_to_pid(chars)
 
   def erpc_reply(@agent_module, fun, _args, data), do: Map.fetch!(data, fun)
 
