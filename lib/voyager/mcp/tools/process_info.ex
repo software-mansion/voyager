@@ -2,7 +2,8 @@ defmodule Voyager.MCP.Tools.ProcessInfo do
   @moduledoc """
   Returns one attribute of one process on the connected node.
 
-  `pid` is the textual `"<X.Y.Z>"` form returned by `process_list`. `section`
+  `pid` is the textual `"<X.Y.Z>"` form returned by `process_list`. Pids of other
+  nodes are refused, and so is `auth`, which holds the node's cookies. `section`
   picks what to read and every call reads exactly one, so each is rate limited
   on its own. The default, `info`, holds the fixed-size attributes and is safe
   to poll.
@@ -27,8 +28,8 @@ defmodule Voyager.MCP.Tools.ProcessInfo do
   """
   use Anubis.Server.Component, type: :tool
 
-  alias Anubis.Server.Response
   alias Voyager.Agent
+  alias Voyager.MCP.Tools.HiddenProcesses
   alias Voyager.MCP.Tools.Remote
   alias Voyager.Pid
   alias Voyager.Services.ProcessInfo
@@ -63,12 +64,24 @@ defmodule Voyager.MCP.Tools.ProcessInfo do
 
   @impl true
   def execute(params, frame) do
-    case Pid.parse(params.pid) do
-      nil ->
-        {:reply, Response.error(Response.tool(), "Malformed pid: #{params.pid}"), frame}
+    Remote.reply(&fetch(&1, params), frame)
+  end
 
-      pid ->
-        Remote.reply(&fetch(&1, pid, params.section, params.limit, params.budget), frame)
+  defp fetch(node, params) do
+    with {:ok, pid} <- resolve(node, params.pid),
+         :ok <- HiddenProcesses.check_pid(node, pid) do
+      fetch(node, pid, params.section, params.limit, params.budget)
+    end
+  end
+
+  # `:sys.get_state/2` follows a pid to its node, so a Voyager pid would leak its session's cookie.
+  defp resolve(node, pid_string) do
+    case Pid.resolve(node, pid_string) do
+      {:error, reason} when reason in [:invalid_pid, {:remote_exception, :badarg}] ->
+        {:error, "Not a pid of the connected node: #{pid_string}"}
+
+      result ->
+        result
     end
   end
 

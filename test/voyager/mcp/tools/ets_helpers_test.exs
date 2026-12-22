@@ -3,6 +3,7 @@ defmodule Voyager.MCP.Tools.EtsHelpersTest do
 
   import Mox
 
+  alias Voyager.EtsFakes
   alias Voyager.MCP.Tools.EtsHelpers
 
   setup :verify_on_exit!
@@ -14,6 +15,8 @@ defmodule Voyager.MCP.Tools.EtsHelpersTest do
       expect(Voyager.ErpcMock, :call, fn @node, :erlang, :list_to_existing_atom, [~c"code"], _t ->
         :code
       end)
+
+      EtsFakes.expect_readable_table()
 
       assert EtsHelpers.parse_table(@node, "code") == {:ok, :code}
     end
@@ -28,17 +31,34 @@ defmodule Voyager.MCP.Tools.EtsHelpersTest do
 
     test "parses an Elixir reference string" do
       ref = make_ref()
+      EtsFakes.expect_readable_table()
       assert EtsHelpers.parse_table(@node, inspect(ref)) == {:ok, ref}
     end
 
     test "parses an Erlang reference string" do
       ref = make_ref()
       ref_str = ref |> :erlang.ref_to_list() |> to_string()
+      EtsFakes.expect_readable_table()
       assert EtsHelpers.parse_table(@node, ref_str) == {:ok, ref}
     end
 
     test "returns :invalid_table_ref for malformed reference" do
       assert EtsHelpers.parse_table(@node, "#Ref<invalid>") == {:error, :invalid_table_ref}
+    end
+
+    test "passes a table that is gone, for the read to report" do
+      expect(Voyager.ErpcMock, :call, fn @node, :ets, :info, [_ref, :owner], _t -> :undefined end)
+
+      ref = make_ref()
+      assert EtsHelpers.parse_table(@node, inspect(ref)) == {:ok, ref}
+    end
+
+    test "fails when the owner could not be looked up" do
+      expect(Voyager.ErpcMock, :call, fn @node, :ets, :info, [_ref, :owner], _t ->
+        :erlang.error({:erpc, :timeout})
+      end)
+
+      assert EtsHelpers.parse_table(@node, inspect(make_ref())) == {:error, :timeout}
     end
   end
 

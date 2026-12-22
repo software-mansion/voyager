@@ -7,12 +7,13 @@ defmodule Voyager.MCP.Tools.ProcessList do
   Choose the columns with `attrs`; only cheap fixed-size attributes are
   available here -- a mailbox, dictionary or stacktrace needs `process_info`.
   `total_scanned` is the number of processes walked, before `limit` and `search`
-  are applied. Memory is in bytes.
+  are applied. Memory is in bytes. `auth`, which holds the node's cookies, is never listed.
   """
 
   use Anubis.Server.Component, type: :tool
 
   alias Voyager.Agent
+  alias Voyager.MCP.Tools.HiddenProcesses
   alias Voyager.MCP.Tools.Remote
   alias Voyager.Services.ProcessList
 
@@ -58,17 +59,24 @@ defmodule Voyager.MCP.Tools.ProcessList do
   end
 
   defp top(node, attrs, sort_by, limit, direction, search) do
-    with {:ok, {entries, total}} <-
+    with {:ok, hidden} <- HiddenProcesses.pids(node),
+         {:ok, {entries, total}} <-
            ProcessList.top(
              node,
              attrs,
              sort_by,
-             limit,
+             limit + length(hidden),
              Agent.default_timeout(),
              direction,
              search
            ) do
-      {:ok, %{total_scanned: total, processes: Enum.map(entries, &normalize_name/1)}}
+      processes =
+        entries
+        |> Enum.reject(&(&1.pid in hidden))
+        |> Enum.take(limit)
+        |> Enum.map(&normalize_name/1)
+
+      {:ok, %{total_scanned: total, processes: processes}}
     end
   end
 

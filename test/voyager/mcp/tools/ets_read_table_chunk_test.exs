@@ -5,6 +5,7 @@ defmodule Voyager.MCP.Tools.EtsReadTableChunkTest do
 
   alias Anubis.Server.Frame
   alias Anubis.Server.Response
+  alias Voyager.EtsFakes
   alias Voyager.Fakes
   alias Voyager.MCP.Tools.EtsReadTableChunk
 
@@ -239,6 +240,8 @@ defmodule Voyager.MCP.Tools.EtsReadTableChunkTest do
       continuation: Keyword.get(opts, :continuation, :"$end_of_table"),
       truncated: false
     }
+
+    EtsFakes.expect_readable_table()
 
     expect(Voyager.ErpcMock, :call, fn _node, @agent_module, ^fun, args, _timeout ->
       if fun == :ets_lookup, do: assert(length(args) == 5)

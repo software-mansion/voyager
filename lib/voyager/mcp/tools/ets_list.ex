@@ -3,8 +3,9 @@ defmodule Voyager.MCP.Tools.EtsList do
   Lists ETS tables on the connected node, ranked by one attribute.
 
   Only metadata is read -- never table contents -- so payload size is bounded by
-  `limit`. Private tables are included. `total` is the count of live tables before
-  `search` and `limit`. `memory` is in bytes, `size` is row count.
+  `limit`. Private tables are included, the ones holding the node's cookies are not.
+  `total` is the count of listable tables before `search` and `limit`. `memory` is in
+  bytes, `size` is row count.
 
   Pass the `id` string (never the `name`) to other ETS tools (`ets_read_table_chunk`,
   `ets_search_table`). Unnamed tables (`named_table: false`) can only be accessed
@@ -13,6 +14,7 @@ defmodule Voyager.MCP.Tools.EtsList do
 
   use Anubis.Server.Component, type: :tool
 
+  alias Voyager.MCP.Tools.HiddenProcesses
   alias Voyager.MCP.Tools.Remote
   alias Voyager.Services.Ets
   alias Voyager.Services.Ets.TableId
@@ -45,7 +47,9 @@ defmodule Voyager.MCP.Tools.EtsList do
   end
 
   defp list(node, params) do
-    with {:ok, tables} <- Ets.Remote.list(node) do
+    with {:ok, hidden} <- HiddenProcesses.pids(node),
+         {:ok, tables} <- Ets.Remote.list(node) do
+      tables = Enum.reject(tables, &(&1.owner in hidden))
       direction = if params.direction == "asc", do: :asc, else: :desc
 
       ranked =
