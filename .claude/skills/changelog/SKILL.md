@@ -34,13 +34,21 @@ Generate the changelog section for a release from git history, in the same forma
    - Stay close to the PR title; strip the `Feature:`/`Fix:`/`Chore:` prefix
    - Only expand when the diff confirms the specifics (e.g. "Zoom In / Zoom Out menu actions (Cmd+= / Cmd+-)" after reading the accelerators in the diff)
    - Never invent capabilities, platforms, or gestures not in the diff
+   - One short sentence per entry: what the user sees fixed or gets, nothing else. Leave how it
+     works to the PR: no file names, recovery steps, button labels, before/after numbers or
+     secondary effects. A second user-visible change in the same PR gets its own one-sentence
+     entry or is dropped, never a second clause. No semicolons or colons joining clauses.
+     Too long: "Saved tracing sessions stay within the trace storage limit; events queued for
+     saving now count against it, where a 10 MB limit could previously store hundreds of MB.
+     Voyager also frees the memory held after a tracing run".
+     Right: "Saved tracing sessions no longer exceed the trace storage limit"
 6. **Group and format — match the existing `CHANGELOG.md`.** Read the top section of the current file and copy its exact conventions: heading style, section names, entry syntax, link style. Do not introduce a new format; the one exception is `#### Dependencies`, placed after the existing sections.
 7. **Output.** Prepend the new section to `CHANGELOG.md`, show the result to the user for review. Do not commit or tag.
 
 ## Voyager specifics
 
 - PR links: `[#N](https://github.com/software-mansion/voyager/pull/N)`
-- Security-relevant fixes (cookies, network binding, distribution exposure) are worth their own precise wording — read those diffs fully
+- Security-relevant fixes (cookies, network binding, distribution exposure) are worth their own precise wording, still in one sentence — read those diffs fully
 - Early releases with no per-PR notes (e.g. 0.1.0 "Closed Alpha release") keep exactly the text of their GitHub release — do not back-fill invented entries
 
 ## Dependency updates
